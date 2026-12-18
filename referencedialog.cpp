@@ -228,6 +228,7 @@ void ReferenceDialog::onImportClicked() {
 
     QString error;
     auto rows = TableFile::read(path, error);
+    rows.removeIf([](const QStringList &row) { return row.isEmpty(); });
     if (rows.isEmpty()) {
         Messages::warning(this, "Імпорт", error.isEmpty() ? QString("Файл порожній.") : error);
         return;
@@ -241,6 +242,13 @@ void ReferenceDialog::onImportClicked() {
     int imported = 0;
     QStringList problems;
 
+    // Одна транзакція на весь файл: інакше кожен рядок окремо записується на диск.
+    auto &db = DatabaseManager::instance();
+    if (!db.beginTransaction()) {
+        Messages::critical(this, "Імпорт", "Не вдалося почати запис у базу даних.");
+        return;
+    }
+
     for (const auto &row : rows) {
         QStringList values = row.mid(0, columns);
         while (values.size() < columns) {
@@ -253,6 +261,12 @@ void ReferenceDialog::onImportClicked() {
         } else if (problems.size() < 5) {
             problems << QString("«%1»: %2").arg(values.first(), rowError);
         }
+    }
+
+    if (!db.commitTransaction()) {
+        db.rollbackTransaction();
+        Messages::critical(this, "Імпорт", "Не вдалося зберегти зміни. Довідник не змінено.");
+        return;
     }
 
     QString report = QString("Імпортовано записів: %1").arg(imported);

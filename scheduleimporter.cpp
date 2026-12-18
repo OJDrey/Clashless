@@ -28,10 +28,13 @@ int parseWeek(const QString &text) {
     const QString t = text.trimmed();
     if (t.isEmpty()) return 0;
 
-    const QChar first = t.at(0);
-    if (first >= QChar('1') && first <= QChar('4')) return first.digitValue();
-    if (first == QChar('0') || normalize(t).startsWith("постійно")) return 0;
-    return -1;
+    if (normalize(t).startsWith("постійно")) return 0;
+
+    int digits = 0;
+    while (digits < t.size() && t.at(digits).isDigit()) ++digits;
+    bool ok = false;
+    const int number = t.left(digits).toInt(&ok);
+    return ok && number <= 4 ? number : -1;
 }
 }
 
@@ -51,10 +54,14 @@ QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records
 
 QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
     QList<ImportRow> result;
+    bool first = true;
 
     for (int i = 0; i < rows.size(); ++i) {
         const QStringList &cells = rows[i];
-        if (i == 0 && normalize(cells.value(0)) == normalize(header().first())) continue;
+        if (cells.isEmpty()) continue;
+        const bool isHeader = first && normalize(cells.value(0)) == normalize(header().first());
+        first = false;
+        if (isHeader) continue;
 
         ImportRow row;
         row.sourceRow = i + 1;
@@ -128,8 +135,8 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         return report;
     }
 
+    QSet<QString> created;
     if (options.createMissing) {
-        QSet<QString> created;
         auto once = [&created](const QString &key) {
             if (created.contains(key)) return false;
             created.insert(key);
@@ -189,6 +196,27 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         } else {
             report.errors << QString("Рядок %1: %2").arg(row.sourceRow).arg(error);
         }
+    }
+
+    // Довідники, створені лише для рядків, які не вдалося додати, не залишаємо.
+    if (!created.isEmpty()) {
+        QSet<int> groups, teachers, subjects, rooms;
+        for (const auto &row : rows) {
+            if (row.record.groupId > 0 && created.contains("g:" + normalize(row.groupName))) groups.insert(row.record.groupId);
+            if (row.record.teacherId > 0 && created.contains("t:" + normalize(row.teacherName))) teachers.insert(row.record.teacherId);
+            if (row.record.subjectId > 0 && created.contains("s:" + normalize(row.subjectName))) subjects.insert(row.record.subjectId);
+            if (row.record.classroomId > 0 && created.contains("c:" + normalize(row.roomName))) rooms.insert(row.record.classroomId);
+        }
+        auto removeUnused = [&db](Entity entity, const QSet<int> &ids) {
+            QString error;
+            for (int id : ids) {
+                if (db.countLessons(entity, id) == 0) db.deleteEntity(entity, id, error);
+            }
+        };
+        removeUnused(Entity::Group, groups);
+        removeUnused(Entity::Teacher, teachers);
+        removeUnused(Entity::Subject, subjects);
+        removeUnused(Entity::Classroom, rooms);
     }
 
     // Заміна виконується повністю або не виконується зовсім, інакше старі пари зникли б без нових.

@@ -91,6 +91,7 @@ public:
     bool deleteEntity(Entity entity, int id, QString &outErrorMessage);
     int countLessons(Entity entity, int id);
 
+    int maxUsedPair();
     bool updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage);
     bool addScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);
     bool updateScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);

@@ -116,7 +116,10 @@ inline QList<QStringList> read(const QString &path, QString &error) {
     };
     auto endRow = [&] {
         endCell();
-        if (!(row.size() == 1 && row.first().trimmed().isEmpty())) rows.append(row);
+        // Порожній рядок лишається порожнім списком, щоб номери рядків збігалися з файлом.
+        bool blank = true;
+        for (const auto &value : row) blank = blank && value.trimmed().isEmpty();
+        rows.append(blank ? QStringList() : row);
         row.clear();
     };
 
@@ -144,6 +147,7 @@ inline QList<QStringList> read(const QString &path, QString &error) {
         }
     }
     if (!cell.isEmpty() || !row.isEmpty()) endRow();
+    while (!rows.isEmpty() && rows.last().isEmpty()) rows.removeLast();
 
     return rows;
 }

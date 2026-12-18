@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QList>
 #include <QColor>
+#include <QBuffer>
+#include <QSaveFile>
 #include "csvutils.h"
 #include "xlsxdocument.h"
 #include "xlsxformat.h"
@@ -26,21 +28,50 @@ inline bool hasKnownSuffix(const QString &path) {
     return isXlsx(path) || path.endsWith(".csv", Qt::CaseInsensitive);
 }
 
+// Випадкова клітинка далеко праворуч розтягує аркуш до 16384 стовпців; нам потрібні лише перші.
+inline constexpr int MaxColumns = 20;
+
+inline QString safeFileName(QString name) {
+    for (QChar &ch : name) {
+        if (ch < QChar(' ') || QString("\\/:*?\"<>|").contains(ch)) ch = QChar('_');
+    }
+    return name;
+}
+
+// Document::saveAs(path) у разі збою лишає обрізаний файл, тому записуємо через QSaveFile.
+inline bool saveDocument(const QXlsx::Document &doc, const QString &path, QString &error) {
+    QByteArray data;
+    QBuffer buffer(&data);
+    if (!buffer.open(QIODevice::WriteOnly) || !doc.saveAs(&buffer) || data.isEmpty()) {
+        error = "не вдалося сформувати файл Excel.";
+        return false;
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+        error = file.errorString();
+        return false;
+    }
+    return true;
+}
+
+// Порожні рядки повертаються порожніми списками, щоб індекс відповідав номеру рядка в Excel.
 inline QList<QStringList> readCurrentSheet(QXlsx::Document &doc) {
     const QXlsx::CellRange range = doc.dimension();
     if (!range.isValid()) return {};
 
+    const int lastColumn = qMin(range.lastColumn(), range.firstColumn() + MaxColumns - 1);
     QList<QStringList> rows;
-    for (int r = range.firstRow(); r <= range.lastRow(); ++r) {
+    for (int r = 1; r <= range.lastRow(); ++r) {
         QStringList row;
         bool empty = true;
-        for (int c = range.firstColumn(); c <= range.lastColumn(); ++c) {
+        for (int c = range.firstColumn(); c <= lastColumn; ++c) {
             const QString value = doc.read(r, c).toString().trimmed();
             if (!value.isEmpty()) empty = false;
             row << value;
         }
-        if (!empty) rows.append(row);
+        rows.append(empty ? QStringList() : row);
     }
+    while (!rows.isEmpty() && rows.last().isEmpty()) rows.removeLast();
     return rows;
 }
 
@@ -124,11 +155,7 @@ inline bool writeSheets(const QString &path, const QList<Sheet> &sheets, QString
     doc.deleteSheet(defaultSheet);
     doc.selectSheet(sheets.first().name);
 
-    if (!doc.saveAs(path)) {
-        error = "не вдалося записати файл Excel.";
-        return false;
-    }
-    return true;
+    return saveDocument(doc, path, error);
 }
 
 inline bool write(const QString &path, const QList<QStringList> &rows, QString &error) {

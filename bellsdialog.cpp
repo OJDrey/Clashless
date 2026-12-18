@@ -84,6 +84,14 @@ void BellsDialog::onDeleteRowClicked() {
     if (row < 0) row = m_tableWidget->rowCount() - 1;
     if (row < 0) return;
 
+    // Після видалення наступні пари зсуваються, тому заняття на них опинилися б в іншому часі.
+    const int usedPair = DatabaseManager::instance().maxUsedPair();
+    if (usedPair > row) {
+        Messages::warning(this, "Видалення неможливе",
+                          QString("У розкладі є заняття на %1-й парі. Видалити можна лише пари після неї.").arg(usedPair));
+        return;
+    }
+
     m_tableWidget->removeRow(row);
     renumberRows();
 }

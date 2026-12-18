@@ -487,7 +487,7 @@ void MainWindow::showPrintPreview(const QString &html) {
 void MainWindow::onExportPdf() {
     if (!ensureEntitySelected()) return;
 
-    const QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", m_entityCombo->currentText() + ".pdf", "PDF (*.pdf)");
+    const QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".pdf", "PDF (*.pdf)");
     if (path.isEmpty()) return;
 
     if (ScheduleHtml::savePdf(currentHtml(), path)) {
@@ -528,7 +528,7 @@ void MainWindow::onPrintAllGroups() {
     showPrintPreview(html);
 }
 
-bool MainWindow::saveScheduleXlsx(const QString &path) const {
+bool MainWindow::saveScheduleXlsx(const QString &path, QString &error) const {
     const ViewMode mode = currentMode();
     QXlsx::Document doc;
     const QString defaultSheet = doc.sheetNames().value(0);
@@ -588,14 +588,14 @@ bool MainWindow::saveScheduleXlsx(const QString &path) const {
     doc.deleteSheet(defaultSheet);
     doc.selectSheet("Розклад");
 
-    return doc.saveAs(path);
+    return TableFile::saveDocument(doc, path, error);
 }
 
 void MainWindow::onExportTable() {
     if (!ensureEntitySelected()) return;
 
     QString selectedFilter;
-    QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", m_entityCombo->currentText() + ".xlsx",
+    QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".xlsx",
                                                 "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
@@ -603,8 +603,7 @@ void MainWindow::onExportTable() {
     QString error;
     bool ok = false;
     if (TableFile::isXlsx(path)) {
-        ok = saveScheduleXlsx(path);
-        if (!ok) error = "не вдалося записати файл Excel.";
+        ok = saveScheduleXlsx(path, error);
     } else {
         ok = Csv::write(path, ScheduleImporter::toRows(m_records), error);
     }

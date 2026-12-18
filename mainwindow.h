@@ -67,7 +67,7 @@ private:
     QString currentHtml() const;
     QString allGroupsHtml() const;
     void showPrintPreview(const QString &html);
-    bool saveScheduleXlsx(const QString &path) const;
+    bool saveScheduleXlsx(const QString &path, QString &error) const;
     void addReferenceAction(QMenu *menu, const QString &text, std::function<ReferenceConfig()> makeConfig);
 
     QLabel *m_statusWeekLabel;

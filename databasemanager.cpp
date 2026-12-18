@@ -320,6 +320,11 @@ QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairN
     return list;
 }
 
+int DatabaseManager::maxUsedPair() {
+    QSqlQuery query("SELECT COALESCE(MAX(pair_number), 0) FROM schedule;", m_db);
+    return query.next() ? query.value(0).toInt() : 0;
+}
+
 bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage) {
     if (bells.isEmpty()) {
         outErrorMessage = "Розклад дзвінків не може бути порожнім.";
@@ -327,10 +332,10 @@ bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &
     }
 
     QSqlQuery query(m_db);
-    query.exec("SELECT COALESCE(MAX(pair_number), 0) FROM schedule;");
-    if (query.next() && query.value(0).toInt() > bells.size()) {
+    const int usedPair = maxUsedPair();
+    if (usedPair > bells.size()) {
         outErrorMessage = QString("У розкладі вже є заняття на %1-й парі. Видалення пар, що використовуються, неможливе.")
-                              .arg(query.value(0).toInt());
+                              .arg(usedPair);
         return false;
     }
 
@@ -595,8 +600,15 @@ bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {
         return false;
     }
 
-    QFile::remove(path);
-    if (!QFile::rename(tempPath, path)) {
+    // Стару копію відкладаємо, а не видаляємо, щоб повернути її, якщо записати нову не вдасться.
+    const QString previousPath = path + ".old.tmp";
+    QFile::remove(previousPath);
+    const bool hadPrevious = QFile::exists(path);
+    const bool replaced = (!hadPrevious || QFile::rename(path, previousPath)) && QFile::rename(tempPath, path);
+    if (replaced) {
+        QFile::remove(previousPath);
+    } else {
+        if (QFile::exists(previousPath)) QFile::rename(previousPath, path);
         QFile::remove(tempPath);
         outErrorMessage = "Не вдалося записати файл копії: " + path;
         return false;

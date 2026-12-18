@@ -362,6 +362,96 @@ private slots:
         QVERIFY(!Csv::write(m_dir.filePath("no/such/dir/x.csv"), {{"a"}}, err));
         QVERIFY(!err.isEmpty());
     }
+    void T33_farCellDoesNotHangImport() {
+        QString err;
+        const QString path = m_dir.filePath("far.xlsx");
+        {
+            QXlsx::Document doc;
+            doc.write(1, 1, "a");
+            doc.write(50000, 16384, "b");
+            QVERIFY2(TableFile::saveDocument(doc, path, err), qPrintable(err));
+        }
+        QElapsedTimer timer;
+        timer.start();
+        const auto rows = TableFile::read(path, err);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().first(), QString("a"));
+        qInfo("read: %lld ms", static_cast<long long>(timer.elapsed()));
+        QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
+    }
+    void T34_failedBackupKeepsPrevious() {
+        QString err;
+        const QString bak = m_dir.filePath("locked.db");
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+#ifdef Q_OS_WIN
+        QFile lock(bak);
+        QVERIFY(lock.open(QIODevice::ReadOnly));
+        QVERIFY(!db.backupTo(bak, err));
+        lock.close();
+#endif
+        QVERIFY(QFile::exists(bak));
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        QVERIFY(!QFile::exists(bak + ".tmp"));
+        QVERIFY(!QFile::exists(bak + ".old.tmp"));
+    }
+    void T35_failedXlsxWriteIsReported() {
+        QString err;
+        const QString dir = m_dir.filePath("no/such/dir/x.xlsx");
+        QVERIFY(!TableFile::write(dir, {{"a"}}, err));
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(TableFile::safeFileName("КІ-405/1: a"), QString("КІ-405_1_ a"));
+    }
+    void T36_importKeepsSourceRowNumbers() {
+        QString err;
+        const QList<QStringList> data = {ScheduleImporter::header(), {}, {"КІ-106", "Субота", "1", "0", "Бази даних", "Марцюк О. В.", "201"}};
+        for (const QString name : {"rows.csv", "rows.xlsx"}) {
+            const QString path = m_dir.filePath(name);
+            QVERIFY2(TableFile::write(path, data, err), qPrintable(err));
+            const auto parsed = ScheduleImporter::parse(TableFile::read(path, err));
+            QCOMPARE(parsed.size(), 1);
+            QCOMPARE(parsed.first().sourceRow, 3);
+        }
+
+        // Excel записує порожні рядки як ";;;;;;" - вони не мають скасовувати імпорт із заміною.
+        QFile f(m_dir.filePath("blank.csv"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(";;;;;;\nКІ-106;1;1;0;Бази даних;Марцюк О. В.;201\n;;;;;;\n");
+        f.close();
+        auto rows = ScheduleImporter::parse(Csv::read(f.fileName(), err));
+        const auto report = ScheduleImporter::run(rows, ImportOptions{true, false});
+        QCOMPARE(report.imported, 1);
+        QVERIFY(!report.cancelled);
+    }
+    void T37_weekNumberIsParsedWhole() {
+        const QList<QPair<QString, int>> cases = {{"", 0}, {"0", 0}, {"Постійно (Кожного тижня)", 0}, {"2", 2},
+                                                  {"4-й тиждень", 4}, {"5", -1}, {"12", -1}, {"10-й", -1}, {"abc", -1}};
+        for (const auto &c : cases) {
+            const auto parsed = ScheduleImporter::parse({{"КІ-106", "1", "1", c.first, "Бази даних", "Марцюк О. В.", "201"}});
+            QCOMPARE(parsed.first().error.isEmpty(), c.second >= 0);
+            if (c.second >= 0) QCOMPARE(parsed.first().record.weekType, c.second);
+        }
+    }
+    void T38_failedRowsLeaveNoReferences() {
+        QString err;
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        QList<QStringList> rows = {
+            {"НОВА", "1", "1", "0", "Зайвий", "Марцюк О. В.", "999"},
+            {"ІНША", "2", "1", "0", "Потрібний", "Марцюк О. В.", "201"}
+        };
+        auto parsed = ScheduleImporter::parse(rows);
+        QCOMPARE(ScheduleImporter::run(parsed, ImportOptions{false, true}).imported, 1);
+        QCOMPARE(count("SELECT COUNT(*) FROM groups WHERE name='НОВА'"), 0);
+        QCOMPARE(count("SELECT COUNT(*) FROM subjects WHERE name='Зайвий'"), 0);
+        QCOMPARE(count("SELECT COUNT(*) FROM classrooms WHERE room_number='999'"), 0);
+        QCOMPARE(count("SELECT COUNT(*) FROM groups WHERE name='ІНША'"), 1);
+        QCOMPARE(count("SELECT COUNT(*) FROM subjects WHERE name='Потрібний'"), 1);
+    }
+    void T39_maxUsedPair() {
+        QString err;
+        QCOMPARE(db.maxUsedPair(), 0);
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 3), err));
+        QCOMPARE(db.maxUsedPair(), 3);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSmartSchedule)
