@@ -1,6 +1,6 @@
 # Протокол тестування
 
-Робота: SmartSchedule. Версія: 1.6.1. Файл тестів: `tests/tst_smartschedule.cpp`.
+Робота: SmartSchedule. Версія: 1.6.2. Файл тестів: `tests/tst_smartschedule.cpp`.
 
 Середовище виконання: Windows 11, MinGW, Qt 6.12.0 (зібрано GCC 15.1), QT_QPA_PLATFORM=offscreen. Дата запуску: 13.11.2026.
 
