@@ -2,6 +2,11 @@
 
 Формат: [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії: [SemVer](https://semver.org/lang/uk/).
 
+## [1.6.3]
+
+### Змінено
+- Оновлено текст вікна «Про програму» та документацію
+
 ## [1.6.2]
 
 ### Виправлено

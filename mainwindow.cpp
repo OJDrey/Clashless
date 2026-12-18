@@ -444,8 +444,7 @@ void MainWindow::onOpenAboutDialog() {
                                "звіт про конфлікти, експорт у PDF/Excel/CSV, імпорт розкладу з Excel, "
                                "друк та резервне копіювання бази даних.</p>"
                                "<hr>"
-                               "<p><b>Технологічний стек:</b> C++17, Qt 6 (Qt Widgets), SQLite3, QXlsx, CMake</p>"
-                               "<p><b>Курсова робота з дисципліни:</b> «Системне програмування»</p>")
+                               "<p><b>Технологічний стек:</b> C++17, Qt 6 (Qt Widgets), SQLite3, QXlsx, CMake</p>")
                            .arg(APP_VERSION));
 }
 
