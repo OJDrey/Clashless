@@ -50,6 +50,11 @@ inline QString decodeCp1251(const QByteArray &data) {
 
 // Український Excel часто зберігає CSV у Windows-1251, а не в UTF-8.
 inline QString decode(const QByteArray &data) {
+    // Мітка на початку файлу (UTF-8, UTF-16, UTF-32) однозначно задає кодування.
+    if (const auto marked = QStringConverter::encodingForData(data)) {
+        QStringDecoder decoder(*marked, QStringConverter::Flag::Stateless);
+        return decoder.decode(data);
+    }
     QStringDecoder utf8(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
     const QString text = utf8.decode(data);
     return utf8.hasError() ? decodeCp1251(data) : text;
@@ -93,12 +98,13 @@ inline bool write(const QString &path, const QList<QStringList> &rows, QString &
 
 inline QList<QStringList> read(const QString &path, QString &error) {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (!file.open(QIODevice::ReadOnly)) {
         error = file.errorString();
         return {};
     }
 
     QString text = decode(file.readAll());
+    text.replace("\r\n", "\n");
     if (text.startsWith(QChar(0xFEFF))) text.remove(0, 1);
 
     const int eol = text.indexOf(kNewLine);

@@ -15,6 +15,15 @@ const char *tableOf(Entity entity)
     }
 }
 
+// Наявний файл із таким ім'ям може бути єдиною копією даних після збою, тому його не чіпаємо.
+QString freePath(const QString &base)
+{
+    QString path = base;
+    for (int i = 1; QFileInfo::exists(path); ++i)
+        path = QString("%1-%2").arg(base).arg(i);
+    return path;
+}
+
 const char *scheduleColumnOf(Entity entity)
 {
     switch (entity) {
@@ -563,6 +572,15 @@ bool DatabaseManager::beginTransaction() {
     return m_db.transaction();
 }
 
+// Після збою диска SQLite сам скасовує транзакцію, і наступні записи зберігалися б поодинці.
+// Вкладений BEGIN вдається лише тоді, коли транзакції вже немає.
+bool DatabaseManager::transactionActive() {
+    QSqlQuery query(m_db);
+    if (!query.exec("BEGIN;")) return true;
+    query.exec("ROLLBACK;");
+    return false;
+}
+
 bool DatabaseManager::commitTransaction() {
     return m_db.commit();
 }
@@ -601,8 +619,7 @@ bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {
     }
 
     // Стару копію відкладаємо, а не видаляємо, щоб повернути її, якщо записати нову не вдасться.
-    const QString previousPath = path + ".old.tmp";
-    QFile::remove(previousPath);
+    const QString previousPath = freePath(path + ".old.tmp");
     const bool hadPrevious = QFile::exists(path);
     const bool replaced = (!hadPrevious || QFile::rename(path, previousPath)) && QFile::rename(tempPath, path);
     if (replaced) {
@@ -667,11 +684,10 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage)
 
     const QString currentPath = m_dbPath;
     const QString safetyPath = currentPath + ".before-restore";
-    const QString incomingPath = currentPath + ".restore-new";
-    const QString previousPath = currentPath + ".restore-old";
+    const QString incomingPath = freePath(currentPath + ".restore-new");
+    const QString previousPath = freePath(currentPath + ".restore-old");
 
     // Копію готуємо поруч, доки робоча база ще ціла й відкрита.
-    QFile::remove(incomingPath);
     if (!QFile::copy(path, incomingPath)) {
         QFile::remove(incomingPath);
         outErrorMessage = "Не вдалося скопіювати файл копії. Поточну базу не змінено.";
@@ -681,7 +697,6 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage)
 
     closeDatabase();
 
-    QFile::remove(previousPath);
     if (!QFile::rename(currentPath, previousPath)) {
         QFile::remove(incomingPath);
         outErrorMessage = connectToDatabase(currentPath)

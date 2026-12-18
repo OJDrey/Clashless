@@ -452,6 +452,68 @@ private slots:
         QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 3), err));
         QCOMPARE(db.maxUsedPair(), 3);
     }
+    void T40_restoreKeepsRescuedFile() {
+        QString err;
+        const QString bak = m_dir.filePath("rescue.db");
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        for (const QString suffix : {".restore-old", ".restore-new"}) {
+            QFile f(m_path + suffix);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("rescued");
+        }
+        QVERIFY2(db.restoreFrom(bak, err), qPrintable(err));
+        for (const QString suffix : {".restore-old", ".restore-new"}) {
+            QFile f(m_path + suffix);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("rescued"));
+        }
+        QVERIFY(QFile::exists(m_path + ".before-restore"));
+        QVERIFY(!QFile::exists(m_path + ".restore-old-1"));
+        QVERIFY(!QFile::exists(m_path + ".restore-new-1"));
+    }
+    void T42_utf16Csv() {
+        QString err;
+        for (const QString eol : {"\n", "\r\n"}) {
+            const QString text = QString(QChar(0xFEFF)) + "КІ-405;їжак" + eol + "a;b" + eol;
+            QFile f(m_dir.filePath("utf16.csv"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char *>(text.utf16()), text.size() * 2);
+            f.close();
+            QCOMPARE(Csv::read(f.fileName(), err), (QList<QStringList>{{"КІ-405", "їжак"}, {"a", "b"}}));
+        }
+    }
+    void T43_diskFullCancelsWholeImport() {
+        QVERIFY(db.beginTransaction());
+        QVERIFY(db.transactionActive());
+        db.rollbackTransaction();
+        QVERIFY(!db.transactionActive());
+
+        // Обмеження розміру бази дає ту саму помилку SQLITE_FULL, що й заповнений диск.
+        const int pages = count("PRAGMA page_count");
+        QVERIFY(count(QString("PRAGMA max_page_count = %1").arg(pages + 1)) > 0);
+        QList<QStringList> rows;
+        for (int i = 0; i < 150; ++i) {
+            const QString name = QString("%1-").arg(i) + QString(i < 140 ? 90 : 1, QChar(u'Ж'));
+            rows.append({"КІ-106", QString::number(i % 5 + 1), QString::number(i / 5 % 5 + 1), "0", name, "Марцюк О. В.", "201"});
+        }
+        auto parsed = ScheduleImporter::parse(rows);
+        const auto report = ScheduleImporter::run(parsed, ImportOptions{false, true});
+        QVERIFY(report.cancelled);
+        QCOMPARE(report.imported, 0);
+        QCOMPARE(count("SELECT COUNT(*) FROM subjects"), 3);
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 0);
+        QVERIFY(!db.transactionActive());
+    }
+    void T41_bomKeepsUtf8DespiteBadByte() {
+        QString err;
+        QFile f(m_dir.filePath("bom.csv"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QByteArray("\xEF\xBB\xBF") + QString("КІ-405;їжак\n").toUtf8() + "\xFF;x\n");
+        f.close();
+        const auto rows = Csv::read(f.fileName(), err);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first(), (QStringList{"КІ-405", "їжак"}));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSmartSchedule)

@@ -258,8 +258,12 @@ void ReferenceDialog::onImportClicked() {
         QString rowError;
         if (m_config.save(0, values, rowError)) {
             ++imported;
-        } else if (problems.size() < 5) {
-            problems << QString("«%1»: %2").arg(values.first(), rowError);
+        } else {
+            if (!db.transactionActive()) {
+                Messages::critical(this, "Імпорт", "Збій запису в базу даних. Довідник не змінено." + QString(kNewLine) + rowError);
+                return;
+            }
+            if (problems.size() < 5) problems << QString("«%1»: %2").arg(values.first(), rowError);
         }
     }
 

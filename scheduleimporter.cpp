@@ -135,6 +135,15 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         return report;
     }
 
+    auto transactionLost = [&db, &report, &rows] {
+        if (db.transactionActive()) return false;
+        report.total = rows.size();
+        report.imported = 0;
+        report.cancelled = true;
+        report.errors << "Збій запису в базу даних; імпорт скасовано, зміни не збережено.";
+        return true;
+    };
+
     QSet<QString> created;
     if (options.createMissing) {
         auto once = [&created](const QString &key) {
@@ -143,20 +152,24 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
             return true;
         };
 
-        auto note = [&report](bool ok, const QString &label, const QString &name, const QString &error) {
-            if (!ok) report.errors << QString("Не вдалося створити %1 «%2»: %3").arg(label, name, error);
+        bool lost = false;
+        auto note = [&report, &lost, &transactionLost](bool ok, const QString &label, const QString &name, const QString &error) {
+            if (ok) return;
+            report.errors << QString("Не вдалося створити %1 «%2»: %3").arg(label, name, error);
+            lost = transactionLost();
         };
         QString error;
         for (const auto &row : rows) {
             if (!row.error.isEmpty()) continue;
             if (row.record.groupId == 0 && once("g:" + normalize(row.groupName)))
                 note(db.saveGroup(0, row.groupName, error), "групу", row.groupName, error);
-            if (row.record.teacherId == 0 && once("t:" + normalize(row.teacherName)))
+            if (!lost && row.record.teacherId == 0 && once("t:" + normalize(row.teacherName)))
                 note(db.saveTeacher(0, row.teacherName, QString(), error), "викладача", row.teacherName, error);
-            if (row.record.subjectId == 0 && once("s:" + normalize(row.subjectName)))
+            if (!lost && row.record.subjectId == 0 && once("s:" + normalize(row.subjectName)))
                 note(db.saveSubject(0, row.subjectName, "#4CAF50", error), "предмет", row.subjectName, error);
-            if (row.record.classroomId == 0 && once("c:" + normalize(row.roomName)))
+            if (!lost && row.record.classroomId == 0 && once("c:" + normalize(row.roomName)))
                 note(db.saveClassroom(0, row.roomName, 30, error), "аудиторію", row.roomName, error);
+            if (lost) return report;
         }
         resolveReferences(rows);
     }
@@ -195,6 +208,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
             ++report.imported;
         } else {
             report.errors << QString("Рядок %1: %2").arg(row.sourceRow).arg(error);
+            if (transactionLost()) return report;
         }
     }
 

@@ -105,6 +105,7 @@ public:
     bool deleteScheduleForGroup(int groupId);
 
     bool beginTransaction();
+    bool transactionActive();
     bool commitTransaction();
     void rollbackTransaction();
 

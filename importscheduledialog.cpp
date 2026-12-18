@@ -133,7 +133,7 @@ void ImportScheduleDialog::onImportClicked() {
 
     QString text = QString("Імпортовано пар: %1 з %2.").arg(report.imported).arg(report.total);
     if (report.cancelled) {
-        text = "Імпорт із заміною скасовано: не всі рядки можна додати. Поточний розклад не змінено.";
+        text = "Імпорт скасовано, бо не всі рядки вдалося додати. Поточний розклад не змінено.";
     }
     if (!report.errors.isEmpty()) {
         text += QString(kNewLine) + kNewLine + (report.cancelled ? "Проблеми:" : "Пропущено:") + kNewLine + report.errors.mid(0, 10).join(kNewLine);
