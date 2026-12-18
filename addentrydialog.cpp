@@ -119,7 +119,7 @@ void AddEntryDialog::onSaveClicked() {
     auto &db = DatabaseManager::instance();
     const bool saved = m_recordId > 0 ? db.updateScheduleRecord(record, errorMsg) : db.addScheduleRecord(record, errorMsg);
     if (!saved) {
-        QMessageBox::critical(this, m_recordId > 0 ? "Помилка редагування" : "Помилка створення", errorMsg);
+        Messages::critical(this, m_recordId > 0 ? "Помилка редагування" : "Помилка створення", errorMsg);
         return;
     }
 
@@ -133,7 +133,7 @@ void AddEntryDialog::onFindRoomClicked() {
         m_weekTypeCombo->currentData().toInt(), m_recordId);
 
     if (rooms.isEmpty()) {
-        QMessageBox::information(this, "Вільні аудиторії", "На вибраний час усі аудиторії зайняті.");
+        Messages::information(this, "Вільні аудиторії", "На вибраний час усі аудиторії зайняті.");
         return;
     }
 

@@ -8,7 +8,7 @@
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
-#include <QMessageBox>
+#include "messages.h"
 #include <QInputDialog>
 #include <QMenuBar>
 #include <QMenu>
@@ -36,6 +36,7 @@ private slots:
     void onDeleteEntryClicked();
     void onCellDoubleClicked(int row, int column);
     void onOpenBellsDialog();
+    void onSetSemesterStart();
     void onOpenAboutDialog();
     void onExportPdf();
     void onExportAllGroupsPdf();

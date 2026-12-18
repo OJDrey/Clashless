@@ -5,13 +5,14 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QHeaderView>
-#include <QMessageBox>
+#include "messages.h"
 
 ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Імпорт розкладу з Excel / CSV");
     resize(980, 560);
 
     m_fileLabel = new QLabel("Файл не вибрано. Використовуйте файл, експортований цією програмою (аркуш «Дані»).", this);
+    m_fileLabel->setTextFormat(Qt::PlainText);
     m_fileLabel->setWordWrap(true);
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setStyleSheet("font-weight: bold;");
@@ -63,7 +64,7 @@ void ImportScheduleDialog::onChooseFile() {
     QString error;
     const auto rows = TableFile::readSheet(path, "Дані", error);
     if (rows.isEmpty()) {
-        QMessageBox::warning(this, "Імпорт", error.isEmpty() ? QString("Файл порожній.") : error);
+        Messages::warning(this, "Імпорт", error.isEmpty() ? QString("Файл порожній.") : error);
         return;
     }
 
@@ -119,7 +120,7 @@ void ImportScheduleDialog::refreshPreview() {
 
 void ImportScheduleDialog::onImportClicked() {
     if (m_replaceCheck->isChecked()) {
-        const auto answer = QMessageBox::warning(this, "Підтвердження",
+        const auto answer = Messages::warning(this, "Підтвердження",
                                                  "Поточний розклад груп, що є у файлі, буде видалено і замінено даними з файлу. Продовжити?",
                                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (answer != QMessageBox::Yes) return;
@@ -131,11 +132,14 @@ void ImportScheduleDialog::onImportClicked() {
     const ImportReport report = ScheduleImporter::run(m_rows, options);
 
     QString text = QString("Імпортовано пар: %1 з %2.").arg(report.imported).arg(report.total);
+    if (report.cancelled) {
+        text = "Імпорт із заміною скасовано: не всі рядки можна додати. Поточний розклад не змінено.";
+    }
     if (!report.errors.isEmpty()) {
-        text += QString(kNewLine) + kNewLine + "Пропущено:" + kNewLine + report.errors.mid(0, 10).join(kNewLine);
+        text += QString(kNewLine) + kNewLine + (report.cancelled ? "Проблеми:" : "Пропущено:") + kNewLine + report.errors.mid(0, 10).join(kNewLine);
         if (report.errors.size() > 10) text += QString(kNewLine) + QString("... та ще %1").arg(report.errors.size() - 10);
     }
 
-    QMessageBox::information(this, "Результат імпорту", text);
+    Messages::information(this, "Результат імпорту", text);
     if (report.imported > 0) accept();
 }

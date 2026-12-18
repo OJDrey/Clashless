@@ -2,7 +2,7 @@
 #include "entityscheduledialog.h"
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QMessageBox>
+#include "messages.h"
 #include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
@@ -120,7 +120,7 @@ void RoomLoadDialog::reload() {
 void RoomLoadDialog::onShowScheduleClicked() {
     const auto *item = m_tableWidget->item(m_tableWidget->currentRow(), 0);
     if (!item) {
-        QMessageBox::information(this, "Інформація", "Оберіть аудиторію у таблиці.");
+        Messages::information(this, "Інформація", "Оберіть аудиторію у таблиці.");
         return;
     }
 

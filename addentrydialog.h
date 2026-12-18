@@ -7,7 +7,7 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
-#include <QMessageBox>
+#include "messages.h"
 #include <QInputDialog>
 #include "databasemanager.h"
 

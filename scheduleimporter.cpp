@@ -94,9 +94,16 @@ void ScheduleImporter::resolveReferences(QList<ImportRow> &rows) {
     for (const auto &s : db.getSubjects()) subjects.insert(normalize(s.name), s.id);
     for (const auto &r : db.getClassrooms()) rooms.insert(normalize(r.roomNumber), r.id);
 
+    QSet<int> knownPairs;
+    for (const auto &b : db.getBellSchedule()) knownPairs.insert(b.pairNumber);
+
     for (auto &row : rows) {
         row.missing.clear();
         if (!row.error.isEmpty()) continue;
+        if (!knownPairs.contains(row.record.pairNumber)) {
+            row.error = QString("пари %1 немає в розкладі дзвінків").arg(row.record.pairNumber);
+            continue;
+        }
 
         auto lookup = [&row](const QHash<QString, int> &map, const QString &name, const QString &label, int &target) {
             target = map.value(normalize(name), 0);
@@ -157,6 +164,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
                 db.rollbackTransaction();
                 report.total = rows.size();
                 report.imported = 0;
+                report.cancelled = true;
                 report.errors << "Не вдалося очистити старий розклад групи; імпорт скасовано, зміни не збережено.";
                 return report;
             }
@@ -181,6 +189,14 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         } else {
             report.errors << QString("Рядок %1: %2").arg(row.sourceRow).arg(error);
         }
+    }
+
+    // Заміна виконується повністю або не виконується зовсім, інакше старі пари зникли б без нових.
+    if (options.replaceGroups && report.imported < report.total) {
+        db.rollbackTransaction();
+        report.imported = 0;
+        report.cancelled = true;
+        return report;
     }
 
     if (!db.commitTransaction()) {

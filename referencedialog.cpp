@@ -9,7 +9,7 @@
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QColorDialog>
-#include <QMessageBox>
+#include "messages.h"
 
 ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
     : QDialog(parent), m_config(config)
@@ -169,7 +169,7 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
         if (m_config.save(id, values, error)) {
             dlg.accept();
         } else {
-            QMessageBox::critical(&dlg, "Помилка", error);
+            Messages::critical(&dlg, "Помилка", error);
         }
     });
 
@@ -185,7 +185,7 @@ void ReferenceDialog::onAddClicked() {
 void ReferenceDialog::onEditClicked() {
     const int id = currentId();
     if (id <= 0) {
-        QMessageBox::information(this, "Інформація", "Оберіть запис для редагування.");
+        Messages::information(this, "Інформація", "Оберіть запис для редагування.");
         return;
     }
 
@@ -197,7 +197,7 @@ void ReferenceDialog::onEditClicked() {
 void ReferenceDialog::onDeleteClicked() {
     const int id = currentId();
     if (id <= 0) {
-        QMessageBox::information(this, "Інформація", "Оберіть запис для видалення.");
+        Messages::information(this, "Інформація", "Оберіть запис для видалення.");
         return;
     }
 
@@ -209,7 +209,7 @@ void ReferenceDialog::onDeleteClicked() {
         question += kNewLine + QString("Разом з ним буде видалено занять у розкладі: %1.").arg(lessons);
     }
 
-    if (QMessageBox::question(this, "Підтвердження", question, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+    if (Messages::question(this, "Підтвердження", question, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
 
@@ -217,7 +217,7 @@ void ReferenceDialog::onDeleteClicked() {
     if (m_config.remove(id, error)) {
         reload();
     } else {
-        QMessageBox::critical(this, "Помилка", error);
+        Messages::critical(this, "Помилка", error);
     }
 }
 
@@ -229,7 +229,7 @@ void ReferenceDialog::onImportClicked() {
     QString error;
     auto rows = TableFile::read(path, error);
     if (rows.isEmpty()) {
-        QMessageBox::warning(this, "Імпорт", error.isEmpty() ? QString("Файл порожній.") : error);
+        Messages::warning(this, "Імпорт", error.isEmpty() ? QString("Файл порожній.") : error);
         return;
     }
 
@@ -261,7 +261,7 @@ void ReferenceDialog::onImportClicked() {
         report += kNewLine + QString("Пропущено: %1").arg(skipped) + kNewLine + problems.join(kNewLine);
     }
 
-    QMessageBox::information(this, "Імпорт", report);
+    Messages::information(this, "Імпорт", report);
     reload();
 }
 
@@ -285,8 +285,8 @@ void ReferenceDialog::onExportClicked() {
 
     QString error;
     if (TableFile::write(path, rows, error)) {
-        QMessageBox::information(this, "Експорт", "Дані успішно збережено.");
+        Messages::information(this, "Експорт", "Дані успішно збережено.");
     } else {
-        QMessageBox::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
+        Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
     }
 }

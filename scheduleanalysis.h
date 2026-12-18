@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QPair>
 #include <QSet>
 #include <QTime>
 #include <QPainter>
@@ -11,6 +12,9 @@
 #include "schedulefilter.h"
 
 namespace ScheduleAnalyzer {
+
+// Захист від зіпсованих даних: більших номерів пар у розкладі дзвінків не буває.
+inline constexpr int MaxPairNumber = 100;
 
 struct Slot {
     int day = 0;
@@ -38,7 +42,7 @@ inline int cycleLength(const QList<ScheduleRecord> &records) {
 inline QList<Slot> findWindows(const QList<ScheduleRecord> &records, int weekType) {
     QMap<int, QSet<int>> pairsByDay;
     for (const auto &r : records) {
-        if (occupies(r, weekType)) pairsByDay[r.dayOfWeek].insert(r.pairNumber);
+        if (occupies(r, weekType) && r.pairNumber <= MaxPairNumber) pairsByDay[r.dayOfWeek].insert(r.pairNumber);
     }
 
     QList<Slot> windows;
@@ -91,9 +95,9 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
         knownPairs.insert(b.pairNumber);
     }
 
-    QMap<int, QList<ScheduleRecord>> bySlot;
+    QMap<QPair<int, int>, QList<ScheduleRecord>> bySlot;
     for (const auto &r : records) {
-        bySlot[r.dayOfWeek * 100 + r.pairNumber].append(r);
+        bySlot[qMakePair(r.dayOfWeek, r.pairNumber)].append(r);
         if (!knownPairs.contains(r.pairNumber)) {
             result.append(Conflict{"Дзвінки", r.dayOfWeek, r.pairNumber,
                                    QString("Група %1: «%2» призначено на пару, якої немає в розкладі дзвінків.")
@@ -104,8 +108,8 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
 
     for (auto it = bySlot.constBegin(); it != bySlot.constEnd(); ++it) {
         const auto &list = it.value();
-        const int day = it.key() / 100;
-        const int pair = it.key() % 100;
+        const int day = it.key().first;
+        const int pair = it.key().second;
 
         for (int i = 0; i < list.size(); ++i) {
             for (int j = i + 1; j < list.size(); ++j) {
@@ -150,9 +154,9 @@ inline RoomLoad computeRoomLoad(const QList<ScheduleRecord> &records, int pairsP
 
     double totalSlots = 0;
     for (int w : weeks) {
-        QSet<int> usedSlots;
+        QSet<QPair<int, int>> usedSlots;
         for (const auto &r : records) {
-            if (occupies(r, w)) usedSlots.insert(r.dayOfWeek * 100 + r.pairNumber);
+            if (occupies(r, w)) usedSlots.insert(qMakePair(r.dayOfWeek, r.pairNumber));
         }
         totalSlots += usedSlots.size();
     }

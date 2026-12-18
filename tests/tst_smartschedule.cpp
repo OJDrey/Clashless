@@ -5,6 +5,8 @@
 #include "databasemanager.h"
 #include "scheduleimporter.h"
 #include "scheduleanalysis.h"
+#include "tablefile.h"
+#include "weekcycle.h"
 
 class TstSmartSchedule : public QObject {
     Q_OBJECT
@@ -251,6 +253,114 @@ private slots:
         QCOMPARE(db.getGroups().size(), 0);
         QCOMPARE(db.getTeachers().size(), 2);
         QCOMPARE(db.getBellSchedule().size(), 5);
+    }
+    void T25_restoreRejectsWrongColumns() {
+        QString err;
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        const QString bad = m_dir.filePath("columns.db");
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "bad");
+            other.setDatabaseName(bad);
+            QVERIFY(other.open());
+            QSqlQuery q(other);
+            for (const QString name : {"groups", "teachers", "classrooms", "subjects", "bells", "schedule"})
+                QVERIFY(q.exec(QString("CREATE TABLE %1 (x)").arg(name)));
+        }
+        QSqlDatabase::removeDatabase("bad");
+        QVERIFY(!db.restoreFrom(bad, err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 1);
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_path));
+    }
+    void T26_restoreRollsBackWhenCopyCannotBeOpened() {
+        QString err;
+        const QString bad = m_dir.filePath("view.db");
+        QFile::remove(bad);
+        QVERIFY2(db.backupTo(bad, err), qPrintable(err));
+        {
+            // Колонки правильні, але таблиця з іменем індексу не дає програмі відкрити базу.
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "bad");
+            other.setDatabaseName(bad);
+            QVERIFY(other.open());
+            QSqlQuery q(other);
+            QVERIFY(q.exec("DROP INDEX idx_schedule_slot"));
+            QVERIFY(q.exec("CREATE TABLE idx_schedule_slot (x)"));
+        }
+        QSqlDatabase::removeDatabase("bad");
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        QVERIFY(!db.restoreFrom(bad, err));
+        QVERIFY2(err.contains("Повернуто"), qPrintable(err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 1);
+        QVERIFY(!QFile::exists(m_path + ".restore-old"));
+        QVERIFY(!QFile::exists(m_path + ".restore-new"));
+    }
+    void T27_replaceImportIsAllOrNothing() {
+        QString err;
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        QVERIFY(db.addScheduleRecord(rec(2, 2, 2, 2, 2), err));
+        QList<QStringList> rows = {
+            {"КІ-106", "3", "3", "0", "Бази даних", "Марцюк О. В.", "201"},
+            {"КІ-106", "2", "2", "0", "Бази даних", "Геник М. С.", "204"}
+        };
+        auto parsed = ScheduleImporter::parse(rows);
+        const auto report = ScheduleImporter::run(parsed, ImportOptions{true, true});
+        QCOMPARE(report.imported, 0);
+        QVERIFY(report.cancelled);
+        QCOMPARE(report.errors.size(), 1);
+        QCOMPARE(db.getScheduleForGroup(1).size(), 1);
+        QCOMPARE(db.getScheduleForGroup(1).first().dayOfWeek, 1);
+    }
+    void T28_importRejectsUnknownPair() {
+        QList<QStringList> rows = {
+            {"КІ-106", "1", "7", "0", "Бази даних", "Марцюк О. В.", "201"},
+            {"КІ-106", "1", "2000000000", "0", "Бази даних", "Марцюк О. В.", "201"}
+        };
+        auto parsed = ScheduleImporter::parse(rows);
+        const auto report = ScheduleImporter::run(parsed, ImportOptions{false, true});
+        QCOMPARE(report.imported, 0);
+        QCOMPARE(report.errors.size(), 2);
+        QCOMPARE(ScheduleAnalyzer::findWindows({rec(1, 1, 1, 1, 2000000000)}, 0).size(), 0);
+        const auto conflicts = ScheduleAnalyzer::findConflicts({rec(1, 1, 1, 1, 101), rec(2, 1, 2, 2, 1)}, {{1, "", ""}, {101, "", ""}});
+        QCOMPARE(conflicts.size(), 0);
+    }
+    void T29_weekAlternatesAcrossNewYear() {
+        const QDate start = WeekCycle::defaultSemesterStart();
+        QVERIFY(WeekCycle::isNumerator(start, start));
+        for (QDate d = start.addDays(-70); d < start.addDays(400); d = d.addDays(7))
+            QVERIFY(WeekCycle::isNumerator(d, start) != WeekCycle::isNumerator(d.addDays(7), start));
+        QVERIFY(WeekCycle::isNumerator(QDate(2026, 12, 28), start));
+        QVERIFY(!WeekCycle::isNumerator(QDate(2027, 1, 4), start));
+        QVERIFY(!WeekCycle::isNumerator(QDate(2027, 1, 10), start));
+    }
+    void T30_csvCp1251() {
+        QString err;
+        const QString path = m_dir.filePath("cp1251.csv");
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("\xCA\xB2-405;\xBF\xE6\xE0\xEA\r\n");
+        f.close();
+        QCOMPARE(Csv::read(path, err), (QList<QStringList>{{"КІ-405", "їжак"}}));
+    }
+    void T31_formulasStayText() {
+        QString err;
+        const QList<QStringList> rows = {{"Назва"}, {"=1+1"}, {"-x;y"}, {"@a"}, {"'=b"}, {"'c"}, {"їжак"}};
+        const QString csv = m_dir.filePath("f.csv");
+        QVERIFY2(Csv::write(csv, rows, err), qPrintable(err));
+        QFile f(csv);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("\n'=1+1"));
+        QCOMPARE(Csv::read(csv, err), rows);
+
+        const QString xlsx = m_dir.filePath("f.xlsx");
+        QVERIFY2(TableFile::write(xlsx, rows, err), qPrintable(err));
+        QXlsx::Document doc(xlsx);
+        QVERIFY(!doc.cellAt(2, 1)->hasFormula());
+        QCOMPARE(TableFile::read(xlsx, err), rows);
+    }
+    void T32_csvWriteFailureIsReported() {
+        QString err;
+        QVERIFY(!Csv::write(m_dir.filePath("no/such/dir/x.csv"), {{"a"}}, err));
+        QVERIFY(!err.isEmpty());
     }
 };
 

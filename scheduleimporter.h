@@ -20,6 +20,7 @@ struct ImportRow {
 struct ImportReport {
     int total = 0;
     int imported = 0;
+    bool cancelled = false;
     QStringList errors;
 };
 

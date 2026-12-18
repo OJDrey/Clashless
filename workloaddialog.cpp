@@ -3,7 +3,7 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QHeaderView>
-#include <QMessageBox>
+#include "messages.h"
 #include <QScrollArea>
 #include <QPainter>
 #include <algorithm>
@@ -202,7 +202,7 @@ void WorkloadDialog::updateChart() {
 void WorkloadDialog::onShowScheduleClicked() {
     const auto *item = m_tableWidget->item(m_tableWidget->currentRow(), 0);
     if (!item) {
-        QMessageBox::information(this, "Інформація", "Оберіть викладача у таблиці.");
+        Messages::information(this, "Інформація", "Оберіть викладача у таблиці.");
         return;
     }
 

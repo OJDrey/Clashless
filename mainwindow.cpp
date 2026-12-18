@@ -8,7 +8,10 @@
 #include "roomloaddialog.h"
 #include "workloaddialog.h"
 #include "version.h"
+#include "weekcycle.h"
 #include <QActionGroup>
+#include <QDateEdit>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QPrinter>
 #include <QPrintPreviewDialog>
@@ -233,6 +236,7 @@ void MainWindow::setupMenus() {
         });
     }
 
+    settingsMenu->addAction("📅 Початок семестру...", this, &MainWindow::onSetSemesterStart);
     settingsMenu->addAction("ℹ️ Про програму...", this, &MainWindow::onOpenAboutDialog);
 }
 
@@ -254,7 +258,7 @@ int MainWindow::currentEntityId() const {
 
 bool MainWindow::ensureEntitySelected() {
     if (currentEntityId() > 0) return true;
-    QMessageBox::warning(this, "Увага", "Список порожній або нічого не вибрано. Додайте записи у меню «Керування даними».");
+    Messages::warning(this, "Увага", "Список порожній або нічого не вибрано. Додайте записи у меню «Керування даними».");
     return false;
 }
 
@@ -307,7 +311,7 @@ void MainWindow::showGroup(int groupId) {
 
 void MainWindow::updateCurrentWeekInfo() {
     const QDate today = QDate::currentDate();
-    const bool isNumerator = today.weekNumber() % 2 == 1;
+    const bool isNumerator = WeekCycle::isNumerator(today, WeekCycle::semesterStart());
 
     m_statusWeekLabel->setText(QString("🗓️ Сьогодні: %1 (%2) | Поточний тиждень за 2-тижневим циклом: %3")
                                    .arg(today.toString("dd.MM.yyyy"), QLocale().toString(today, "dddd"),
@@ -378,14 +382,14 @@ void MainWindow::onDeleteEntryClicked() {
     const int row = m_grid->currentRow();
     const int column = m_grid->currentColumn();
     if (row < 0 || column < 0 || m_grid->recordIdsAt(row, column).isEmpty()) {
-        QMessageBox::information(this, "Видалення", "Будь ласка, оберіть комірку розкладу із заняттям для видалення.");
+        Messages::information(this, "Видалення", "Будь ласка, оберіть комірку розкладу із заняттям для видалення.");
         return;
     }
 
     const int recordId = pickRecordId(row, column, "Видалення", "Оберіть заняття для видалення:");
     if (recordId <= 0) return;
 
-    const auto answer = QMessageBox::question(this, "Підтвердження",
+    const auto answer = Messages::question(this, "Підтвердження",
                                               "Ви дійсно бажаєте видалити обране заняття з розкладу?",
                                               QMessageBox::Yes | QMessageBox::No);
     if (answer != QMessageBox::Yes) return;
@@ -393,7 +397,7 @@ void MainWindow::onDeleteEntryClicked() {
     if (DatabaseManager::instance().deleteScheduleRecord(recordId)) {
         refreshScheduleTable();
     } else {
-        QMessageBox::critical(this, "Помилка", "Не вдалося видалити заняття.");
+        Messages::critical(this, "Помилка", "Не вдалося видалити заняття.");
     }
 }
 
@@ -402,6 +406,32 @@ void MainWindow::onOpenBellsDialog() {
     if (dlg.exec() == QDialog::Accepted) {
         refreshScheduleTable();
     }
+}
+
+void MainWindow::onSetSemesterStart() {
+    QDialog dlg(this);
+    dlg.setWindowTitle("Початок семестру");
+
+    auto *hint = new QLabel("Тиждень із цією датою вважається 1-м (чисельником), далі тижні чергуються.", &dlg);
+    hint->setWordWrap(true);
+    auto *edit = new QDateEdit(WeekCycle::semesterStart(), &dlg);
+    edit->setCalendarPopup(true);
+    edit->setDisplayFormat("dd.MM.yyyy");
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    buttons->button(QDialogButtonBox::Ok)->setText("Зберегти");
+    buttons->button(QDialogButtonBox::Cancel)->setText("Скасувати");
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    auto *layout = new QVBoxLayout(&dlg);
+    layout->addWidget(hint);
+    layout->addWidget(edit);
+    layout->addWidget(buttons);
+
+    if (dlg.exec() != QDialog::Accepted) return;
+    WeekCycle::saveSemesterStart(edit->date());
+    updateCurrentWeekInfo();
 }
 
 void MainWindow::onOpenAboutDialog() {
@@ -461,16 +491,16 @@ void MainWindow::onExportPdf() {
     if (path.isEmpty()) return;
 
     if (ScheduleHtml::savePdf(currentHtml(), path)) {
-        QMessageBox::information(this, "Експорт", "Розклад успішно збережено у PDF.");
+        Messages::information(this, "Експорт", "Розклад успішно збережено у PDF.");
     } else {
-        QMessageBox::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
+        Messages::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
     }
 }
 
 void MainWindow::onExportAllGroupsPdf() {
     const QString html = allGroupsHtml();
     if (html.isEmpty()) {
-        QMessageBox::information(this, "Експорт", "Немає жодної групи для експорту.");
+        Messages::information(this, "Експорт", "Немає жодної групи для експорту.");
         return;
     }
 
@@ -478,9 +508,9 @@ void MainWindow::onExportAllGroupsPdf() {
     if (path.isEmpty()) return;
 
     if (ScheduleHtml::savePdf(html, path)) {
-        QMessageBox::information(this, "Експорт", "Розклади всіх груп збережено в один PDF-файл.");
+        Messages::information(this, "Експорт", "Розклади всіх груп збережено в один PDF-файл.");
     } else {
-        QMessageBox::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
+        Messages::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
     }
 }
 
@@ -492,7 +522,7 @@ void MainWindow::onPrint() {
 void MainWindow::onPrintAllGroups() {
     const QString html = allGroupsHtml();
     if (html.isEmpty()) {
-        QMessageBox::information(this, "Друк", "Немає жодної групи для друку.");
+        Messages::information(this, "Друк", "Немає жодної групи для друку.");
         return;
     }
     showPrintPreview(html);
@@ -510,7 +540,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path) const {
     titleFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
 
     const QString title = QString("%1 %2 (%3)").arg(viewModeTitle(mode), m_entityCombo->currentText(), weekFilterTitle());
-    doc.write(1, 1, title, titleFormat);
+    TableFile::writeText(doc, 1, 1, title, titleFormat);
     doc.mergeCells(QXlsx::CellRange(1, 1, 1, DaysCount + 1), titleFormat);
 
     QXlsx::Format headerFormat;
@@ -545,7 +575,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path) const {
                 cellFormat.setPatternBackgroundColor(item->background().color());
                 cellFormat.setFontColor(item->foreground().color());
             }
-            doc.write(excelRow, c + 2, text, cellFormat);
+            TableFile::writeText(doc, excelRow, c + 2, text, cellFormat);
         }
         doc.setRowHeight(excelRow, 64);
     }
@@ -580,16 +610,16 @@ void MainWindow::onExportTable() {
     }
 
     if (ok) {
-        QMessageBox::information(this, "Експорт", "Розклад успішно збережено. Файл містить дані для зворотного імпорту.");
+        Messages::information(this, "Експорт", "Розклад успішно збережено. Файл містить дані для зворотного імпорту.");
     } else {
-        QMessageBox::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
+        Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
     }
 }
 
 void MainWindow::onExportAllData() {
     const auto records = DatabaseManager::instance().getAllScheduleRecords();
     if (records.isEmpty()) {
-        QMessageBox::information(this, "Експорт", "Розклад порожній, експортувати нічого.");
+        Messages::information(this, "Експорт", "Розклад порожній, експортувати нічого.");
         return;
     }
 
@@ -602,9 +632,9 @@ void MainWindow::onExportAllData() {
     QString error;
     const TableFile::Sheet sheet{"Дані", ScheduleImporter::toRows(records)};
     if (TableFile::writeSheets(path, {sheet}, error)) {
-        QMessageBox::information(this, "Експорт", QString("Збережено пар: %1.").arg(records.size()));
+        Messages::information(this, "Експорт", QString("Збережено пар: %1.").arg(records.size()));
     } else {
-        QMessageBox::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
+        Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
     }
 }
 
@@ -642,9 +672,9 @@ void MainWindow::onBackupDatabase() {
 
     QString error;
     if (DatabaseManager::instance().backupTo(path, error)) {
-        QMessageBox::information(this, "Резервна копія", "Копію бази даних успішно збережено.");
+        Messages::information(this, "Резервна копія", "Копію бази даних успішно збережено.");
     } else {
-        QMessageBox::critical(this, "Помилка", error);
+        Messages::critical(this, "Помилка", error);
     }
 }
 
@@ -656,7 +686,7 @@ void MainWindow::onRestoreDatabase() {
     const QString warning = QString("Усі поточні дані буде замінено даними з копії.") + kNewLine
                             + "Поточну базу буде збережено поруч у файлі з розширенням .before-restore."
                             + kNewLine + kNewLine + "Продовжити?";
-    if (QMessageBox::warning(this, "Підтвердження відновлення", warning,
+    if (Messages::warning(this, "Підтвердження відновлення", warning,
                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
@@ -666,8 +696,8 @@ void MainWindow::onRestoreDatabase() {
     loadEntities(currentEntityId());
 
     if (ok) {
-        QMessageBox::information(this, "Відновлення", "Базу даних успішно відновлено.");
+        Messages::information(this, "Відновлення", "Базу даних успішно відновлено.");
     } else {
-        QMessageBox::critical(this, "Помилка", error);
+        Messages::critical(this, "Помилка", error);
     }
 }

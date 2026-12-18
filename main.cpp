@@ -5,7 +5,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QStandardPaths>
-#include <QMessageBox>
+#include "messages.h"
 
 int main(int argc, char *argv[])
 {
@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
     QDir().mkpath(dataDir);
 
     if (!DatabaseManager::instance().connectToDatabase(dataDir + "/schedule.db")) {
-        QMessageBox::critical(nullptr, "Помилка", "Не вдалося відкрити базу даних. Програма завершується.");
+        Messages::critical(nullptr, "Помилка", "Не вдалося відкрити базу даних. Програма завершується.");
         return -1;
     }
 

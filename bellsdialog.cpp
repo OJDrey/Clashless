@@ -109,7 +109,7 @@ QString BellsDialog::validate() const {
 void BellsDialog::onSaveClicked() {
     const QString validationError = validate();
     if (!validationError.isEmpty()) {
-        QMessageBox::warning(this, "Некоректні дані", validationError);
+        Messages::warning(this, "Некоректні дані", validationError);
         return;
     }
 
@@ -120,10 +120,10 @@ void BellsDialog::onSaveClicked() {
 
     QString errorMsg;
     if (!DatabaseManager::instance().updateBellSchedule(bells, errorMsg)) {
-        QMessageBox::critical(this, "Помилка", QString("Не вдалося зберегти розклад дзвінків:") + kNewLine + errorMsg);
+        Messages::critical(this, "Помилка", QString("Не вдалося зберегти розклад дзвінків:") + kNewLine + errorMsg);
         return;
     }
 
-    QMessageBox::information(this, "Успіх", "Розклад дзвінків успішно оновлено!");
+    Messages::information(this, "Успіх", "Розклад дзвінків успішно оновлено!");
     accept();
 }

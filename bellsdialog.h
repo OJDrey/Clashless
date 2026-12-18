@@ -8,7 +8,7 @@
 #include <QHBoxLayout>
 #include <QTimeEdit>
 #include <QHeaderView>
-#include <QMessageBox>
+#include "messages.h"
 #include "databasemanager.h"
 
 class BellsDialog : public QDialog {

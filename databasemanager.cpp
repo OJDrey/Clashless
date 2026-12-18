@@ -1,6 +1,8 @@
 #include "databasemanager.h"
 #include <QFile>
 #include <QFileInfo>
+#include <QPair>
+#include <QSqlRecord>
 
 namespace {
 const char *tableOf(Entity entity)
@@ -605,15 +607,35 @@ bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {
 bool DatabaseManager::isValidBackup(const QString &path) {
     if (!QFileInfo::exists(path)) return false;
 
+    const QList<QPair<QString, QStringList>> required = {
+        {"groups", {"id", "name"}},
+        {"teachers", {"id", "full_name", "department"}},
+        {"classrooms", {"id", "room_number", "capacity"}},
+        {"subjects", {"id", "name", "color_hex"}},
+        {"bells", {"pair_number", "start_time", "end_time"}},
+        {"schedule", {"id", "group_id", "subject_id", "teacher_id", "classroom_id", "day_of_week", "pair_number", "week_type"}}
+    };
+
     const QString connectionName = "smartschedule_backup_check";
     bool valid = false;
     {
         QSqlDatabase check = QSqlDatabase::addDatabase("QSQLITE", connectionName);
+        check.setConnectOptions("QSQLITE_OPEN_READONLY");
         check.setDatabaseName(path);
         if (check.open()) {
             const QStringList tables = check.tables();
-            valid = tables.contains("groups") && tables.contains("teachers") && tables.contains("classrooms")
-                    && tables.contains("subjects") && tables.contains("bells") && tables.contains("schedule");
+            valid = true;
+            for (const auto &table : required) {
+                const QSqlRecord columns = check.record(table.first);
+                valid = valid && tables.contains(table.first);
+                for (const QString &column : table.second) {
+                    valid = valid && columns.contains(column);
+                }
+            }
+            if (valid) {
+                QSqlQuery query(check);
+                valid = query.exec("PRAGMA integrity_check;") && query.next() && query.value(0).toString() == "ok";
+            }
             check.close();
         }
     }
@@ -633,26 +655,43 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage)
 
     const QString currentPath = m_dbPath;
     const QString safetyPath = currentPath + ".before-restore";
+    const QString incomingPath = currentPath + ".restore-new";
+    const QString previousPath = currentPath + ".restore-old";
+
+    // Копію готуємо поруч, доки робоча база ще ціла й відкрита.
+    QFile::remove(incomingPath);
+    if (!QFile::copy(path, incomingPath)) {
+        QFile::remove(incomingPath);
+        outErrorMessage = "Не вдалося скопіювати файл копії. Поточну базу не змінено.";
+        return false;
+    }
+    QFile::setPermissions(incomingPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
     closeDatabase();
 
-    QFile::remove(safetyPath);
-    const bool saved = QFile::copy(currentPath, safetyPath);
-
-    bool replaced = QFile::remove(currentPath) && QFile::copy(path, currentPath);
-    if (replaced) {
-        QFile::setPermissions(currentPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    } else {
-        outErrorMessage = "Не вдалося замінити файл бази даних.";
-        if (saved) {
-            QFile::remove(currentPath);
-            QFile::copy(safetyPath, currentPath);
-        }
-    }
-
-    if (!connectToDatabase(currentPath)) {
-        outErrorMessage = "Не вдалося відкрити базу даних після відновлення.";
+    QFile::remove(previousPath);
+    if (!QFile::rename(currentPath, previousPath)) {
+        QFile::remove(incomingPath);
+        outErrorMessage = connectToDatabase(currentPath)
+                              ? "Не вдалося замінити файл бази даних. Поточну базу не змінено."
+                              : "Не вдалося замінити файл бази даних і знову відкрити поточну базу.";
         return false;
     }
-    return replaced;
+
+    if (QFile::rename(incomingPath, currentPath) && connectToDatabase(currentPath)) {
+        QFile::remove(safetyPath);
+        QFile::rename(previousPath, safetyPath);
+        return true;
+    }
+
+    closeDatabase();
+    QFile::remove(incomingPath);
+    QFile::remove(currentPath);
+    if (QFile::rename(previousPath, currentPath) && connectToDatabase(currentPath)) {
+        outErrorMessage = "Не вдалося відкрити базу з копії. Повернуто попередню базу.";
+    } else {
+        outErrorMessage = "Не вдалося відновити базу. Попередні дані збережено у файлі: "
+                          + (QFileInfo::exists(previousPath) ? previousPath : currentPath);
+    }
+    return false;
 }
