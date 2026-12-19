@@ -1,6 +1,9 @@
 #include "importscheduledialog.h"
+#include "theme.h"
+#include "lineicon.h"
 #include "tablefile.h"
 #include "schedulefilter.h"
+#include "themepalette.h"
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -9,17 +12,18 @@
 
 ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Імпорт розкладу з Excel / CSV");
-    resize(980, 560);
+    resize(1160, 600);
 
     m_fileLabel = new QLabel("Файл не вибрано. Використовуйте файл, експортований цією програмою (аркуш «Дані»).", this);
     m_fileLabel->setTextFormat(Qt::PlainText);
     m_fileLabel->setWordWrap(true);
     m_summaryLabel = new QLabel(this);
-    m_summaryLabel->setStyleSheet("font-weight: bold;");
+    ThemeManager::setRole(m_summaryLabel, "strong");
     m_summaryLabel->setWordWrap(true);
 
-    m_chooseBtn = new QPushButton("📂 Вибрати файл...", this);
-    m_importBtn = new QPushButton("📥 Імпортувати", this);
+    m_chooseBtn = new QPushButton(LineIcon::get("folder"), "Вибрати файл...", this);
+    m_importBtn = new QPushButton(LineIcon::get("import", QPalette::HighlightedText), "Імпортувати", this);
+    ThemeManager::setRole(m_importBtn, "primary");
     m_importBtn->setEnabled(false);
     m_cancelBtn = new QPushButton("Скасувати", this);
 
@@ -30,6 +34,7 @@ ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
     const QStringList headers = {"Рядок", "Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Статус"};
     m_tableWidget = new QTableWidget(0, headers.size(), this);
     m_tableWidget->setHorizontalHeaderLabels(headers);
+    m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_tableWidget->horizontalHeader()->setStretchLastSection(true);
     m_tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -87,19 +92,23 @@ void ImportScheduleDialog::refreshPreview() {
         const ImportRow &row = m_rows[i];
 
         QString status;
+        QString icon = "check";
         bool ok = true;
         if (!row.error.isEmpty()) {
-            status = "❌ " + row.error;
+            status = row.error;
+            icon = "cross";
             ok = false;
         } else if (!row.missing.isEmpty()) {
             if (create) {
-                status = "➕ Буде створено: " + row.missing.join(", ");
+                status = "Буде створено: " + row.missing.join(", ");
+                icon = "plus";
             } else {
-                status = "❌ Немає в довідниках: " + row.missing.join(", ");
+                status = "Немає в довідниках: " + row.missing.join(", ");
+                icon = "cross";
                 ok = false;
             }
         } else {
-            status = "✅ Готово";
+            status = "Готово";
         }
 
         ok ? ++ready : ++broken;
@@ -109,9 +118,15 @@ void ImportScheduleDialog::refreshPreview() {
             QString::number(row.record.pairNumber), weekTypeName(row.record.weekType),
             row.subjectName, row.teacherName, row.roomName, status
         };
+        const QColor statusColor = ok ? ThemePalette::successColor(palette()) : ThemePalette::errorColor(palette());
         for (int c = 0; c < cells.size(); ++c) {
             auto *item = new QTableWidgetItem(cells[c]);
-            if (!ok) item->setForeground(QColor("#E53935"));
+            if (!ok) item->setForeground(ThemePalette::errorColor(palette()));
+            if (c == cells.size() - 1) {
+                item->setIcon(LineIcon::colored(icon, statusColor));
+                // Довгий статус може не вміститися. Назви з файлу екрановано, щоб вони не стали розміткою.
+                item->setToolTip("<p>" + status.toHtmlEscaped() + "</p>");
+            }
             m_tableWidget->setItem(i, c, item);
         }
     }

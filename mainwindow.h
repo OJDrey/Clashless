@@ -69,9 +69,10 @@ private:
     void showPrintPreview(const QString &html);
     QList<ScheduleRecord> recordsForImport() const;
     bool saveScheduleXlsx(const QString &path, QString &error) const;
-    void addReferenceAction(QMenu *menu, const QString &text, std::function<ReferenceConfig()> makeConfig);
+    void addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig);
 
-    QLabel *m_statusWeekLabel;
+    QLabel *m_dateLabel;
+    QLabel *m_weekLabels[2];
     QComboBox *m_modeCombo;
     QLabel *m_entityLabel;
     QComboBox *m_entityCombo;

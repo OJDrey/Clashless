@@ -43,7 +43,7 @@
 - Друк із попереднім переглядом; розклади всіх груп одним PDF
 
 **Інтерфейс**
-- Теми: світла, темна, системна
+- 13 тем оформлення у трьох категоріях (*Налаштування → Тема оформлення*): світлі (Світла, Папір, Зошит, Шавлія), темні (Темна, Графіт, Ніч, Кава), інші (Шкільна дошка, Креслення, Сепія, Контрастна, Системна). Тема діє в усіх вікнах програми разом із заголовками; системна повторює світлий чи темний режим Windows, а вікна вибору файлу малює сама Windows
 
 ## Скріншоти
 
@@ -142,7 +142,8 @@ SmartSchedule/
 ├── csvutils.h, tablefile.h  # CSV та Excel
 ├── weekcycle.h              # чергування чисельника і знаменника, початок семестру
 ├── messages.h               # вікна повідомлень
-├── theme.*                  # теми оформлення
+├── themepalette.h, theme.*  # палітри тем, спільний стиль вікон
+├── lineicon.*, icons/       # лінійні значки, що беруть колір із теми
 ├── db/schema.sql            # схема бази даних
 ├── tests/                   # автотести Qt Test
 ├── docs/test-protocol.md    # протокол тестування
@@ -157,8 +158,8 @@ SmartSchedule/
 
 ## Технології
 
-C++17 · Qt 6 (Widgets, SQL, PrintSupport) · SQLite · [QXlsx](https://github.com/QtExcel/QXlsx) · CMake · CPack/NSIS
+C++17 · Qt 6 (Widgets, SQL, PrintSupport, Svg) · SQLite · [QXlsx](https://github.com/QtExcel/QXlsx) · CMake · CPack/NSIS
 
 ## Ліцензія
 
-[MIT](LICENSE). Бібліотека QXlsx поширюється за власною ліцензією (MIT).
+[MIT](LICENSE). Бібліотека QXlsx поширюється за власною ліцензією (MIT). Більшість значків узято з [Lucide](https://lucide.dev) ([ISC](icons/LICENSE)).

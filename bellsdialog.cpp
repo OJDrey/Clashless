@@ -1,25 +1,32 @@
 #include "bellsdialog.h"
+#include "theme.h"
+#include "lineicon.h"
 
 BellsDialog::BellsDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Налаштування розкладу дзвінків");
-    resize(420, 320);
+    resize(480, 380);
 
     m_tableWidget = new QTableWidget(0, 3, this);
     m_tableWidget->setHorizontalHeaderLabels({"№ пари", "Час початку", "Час завершення"});
+    m_tableWidget->verticalHeader()->hide();
+    m_tableWidget->verticalHeader()->setDefaultSectionSize(40);
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
 
-    m_addBtn = new QPushButton("➕ Додати пару", this);
-    m_deleteBtn = new QPushButton("❌ Видалити пару", this);
+    m_addBtn = new QPushButton(LineIcon::get("plus"), "Додати пару", this);
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити пару", this);
     m_saveBtn = new QPushButton("Зберегти зміни", this);
+    ThemeManager::setRole(m_saveBtn, "primary");
     m_cancelBtn = new QPushButton("Скасувати", this);
 
     auto *topBtnLayout = new QHBoxLayout();
     topBtnLayout->addWidget(m_addBtn);
     topBtnLayout->addWidget(m_deleteBtn);
+    topBtnLayout->addStretch(1);
 
     auto *bottomBtnLayout = new QHBoxLayout();
+    bottomBtnLayout->addStretch(1);
     bottomBtnLayout->addWidget(m_saveBtn);
     bottomBtnLayout->addWidget(m_cancelBtn);
 
@@ -132,6 +139,6 @@ void BellsDialog::onSaveClicked() {
         return;
     }
 
-    Messages::information(this, "Успіх", "Розклад дзвінків успішно оновлено!");
+    Messages::information(this, "Успіх", "Розклад дзвінків успішно оновлено.");
     accept();
 }

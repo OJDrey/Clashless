@@ -6,8 +6,6 @@
 #include <QPair>
 #include <QSet>
 #include <QTime>
-#include <QPainter>
-#include <QStyledItemDelegate>
 #include "databasemanager.h"
 #include "schedulefilter.h"
 
@@ -194,26 +192,5 @@ inline Load computeLoad(const QList<ScheduleRecord> &records, const QMap<int, do
 }
 
 }
-
-class WindowsDelegate : public QStyledItemDelegate {
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-
-    QSet<int> windows;
-
-    static int key(int row, int column) { return row * 100 + column; }
-
-    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-        QStyledItemDelegate::paint(painter, option, index);
-
-        if (!windows.contains(key(index.row(), index.column()))) return;
-
-        painter->save();
-        painter->fillRect(option.rect, QBrush(QColor(244, 67, 54, 90), Qt::BDiagPattern));
-        painter->setPen(QColor(244, 67, 54));
-        painter->drawText(option.rect, Qt::AlignCenter, "вікно");
-        painter->restore();
-    }
-};
 
 #endif // SCHEDULEANALYSIS_H

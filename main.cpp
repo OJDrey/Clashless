@@ -5,7 +5,9 @@
 #include "weekcycle.h"
 #include <QApplication>
 #include <QDir>
+#include <QLibraryInfo>
 #include <QStandardPaths>
+#include <QTranslator>
 #include "messages.h"
 
 int main(int argc, char *argv[])
@@ -14,6 +16,10 @@ int main(int argc, char *argv[])
     // Стара назва програми визначає теку з базою; зміна назви тут відкрила б порожню базу.
     a.setApplicationName("SmartSchedule");
     a.setApplicationVersion(APP_VERSION);
+    // Українські написи на стандартних кнопках і вікнах Qt.
+    QTranslator translator;
+    if (translator.load("qt_uk", QLibraryInfo::path(QLibraryInfo::TranslationsPath))) a.installTranslator(&translator);
+
     ThemeManager::apply(ThemeManager::saved());
 
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);

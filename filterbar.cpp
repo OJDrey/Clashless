@@ -2,10 +2,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
+#include "lineicon.h"
 
 FilterBar::FilterBar(QWidget *parent) : QWidget(parent) {
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText("🔎 Пошук за предметом, викладачем, групою чи аудиторією...");
+    m_searchEdit->setPlaceholderText("Предмет, викладач, група чи аудиторія");
+    m_searchEdit->addAction(LineIcon::get("search", QPalette::PlaceholderText), QLineEdit::LeadingPosition);
     m_searchEdit->setClearButtonEnabled(true);
 
     m_teacherCombo = new QComboBox(this);

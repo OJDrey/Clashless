@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <cmath>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QFile>
@@ -11,6 +12,7 @@
 #include "scheduleanalysis.h"
 #include "tablefile.h"
 #include "weekcycle.h"
+#include "themepalette.h"
 
 class TstSmartSchedule : public QObject {
     Q_OBJECT
@@ -29,6 +31,16 @@ class TstSmartSchedule : public QObject {
         QSqlQuery q(QSqlDatabase::database());
         q.exec(sql);
         return q.next() ? q.value(0).toInt() : -1;
+    }
+
+    // Контраст двох кольорів за WCAG: від 1 до 21.
+    static double contrast(const QColor &a, const QColor &b) {
+        const auto luminance = [](const QColor &c) {
+            const auto linear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF()) + 0.0722 * linear(c.blueF());
+        };
+        const double x = luminance(a), y = luminance(b);
+        return (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
     }
 
     static QByteArray readAll(const QString &path) {
@@ -834,6 +846,79 @@ private slots:
         QCOMPARE(db.countLessons(Entity::Group, 1), 0);
         QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("DROP TABLE schedule"));
         QCOMPARE(db.countLessons(Entity::Group, 1), -1);
+    }
+    void T66_themesAreReadable() {
+        for (const auto &theme : ThemePalette::all()) {
+            if (theme.id == Theme::System) continue;
+            const QPalette p = ThemePalette::make(theme.colors);
+            const auto check = [&](const QColor &front, const QColor &back, double minimum, const char *what) {
+                const double ratio = contrast(front, back);
+                QVERIFY2(ratio >= minimum, qPrintable(QString("%1, %2: %3").arg(theme.name, QString(what)).arg(ratio, 0, 'f', 2)));
+            };
+            const QColor text = p.color(QPalette::Text);
+            const QColor base = p.color(QPalette::Base);
+            check(text, base, 4.5, "текст таблиці");
+            check(p.color(QPalette::WindowText), p.color(QPalette::Window), 4.5, "текст вікна");
+            check(p.color(QPalette::ButtonText), p.color(QPalette::Button), 4.5, "текст кнопки");
+            check(p.color(QPalette::HighlightedText), p.color(QPalette::Highlight), 4.5, "текст на акценті");
+            check(text, ThemePalette::surfaceStep(p, 0.14), 4.5, "клітинка з кількома парами");
+            check(ThemePalette::errorColor(p), base, 4.5, "помилка");
+            check(p.color(QPalette::Highlight), base, 3.0, "стовпець діаграми");
+            check(p.color(QPalette::PlaceholderText), base, 3.0, "підказка");
+            check(ThemePalette::successColor(p), base, 4.5, "готово");
+            check(ThemePalette::successColor(p), p.color(QPalette::Window), 4.5, "підсумок без конфліктів");
+            check(ThemePalette::errorColor(p), p.color(QPalette::Window), 4.5, "підсумок із конфліктами");
+            check(ThemePalette::secondaryText(p), p.color(QPalette::Window), 4.5, "заголовок таблиці");
+        }
+    }
+    void T68_lessonCardsAreReadable() {
+        // Користувач може вибрати будь-який колір предмета, тому перевіряємо й крайні.
+        const QStringList subjects = {"#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#00FFFF", "#FF00FF",
+                                      "#FF9800", "#2196F3", "#7E57C2", "#26A69A", "#EC407A", "#8BC34A", "#FFCA28"};
+        for (const auto &theme : ThemePalette::all()) {
+            if (theme.id == Theme::System) continue;
+            const QPalette p = ThemePalette::make(theme.colors);
+            for (const QString &subject : subjects) {
+                const QColor card = ThemePalette::cardColor(p, QColor(subject));
+                const double title = contrast(p.color(QPalette::Text), card);
+                const double details = contrast(ThemePalette::secondaryText(p), card);
+                QVERIFY2(qMin(title, details) >= 4.5, qPrintable(QString("%1, %2: %3 / %4").arg(theme.name, subject).arg(title).arg(details)));
+            }
+        }
+    }
+    void T69_lessonCardTexts() {
+        ScheduleRecord r;
+        r.teacherName = "Коваль Н. М.";
+        r.groupName = "КІ-106";
+        r.roomNumber = "204";
+        QCOMPARE(recordPlace(r, ViewMode::Group), QStringList({"Коваль Н. М.", "ауд. 204"}));
+        QCOMPARE(recordPlace(r, ViewMode::Teacher), QStringList({"КІ-106", "ауд. 204"}));
+        QCOMPARE(recordPlace(r, ViewMode::Classroom), QStringList({"КІ-106", "Коваль Н. М."}));
+        QCOMPARE(recordShortPlace(r, ViewMode::Group), QString("204"));
+        QCOMPARE(recordShortPlace(r, ViewMode::Classroom), QString("КІ-106"));
+        QVERIFY(weekTag(0).isEmpty());
+        QCOMPARE(weekTag(1), QString("чис."));
+        QCOMPARE(weekTag(2), QString("знам."));
+        QCOMPARE(weekTag(3), QString("3 тиж."));
+    }
+    void T67_themeNumbersAndCategories() {
+        // Номери 0-2 уже збережені в користувачів.
+        QCOMPARE(ThemePalette::info(0).id, Theme::System);
+        QCOMPARE(ThemePalette::info(1).id, Theme::Light);
+        QCOMPARE(ThemePalette::info(2).id, Theme::Dark);
+        QCOMPARE(ThemePalette::info(-1).id, Theme::System);
+        QCOMPARE(ThemePalette::info(999).id, Theme::System);
+
+        QSet<int> ids;
+        QSet<QString> names;
+        for (const auto &theme : ThemePalette::all()) {
+            ids << static_cast<int>(theme.id);
+            names << theme.name;
+            if (theme.category == ThemeCategory::Other) continue;
+            QCOMPARE(ThemePalette::isDark(ThemePalette::make(theme.colors)), theme.category == ThemeCategory::Dark);
+        }
+        QCOMPARE(ids.size(), ThemePalette::all().size());
+        QCOMPARE(names.size(), ThemePalette::all().size());
     }
 };
 

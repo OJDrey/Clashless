@@ -1,4 +1,6 @@
 #include "referencedialog.h"
+#include "theme.h"
+#include "lineicon.h"
 #include "tablefile.h"
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -15,7 +17,7 @@ ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
     : QDialog(parent), m_config(config)
 {
     setWindowTitle(m_config.title);
-    resize(520, 360);
+    resize(620, 420);
 
     QStringList headers;
     for (const auto &field : m_config.fields) {
@@ -24,32 +26,36 @@ ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
 
     m_tableWidget = new QTableWidget(0, headers.size(), this);
     m_tableWidget->setHorizontalHeaderLabels(headers);
+    m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
-    m_addBtn = new QPushButton("➕ Додати", this);
-    m_editBtn = new QPushButton("✏️ Редагувати", this);
-    m_deleteBtn = new QPushButton("❌ Видалити", this);
+    m_addBtn = new QPushButton(LineIcon::get("plus", QPalette::HighlightedText), "Додати", this);
+    ThemeManager::setRole(m_addBtn, "primary");
+    m_editBtn = new QPushButton(LineIcon::get("pencil"), "Редагувати", this);
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити", this);
     m_closeBtn = new QPushButton("Закрити", this);
 
     auto *topBtnLayout = new QHBoxLayout();
     topBtnLayout->addWidget(m_addBtn);
     topBtnLayout->addWidget(m_editBtn);
     topBtnLayout->addWidget(m_deleteBtn);
+    topBtnLayout->addStretch(1);
 
     auto *mainLayout = new QVBoxLayout(this);
     mainLayout->addLayout(topBtnLayout);
-    m_importBtn = new QPushButton("📥 Імпорт (Excel/CSV)", this);
-    m_exportBtn = new QPushButton("📤 Експорт (Excel/CSV)", this);
+    m_importBtn = new QPushButton(LineIcon::get("import"), "Імпорт (Excel/CSV)", this);
+    m_exportBtn = new QPushButton(LineIcon::get("export"), "Експорт (Excel/CSV)", this);
     auto *csvLayout = new QHBoxLayout();
     csvLayout->addWidget(m_importBtn);
     csvLayout->addWidget(m_exportBtn);
+    csvLayout->addStretch(1);
+    csvLayout->addWidget(m_closeBtn);
 
     mainLayout->addWidget(m_tableWidget);
     mainLayout->addLayout(csvLayout);
-    mainLayout->addWidget(m_closeBtn);
 
     connect(m_addBtn, &QPushButton::clicked, this, &ReferenceDialog::onAddClicked);
     connect(m_editBtn, &QPushButton::clicked, this, &ReferenceDialog::onEditClicked);
@@ -76,10 +82,7 @@ void ReferenceDialog::reload() {
                 item->setTextAlignment(Qt::AlignCenter);
             } else if (type == ReferenceField::Color) {
                 const QColor color(item->text());
-                if (color.isValid()) {
-                    item->setBackground(color);
-                    item->setForeground(color.lightness() < 128 ? Qt::white : Qt::black);
-                }
+                if (color.isValid()) item->setIcon(ThemeManager::colorDot(color));
             }
 
             if (c == 0) item->setData(Qt::UserRole, rows[r].id);
@@ -106,7 +109,7 @@ QStringList ReferenceDialog::currentValues() const {
 bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
     QDialog dlg(this);
     dlg.setWindowTitle(id > 0 ? "Редагування запису" : "Додавання запису");
-    dlg.setMinimumWidth(340);
+    dlg.setMinimumWidth(380);
 
     auto *form = new QFormLayout();
     QList<std::function<QString()>> getters;
@@ -127,9 +130,8 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
 
             auto applyColor = [button] {
                 const QString hex = button->property("color").toString();
-                const QString textColor = QColor(hex).lightness() < 128 ? "white" : "black";
                 button->setText(hex);
-                button->setStyleSheet(QString("background: %1; color: %2;").arg(hex, textColor));
+                button->setIcon(ThemeManager::colorDot(QColor(hex)));
             };
             applyColor();
 

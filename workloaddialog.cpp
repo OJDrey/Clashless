@@ -1,4 +1,6 @@
 #include "workloaddialog.h"
+#include "theme.h"
+#include "lineicon.h"
 #include "entityscheduledialog.h"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -9,10 +11,10 @@
 #include <algorithm>
 
 namespace {
-constexpr int Margin = 12;
+constexpr int Margin = 16;
 constexpr int LabelWidth = 190;
-constexpr int RowHeight = 28;
-constexpr int TitleHeight = 30;
+constexpr int RowHeight = 32;
+constexpr int TitleHeight = 32;
 constexpr int ValueWidth = 56;
 }
 
@@ -38,7 +40,7 @@ void BarChartWidget::paintEvent(QPaintEvent *) {
     p.setPen(palette().text().color());
 
     QFont titleFont = font();
-    titleFont.setBold(true);
+    titleFont.setWeight(QFont::DemiBold);
     p.setFont(titleFont);
     p.drawText(QRect(Margin, Margin / 2, width() - 2 * Margin, TitleHeight), Qt::AlignVCenter | Qt::AlignLeft, m_title);
     p.setFont(font());
@@ -55,6 +57,7 @@ void BarChartWidget::paintEvent(QPaintEvent *) {
     const int barAreaWidth = qMax(20, width() - barsLeft - ValueWidth - 2 * Margin);
     const int top = Margin + TitleHeight;
 
+    p.setPen(ThemePalette::hairline(palette()));
     p.drawLine(barsLeft, top, barsLeft, top + static_cast<int>(m_values.size()) * RowHeight);
 
     for (int i = 0; i < m_values.size(); ++i) {
@@ -65,17 +68,20 @@ void BarChartWidget::paintEvent(QPaintEvent *) {
                    fontMetrics().elidedText(m_labels.value(i), Qt::ElideRight, LabelWidth - 8));
 
         const int barWidth = static_cast<int>(barAreaWidth * m_values[i] / maxValue);
-        const QRect bar(barsLeft + 1, y + 5, qMax(barWidth, 1), RowHeight - 10);
-        p.fillRect(bar, palette().highlight());
+        const QRect bar(barsLeft + 1, y + 8, qMax(barWidth, 1), RowHeight - 16);
+        p.setPen(Qt::NoPen);
+        p.setBrush(palette().highlight());
+        p.drawRoundedRect(bar, 4, 4);
+        p.setPen(palette().text().color());
 
-        p.drawText(QRect(bar.right() + 6, y, ValueWidth, RowHeight), Qt::AlignVCenter | Qt::AlignLeft,
+        p.drawText(QRect(bar.right() + 8, y, ValueWidth, RowHeight), Qt::AlignVCenter | Qt::AlignLeft,
                    QString::number(m_values[i], 'f', 1) + m_suffix);
     }
 }
 
 WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Навантаження викладачів");
-    resize(820, 640);
+    resize(960, 680);
 
     m_weekCombo = new QComboBox(this);
     m_weekCombo->addItem("Середнє за цикл тижнів", 0);
@@ -89,9 +95,11 @@ WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
     m_metricCombo->addItem("Вікон на тиждень", 2);
 
     m_infoLabel = new QLabel(this);
+    ThemeManager::setRole(m_infoLabel, "secondary");
 
     m_tableWidget = new QTableWidget(0, 5, this);
     m_tableWidget->setHorizontalHeaderLabels({"Викладач", "Кафедра", "Пар / тиждень", "Годин / тиждень", "Вікон / тиждень"});
+    m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -102,7 +110,7 @@ WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
     scroll->setWidgetResizable(true);
     scroll->setWidget(m_chart);
 
-    auto *scheduleBtn = new QPushButton("📅 Розклад викладача та вікна...", this);
+    auto *scheduleBtn = new QPushButton(LineIcon::get("calendar"), "Розклад викладача та вікна...", this);
     auto *closeBtn = new QPushButton("Закрити", this);
 
     auto *topLayout = new QHBoxLayout();

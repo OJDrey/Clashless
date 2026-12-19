@@ -2,33 +2,31 @@
 #define SCHEDULEGRID_H
 
 #include <QTableWidget>
-#include <QPainter>
+#include <QSet>
+#include <QStyledItemDelegate>
 #include <QVariantList>
 #include "databasemanager.h"
 #include "schedulefilter.h"
 #include "scheduleanalysis.h"
 
-class HighlightDelegate : public WindowsDelegate {
+// Малює заняття картками: тло в тон теми, зліва смужка кольору предмета.
+class LessonDelegate : public QStyledItemDelegate {
 public:
-    using WindowsDelegate::WindowsDelegate;
+    using QStyledItemDelegate::QStyledItemDelegate;
 
+    QSet<int> windows;
     int todayColumn = -1;
     int currentRow = -1;
 
-    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-        WindowsDelegate::paint(painter, option, index);
+    static int key(int row, int column) { return row * 100 + column; }
+    static int cellHeight(const QFontMetrics &metrics, int lessons);
 
-        painter->save();
-        if (index.column() == todayColumn)
-            painter->fillRect(option.rect, QColor(255, 193, 7, 45));
-        if (index.row() == currentRow)
-            painter->fillRect(option.rect, QColor(33, 150, 243, 45));
-        if (index.column() == todayColumn && index.row() == currentRow) {
-            painter->setPen(QPen(QColor(244, 67, 54), 3));
-            painter->drawRect(option.rect.adjusted(1, 1, -2, -2));
-        }
-        painter->restore();
-    }
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+};
+
+struct CellColors {
+    QColor background;
+    QColor foreground;
 };
 
 class ScheduleGrid : public QTableWidget {
@@ -47,9 +45,10 @@ public:
     QString pairHeaderAt(int row) const { return m_pairHeaders.value(row); }
     QVariantList recordIdsAt(int row, int column) const;
     QStringList recordLabelsAt(int row, int column) const;
+    CellColors exportColorsAt(int row, int column) const;
 
 private:
-    HighlightDelegate *m_delegate;
+    LessonDelegate *m_delegate;
     QList<BellItem> m_bells;
     QStringList m_pairHeaders;
     int m_windowsCount = 0;

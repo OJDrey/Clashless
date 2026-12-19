@@ -65,6 +65,31 @@ inline QString recordDetails(const ScheduleRecord &r, ViewMode mode) {
     }
 }
 
+// Коротка позначка тижня для картки; порожня, якщо заняття щотижня.
+inline QString weekTag(int weekType) {
+    switch (weekType) {
+    case 0: return QString();
+    case 1: return "чис.";
+    case 2: return "знам.";
+    default: return QString("%1 тиж.").arg(weekType);
+    }
+}
+
+// Хто й де: два рядки картки заняття під назвою предмета.
+inline QStringList recordPlace(const ScheduleRecord &r, ViewMode mode) {
+    const QString room = "ауд. " + r.roomNumber;
+    switch (mode) {
+    case ViewMode::Teacher: return {r.groupName, room};
+    case ViewMode::Classroom: return {r.groupName, r.teacherName};
+    default: return {r.teacherName, room};
+    }
+}
+
+// Найважливіше для низької картки, де вміщається один рядок: аудиторія, а в розкладі аудиторії група.
+inline QString recordShortPlace(const ScheduleRecord &r, ViewMode mode) {
+    return mode == ViewMode::Classroom ? r.groupName : r.roomNumber;
+}
+
 inline QString recordText(const ScheduleRecord &r, ViewMode mode) {
     return recordTitle(r) + kNewLine + recordDetails(r, mode);
 }

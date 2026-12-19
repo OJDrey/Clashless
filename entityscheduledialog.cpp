@@ -1,4 +1,6 @@
 #include "entityscheduledialog.h"
+#include "theme.h"
+#include "lineicon.h"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QPushButton>
@@ -10,13 +12,13 @@ EntityScheduleDialog::EntityScheduleDialog(ViewMode mode, int entityId, const QS
     resize(980, 620);
 
     m_weekCombo = new QComboBox(this);
-    m_weekCombo->addItem("📅 Усі тижні", 0);
+    m_weekCombo->addItem("Усі тижні", 0);
     for (int w = 1; w <= 4; ++w) {
         m_weekCombo->addItem(weekTypeName(w), w);
     }
 
     m_windowsLabel = new QLabel(this);
-    m_windowsLabel->setStyleSheet("font-weight: bold;");
+    ThemeManager::setRole(m_windowsLabel, "strong");
 
     m_grid = new ScheduleGrid(this);
 
@@ -30,7 +32,7 @@ EntityScheduleDialog::EntityScheduleDialog(ViewMode mode, int entityId, const QS
     auto *mainLayout = new QVBoxLayout(this);
     mainLayout->addLayout(topLayout);
     mainLayout->addWidget(m_grid);
-    mainLayout->addWidget(closeBtn);
+    mainLayout->addWidget(closeBtn, 0, Qt::AlignRight);
 
     connect(m_weekCombo, &QComboBox::currentIndexChanged, this, &EntityScheduleDialog::reload);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);

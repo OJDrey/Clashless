@@ -14,12 +14,13 @@ QString escape(const QString &text) {
 }
 }
 
+// Чорний колір задано явно: інакше темна тема програми робить текст на папері майже білим.
 QString ScheduleHtml::page(const QString &title, const QString &subtitle, const QList<BellItem> &bells,
                            const QList<ScheduleRecord> &records, ViewMode mode, bool breakBefore) {
-    QString html = QString("<h2 align='center'%1>%2</h2>")
-                       .arg(breakBefore ? QString(" style='page-break-before: always;'") : QString(), escape(title));
+    QString html = QString("<h2 align='center' style='color: #000000;%1'>%2</h2>")
+                       .arg(breakBefore ? QString(" page-break-before: always;") : QString(), escape(title));
     if (!subtitle.isEmpty()) {
-        html += QString("<p align='center'>%1</p>").arg(escape(subtitle));
+        html += QString("<p align='center' style='color: #000000;'>%1</p>").arg(escape(subtitle));
     }
 
     QMap<QPair<int, int>, QList<ScheduleRecord>> cells;
@@ -27,7 +28,7 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
         cells[qMakePair(r.pairNumber, r.dayOfWeek)].append(r);
     }
 
-    html += "<table border='1' cellspacing='0' cellpadding='4' width='100%'><tr><th></th>";
+    html += "<table style='color: #000000;' border='1' cellspacing='0' cellpadding='4' width='100%'><tr><th></th>";
     for (const auto &day : scheduleDayNames()) {
         html += "<th>" + escape(day) + "</th>";
     }

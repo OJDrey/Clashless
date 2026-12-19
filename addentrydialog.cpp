@@ -1,4 +1,6 @@
 #include "addentrydialog.h"
+#include "theme.h"
+#include "lineicon.h"
 
 namespace {
 void selectData(QComboBox *combo, int value) {
@@ -68,7 +70,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
         if (preset.classroomId > 0) selectData(m_roomCombo, preset.classroomId);
     }
 
-    m_findRoomBtn = new QPushButton("🔍 Вільні", this);
+    m_findRoomBtn = new QPushButton(LineIcon::get("search"), "Вільні", this);
     auto *roomRow = new QHBoxLayout();
     roomRow->addWidget(m_roomCombo, 1);
     roomRow->addWidget(m_findRoomBtn);
@@ -84,14 +86,17 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
 
     m_saveBtn = new QPushButton("Зберегти", this);
     m_saveBtn->setDefault(true);
+    ThemeManager::setRole(m_saveBtn, "primary");
     m_cancelBtn = new QPushButton("Скасувати", this);
 
     auto *btnLayout = new QHBoxLayout();
+    btnLayout->addStretch(1);
     btnLayout->addWidget(m_saveBtn);
     btnLayout->addWidget(m_cancelBtn);
 
     auto *mainLayout = new QVBoxLayout(this);
     mainLayout->addLayout(formLayout);
+    mainLayout->addStretch(1);
     mainLayout->addLayout(btnLayout);
 
     const bool hasData = m_pairCombo->count() && m_subjectCombo->count()

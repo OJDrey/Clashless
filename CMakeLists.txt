@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Sql PrintSupport)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Sql PrintSupport Svg)
 if(Qt6Gui_VERSION VERSION_GREATER_EQUAL "6.10.0")
     find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 endif()
@@ -48,7 +48,10 @@ qt_add_executable(Clashless
     messages.h
     weekcycle.h
     tablefile.h
+    themepalette.h
     theme.h theme.cpp
+    lineicon.h lineicon.cpp
+    icons.qrc
     scheduleanalysis.h
     schedulefilter.h
     schedulegrid.h schedulegrid.cpp
@@ -81,14 +84,21 @@ target_link_libraries(Clashless
         Qt6::Widgets
         Qt6::Sql
         Qt6::PrintSupport
+        Qt6::Svg
         Qt6::GuiPrivate
 )
+
+if(WIN32)
+    target_link_libraries(Clashless PRIVATE dwmapi)
+endif()
 
 install(TARGETS Clashless
     BUNDLE  DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
+
+install(FILES icons/LICENSE DESTINATION licenses RENAME Lucide.txt)
 
 qt_generate_deploy_app_script(
     TARGET Clashless
@@ -108,7 +118,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         databasemanager.h databasemanager.cpp
         scheduleimporter.h scheduleimporter.cpp
         scheduleanalysis.h schedulefilter.h
-        csvutils.h tablefile.h weekcycle.h
+        csvutils.h tablefile.h weekcycle.h themepalette.h
         ${QXLSX_SOURCES}
         ${QXLSX_HEADERS}
     )

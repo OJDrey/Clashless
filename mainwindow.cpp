@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "tablefile.h"
 #include "theme.h"
+#include "lineicon.h"
 #include "schedulehtml.h"
 #include "scheduleimporter.h"
 #include "importscheduledialog.h"
@@ -10,6 +11,7 @@
 #include "version.h"
 #include "weekcycle.h"
 #include <QActionGroup>
+#include <QCalendarWidget>
 #include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -110,6 +112,7 @@ MainWindow::MainWindow(QWidget *parent)
 {
     setupUi();
     loadEntities(0);
+    m_grid->setFocus();
 
     auto *timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, [this] {
@@ -126,31 +129,40 @@ void MainWindow::setupUi() {
 
     setupMenus();
 
-    m_statusWeekLabel = new QLabel(this);
-    m_statusWeekLabel->setStyleSheet("font-weight: bold; padding: 4px; border-radius: 4px; "
-                                     "background: palette(highlight); color: palette(highlighted-text);");
+    m_dateLabel = new QLabel(this);
+    ThemeManager::setRole(m_dateLabel, "title");
+    auto *statusLayout = new QHBoxLayout();
+    statusLayout->addWidget(m_dateLabel, 1);
+    auto *weekCaption = new QLabel("Поточний тиждень:", this);
+    ThemeManager::setRole(weekCaption, "secondary");
+    statusLayout->addWidget(weekCaption);
+    for (int i = 0; i < 2; ++i) {
+        m_weekLabels[i] = new QLabel(weekTypeName(i + 1), this);
+        statusLayout->addWidget(m_weekLabels[i]);
+    }
     updateCurrentWeekInfo();
 
     m_modeCombo = new QComboBox(this);
-    m_modeCombo->addItem("🎓 Група", 0);
-    m_modeCombo->addItem("👨‍🏫 Викладач", 1);
-    m_modeCombo->addItem("🚪 Аудиторія", 2);
+    m_modeCombo->addItem(LineIcon::get("group"), "Група", 0);
+    m_modeCombo->addItem(LineIcon::get("teacher"), "Викладач", 1);
+    m_modeCombo->addItem(LineIcon::get("room"), "Аудиторія", 2);
 
     m_entityLabel = new QLabel("Група:", this);
     m_entityCombo = new QComboBox(this);
 
     m_weekFilterCombo = new QComboBox(this);
-    m_weekFilterCombo->addItem("📅 Усі тижні (Повний розклад)", 0);
+    m_weekFilterCombo->addItem("Усі тижні (повний розклад)", 0);
     for (int w = 1; w <= 4; ++w) {
         m_weekFilterCombo->addItem(weekTypeName(w), w);
     }
 
-    m_windowsCheck = new QCheckBox("🕳️ Показати вікна", this);
+    m_windowsCheck = new QCheckBox("Показати вікна", this);
     m_windowsLabel = new QLabel(this);
-    m_windowsLabel->setStyleSheet("font-weight: bold;");
+    ThemeManager::setRole(m_windowsLabel, "strong");
 
-    m_addBtn = new QPushButton("➕ Додати пару", this);
-    m_deleteBtn = new QPushButton("❌ Видалити пару", this);
+    m_addBtn = new QPushButton(LineIcon::get("plus", QPalette::HighlightedText), "Додати пару", this);
+    ThemeManager::setRole(m_addBtn, "primary");
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити пару", this);
 
     auto *topLayout = new QHBoxLayout();
     topLayout->addWidget(new QLabel("Перегляд:", this));
@@ -167,7 +179,7 @@ void MainWindow::setupUi() {
     m_filterBar = new FilterBar(this);
     m_grid = new ScheduleGrid(this);
 
-    mainLayout->addWidget(m_statusWeekLabel);
+    mainLayout->addLayout(statusLayout);
     mainLayout->addLayout(topLayout);
     mainLayout->addWidget(m_filterBar);
     mainLayout->addWidget(m_grid);
@@ -183,66 +195,66 @@ void MainWindow::setupUi() {
 }
 
 void MainWindow::setupMenus() {
-    QMenu *fileMenu = menuBar()->addMenu("📁 Файл");
-    fileMenu->addAction("📄 Експорт поточного розкладу у PDF...", this, &MainWindow::onExportPdf);
-    fileMenu->addAction("📚 Експорт розкладів усіх груп в один PDF...", this, &MainWindow::onExportAllGroupsPdf);
-    fileMenu->addAction("📊 Експорт поточного розкладу в Excel / CSV...", this, &MainWindow::onExportTable);
-    fileMenu->addAction("🗃️ Експорт розкладу всіх груп (дані для імпорту)...", this, &MainWindow::onExportAllData);
-    fileMenu->addAction("📥 Імпорт розкладу з Excel / CSV...", this, &MainWindow::onImportSchedule);
+    QMenu *fileMenu = menuBar()->addMenu("Файл");
+    fileMenu->addAction(LineIcon::get("file"), "Експорт поточного розкладу у PDF...", this, &MainWindow::onExportPdf);
+    fileMenu->addAction(LineIcon::get("file"), "Експорт розкладів усіх груп в один PDF...", this, &MainWindow::onExportAllGroupsPdf);
+    fileMenu->addAction(LineIcon::get("table"), "Експорт поточного розкладу в Excel / CSV...", this, &MainWindow::onExportTable);
+    fileMenu->addAction(LineIcon::get("export"), "Експорт розкладу всіх груп (дані для імпорту)...", this, &MainWindow::onExportAllData);
+    fileMenu->addAction(LineIcon::get("import"), "Імпорт розкладу з Excel / CSV...", this, &MainWindow::onImportSchedule);
     fileMenu->addSeparator();
-    QAction *printAction = fileMenu->addAction("🖨️ Друк поточного розкладу...", this, &MainWindow::onPrint);
+    QAction *printAction = fileMenu->addAction(LineIcon::get("printer"), "Друк поточного розкладу...", this, &MainWindow::onPrint);
     printAction->setShortcut(QKeySequence::Print);
-    fileMenu->addAction("🖨️ Друк розкладів усіх груп...", this, &MainWindow::onPrintAllGroups);
+    fileMenu->addAction(LineIcon::get("printer"), "Друк розкладів усіх груп...", this, &MainWindow::onPrintAllGroups);
     fileMenu->addSeparator();
-    fileMenu->addAction("💾 Резервна копія бази даних...", this, &MainWindow::onBackupDatabase);
-    fileMenu->addAction("♻️ Відновити базу з копії...", this, &MainWindow::onRestoreDatabase);
+    fileMenu->addAction(LineIcon::get("save"), "Резервна копія бази даних...", this, &MainWindow::onBackupDatabase);
+    fileMenu->addAction(LineIcon::get("restore"), "Відновити базу з копії...", this, &MainWindow::onRestoreDatabase);
     fileMenu->addSeparator();
-    fileMenu->addAction("🚪 Вийти", this, &QWidget::close);
+    fileMenu->addAction(LineIcon::get("exit"), "Вийти", this, &QWidget::close);
 
-    QMenu *dataMenu = menuBar()->addMenu("🛠️ Керування даними");
-    addReferenceAction(dataMenu, "🎓 Групи...", groupsConfig);
-    addReferenceAction(dataMenu, "📘 Предмети...", subjectsConfig);
-    addReferenceAction(dataMenu, "👨‍🏫 Викладачі...", teachersConfig);
-    addReferenceAction(dataMenu, "🚪 Аудиторії...", classroomsConfig);
+    QMenu *dataMenu = menuBar()->addMenu("Керування даними");
+    addReferenceAction(dataMenu, "group", "Групи...", groupsConfig);
+    addReferenceAction(dataMenu, "book", "Предмети...", subjectsConfig);
+    addReferenceAction(dataMenu, "teacher", "Викладачі...", teachersConfig);
+    addReferenceAction(dataMenu, "room", "Аудиторії...", classroomsConfig);
     dataMenu->addSeparator();
-    dataMenu->addAction("🔔 Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
+    dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
 
-    QMenu *reportsMenu = menuBar()->addMenu("📈 Звіти");
-    reportsMenu->addAction("👨‍🏫 Навантаження викладачів...", this, &MainWindow::onShowWorkload);
-    reportsMenu->addAction("🚪 Завантаженість аудиторій...", this, &MainWindow::onShowRoomLoad);
-    reportsMenu->addAction("⚠️ Перевірка конфліктів розкладу...", this, &MainWindow::onShowConflicts);
+    QMenu *reportsMenu = menuBar()->addMenu("Звіти");
+    reportsMenu->addAction(LineIcon::get("chart"), "Навантаження викладачів...", this, &MainWindow::onShowWorkload);
+    reportsMenu->addAction(LineIcon::get("chart"), "Завантаженість аудиторій...", this, &MainWindow::onShowRoomLoad);
+    reportsMenu->addAction(LineIcon::get("warning"), "Перевірка конфліктів розкладу...", this, &MainWindow::onShowConflicts);
 
-    QMenu *settingsMenu = menuBar()->addMenu("⚙️ Налаштування");
-    QMenu *themeMenu = settingsMenu->addMenu("🎨 Тема оформлення");
+    QMenu *settingsMenu = menuBar()->addMenu("Налаштування");
+    QMenu *themeMenu = settingsMenu->addMenu(LineIcon::get("palette"), "Тема оформлення");
     auto *themeGroup = new QActionGroup(this);
 
-    struct ThemeEntry {
-        const char *text;
-        Theme theme;
-    };
-    const ThemeEntry entries[] = {
-        {"☀️ Світла", Theme::Light},
-        {"🌙 Темна", Theme::Dark},
-        {"🖥️ Системна", Theme::System}
-    };
-
-    for (const auto &entry : entries) {
-        QAction *action = themeMenu->addAction(QString::fromUtf8(entry.text));
-        action->setCheckable(true);
-        action->setActionGroup(themeGroup);
-        action->setChecked(entry.theme == ThemeManager::saved());
-        connect(action, &QAction::triggered, this, [theme = entry.theme] {
-            ThemeManager::save(theme);
-            ThemeManager::apply(theme);
-        });
+    for (const ThemeCategory category : {ThemeCategory::Light, ThemeCategory::Dark, ThemeCategory::Other}) {
+        QMenu *categoryMenu = themeMenu->addMenu(ThemePalette::categoryName(category));
+        for (const auto &theme : ThemePalette::all()) {
+            if (theme.category != category) continue;
+            QAction *action = categoryMenu->addAction(ThemeManager::swatch(theme), theme.name);
+            action->setCheckable(true);
+            action->setActionGroup(themeGroup);
+            // Біля значка позначку вибору майже не видно, тому поточну тему виділено жирним.
+            connect(action, &QAction::toggled, action, [action](bool on) {
+                QFont font = action->font();
+                font.setBold(on);
+                action->setFont(font);
+            });
+            action->setChecked(theme.id == ThemeManager::saved());
+            connect(action, &QAction::triggered, this, [id = theme.id] {
+                ThemeManager::save(id);
+                ThemeManager::apply(id);
+            });
+        }
     }
 
-    settingsMenu->addAction("📅 Початок семестру...", this, &MainWindow::onSetSemesterStart);
-    settingsMenu->addAction("ℹ️ Про програму...", this, &MainWindow::onOpenAboutDialog);
+    settingsMenu->addAction(LineIcon::get("calendar"), "Початок семестру...", this, &MainWindow::onSetSemesterStart);
+    settingsMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
 }
 
-void MainWindow::addReferenceAction(QMenu *menu, const QString &text, std::function<ReferenceConfig()> makeConfig) {
-    menu->addAction(text, this, [this, makeConfig] {
+void MainWindow::addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig) {
+    menu->addAction(LineIcon::get(icon), text, this, [this, makeConfig] {
         ReferenceDialog dlg(makeConfig(), this);
         dlg.exec();
         loadEntities(currentEntityId());
@@ -314,9 +326,12 @@ void MainWindow::updateCurrentWeekInfo() {
     const QDate today = QDate::currentDate();
     const bool isNumerator = WeekCycle::isNumerator(today, WeekCycle::semesterStart());
 
-    m_statusWeekLabel->setText(QString("🗓️ Сьогодні: %1 (%2) | Поточний тиждень за 2-тижневим циклом: %3")
-                                   .arg(today.toString("dd.MM.yyyy"), QLocale().toString(today, "dddd"),
-                                        weekTypeName(isNumerator ? 1 : 2)));
+    const QString day = QLocale(QLocale::Ukrainian).toString(today, "dddd, d MMMM yyyy");
+    m_dateLabel->setText(day.left(1).toUpper() + day.mid(1));
+    for (int i = 0; i < 2; ++i) {
+        const bool current = isNumerator == (i == 0);
+        ThemeManager::setRole(m_weekLabels[i], current ? "weekNow" : "week");
+    }
 }
 
 void MainWindow::refreshScheduleTable() {
@@ -412,11 +427,13 @@ void MainWindow::onOpenBellsDialog() {
 void MainWindow::onSetSemesterStart() {
     QDialog dlg(this);
     dlg.setWindowTitle("Початок семестру");
+    dlg.setMinimumWidth(360);
 
     auto *hint = new QLabel("Тиждень із цією датою вважається 1-м (чисельником), далі тижні чергуються.", &dlg);
     hint->setWordWrap(true);
     auto *edit = new QDateEdit(WeekCycle::semesterStart(), &dlg);
     edit->setCalendarPopup(true);
+    edit->calendarWidget()->setMinimumSize(300, 240);
     edit->setDisplayFormat("dd.MM.yyyy");
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
@@ -446,7 +463,6 @@ void MainWindow::onOpenAboutDialog() {
                                "підбір вільних аудиторій, пошук «вікон», аналіз навантаження викладачів та завантаженості аудиторій, "
                                "звіт про конфлікти, експорт у PDF/Excel/CSV, імпорт розкладу з Excel, "
                                "друк та резервне копіювання бази даних.</p>"
-                               "<hr>"
                                "<p><b>Технологічний стек:</b> C++17, Qt 6 (Qt Widgets), SQLite3, QXlsx, CMake</p>")
                            .arg(APP_VERSION));
 }
@@ -579,8 +595,9 @@ bool MainWindow::saveScheduleXlsx(const QString &path, QString &error) const {
             if (const auto *item = m_grid->item(r, c)) {
                 text = item->text();
                 cellFormat.setFillPattern(QXlsx::Format::PatternSolid);
-                cellFormat.setPatternBackgroundColor(item->background().color());
-                cellFormat.setFontColor(item->foreground().color());
+                const CellColors colors = m_grid->exportColorsAt(r, c);
+                cellFormat.setPatternBackgroundColor(colors.background);
+                cellFormat.setFontColor(colors.foreground);
             }
             TableFile::writeText(doc, excelRow, c + 2, text, cellFormat);
         }

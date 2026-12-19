@@ -1,4 +1,6 @@
 #include "roomloaddialog.h"
+#include "theme.h"
+#include "lineicon.h"
 #include "entityscheduledialog.h"
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -10,7 +12,7 @@
 
 RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Завантаженість аудиторій");
-    resize(820, 640);
+    resize(960, 680);
 
     m_weekCombo = new QComboBox(this);
     m_weekCombo->addItem("Середнє за цикл тижнів", 0);
@@ -19,9 +21,11 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
     }
 
     m_infoLabel = new QLabel(this);
+    ThemeManager::setRole(m_infoLabel, "secondary");
 
     m_tableWidget = new QTableWidget(0, 4, this);
     m_tableWidget->setHorizontalHeaderLabels({"Аудиторія", "Місткість", "Зайнято пар / тиждень", "Завантаженість, %"});
+    m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -32,7 +36,7 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
     scroll->setWidgetResizable(true);
     scroll->setWidget(m_chart);
 
-    auto *scheduleBtn = new QPushButton("📅 Розклад аудиторії...", this);
+    auto *scheduleBtn = new QPushButton(LineIcon::get("calendar"), "Розклад аудиторії...", this);
     auto *closeBtn = new QPushButton("Закрити", this);
 
     auto *topLayout = new QHBoxLayout();

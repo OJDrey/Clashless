@@ -1,4 +1,6 @@
 #include "conflictreportdialog.h"
+#include "theme.h"
+#include "lineicon.h"
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QPushButton>
@@ -9,19 +11,21 @@ ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
     resize(860, 460);
 
     m_summaryLabel = new QLabel(this);
-    m_summaryLabel->setStyleSheet("font-weight: bold;");
+    ThemeManager::setRole(m_summaryLabel, "strong");
 
     m_tableWidget = new QTableWidget(0, 4, this);
     m_tableWidget->setHorizontalHeaderLabels({"Тип", "День", "Пара", "Опис"});
+    m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_tableWidget->horizontalHeader()->setStretchLastSection(true);
     m_tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
 
-    auto *recheckBtn = new QPushButton("🔄 Перевірити знову", this);
+    auto *recheckBtn = new QPushButton(LineIcon::get("refresh"), "Перевірити знову", this);
     auto *closeBtn = new QPushButton("Закрити", this);
     auto *hint = new QLabel("Подвійний клік по рядку відкриває розклад відповідної групи.", this);
+    ThemeManager::setRole(hint, "secondary");
 
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(hint, 1);
@@ -53,10 +57,11 @@ void ConflictReportDialog::runCheck() {
         }
     }
 
+    ThemeManager::setRole(m_summaryLabel, m_conflicts.isEmpty() ? "success" : "error");
     if (m_conflicts.isEmpty()) {
-        m_summaryLabel->setText("✅ Конфліктів не знайдено. Усю базу розкладу перевірено.");
+        m_summaryLabel->setText("Конфліктів не знайдено. Усю базу розкладу перевірено.");
     } else {
-        m_summaryLabel->setText(QString("⚠️ Знайдено конфліктів: %1").arg(m_conflicts.size()));
+        m_summaryLabel->setText(QString("Знайдено конфліктів: %1").arg(m_conflicts.size()));
     }
 }
 
