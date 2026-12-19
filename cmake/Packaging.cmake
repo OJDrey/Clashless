@@ -19,6 +19,13 @@ if(WIN32)
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
     set(CPACK_NSIS_CREATE_ICONS_EXTRA "CreateShortCut '$DESKTOP\\\\Clashless.lnk' '$INSTDIR\\\\bin\\\\Clashless.exe'")
     set(CPACK_NSIS_DELETE_ICONS_EXTRA "Delete '$DESKTOP\\\\Clashless.lnk'")
+    # Деінсталятор SmartSchedule не може видалити сам себе, тому його залишок прибираємо тут.
+    # Якщо в теці ще є bin, стару версію вирішили залишити, і деінсталятор їй потрібен.
+    set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
+  IfFileExists '$PROGRAMFILES64\\\\SmartSchedule\\\\bin\\\\*.*' +3
+  Delete '$PROGRAMFILES64\\\\SmartSchedule\\\\Uninstall.exe'
+  RMDir '$PROGRAMFILES64\\\\SmartSchedule'
+")
 elseif(APPLE)
     set(CPACK_GENERATOR "DragNDrop")
 else()

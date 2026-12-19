@@ -2,6 +2,11 @@
 
 Формат: [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії: [SemVer](https://semver.org/lang/uk/).
 
+## [Не випущено]
+
+### Виправлено
+- Після оновлення зі SmartSchedule інсталятор видаляє його порожню теку в Program Files
+
 ## [1.7.0]
 
 ### Додано
