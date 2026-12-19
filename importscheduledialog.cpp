@@ -16,6 +16,7 @@ ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
     m_fileLabel->setWordWrap(true);
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setStyleSheet("font-weight: bold;");
+    m_summaryLabel->setWordWrap(true);
 
     m_chooseBtn = new QPushButton("📂 Вибрати файл...", this);
     m_importBtn = new QPushButton("📥 Імпортувати", this);
@@ -54,6 +55,7 @@ ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
     connect(m_importBtn, &QPushButton::clicked, this, &ImportScheduleDialog::onImportClicked);
     connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
     connect(m_createCheck, &QCheckBox::toggled, this, &ImportScheduleDialog::refreshPreview);
+    connect(m_replaceCheck, &QCheckBox::toggled, this, &ImportScheduleDialog::refreshPreview);
 }
 
 void ImportScheduleDialog::onChooseFile() {
@@ -114,8 +116,12 @@ void ImportScheduleDialog::refreshPreview() {
         }
     }
 
-    m_summaryLabel->setText(QString("Рядків: %1 | готово до імпорту: %2 | з помилками: %3").arg(m_rows.size()).arg(ready).arg(broken));
-    m_importBtn->setEnabled(ready > 0);
+    // Заміна виконується повністю або не виконується, тож із хибними рядками її точно буде скасовано.
+    const bool blocked = m_replaceCheck->isChecked() && broken > 0;
+    QString summary = QString("Рядків: %1 | готово до імпорту: %2 | з помилками: %3").arg(m_rows.size()).arg(ready).arg(broken);
+    if (blocked) summary += QString(kNewLine) + "Щоб замінити розклад, спочатку виправте рядки з помилками.";
+    m_summaryLabel->setText(summary);
+    m_importBtn->setEnabled(ready > 0 && !blocked);
 }
 
 void ImportScheduleDialog::onImportClicked() {
@@ -132,7 +138,9 @@ void ImportScheduleDialog::onImportClicked() {
     const ImportReport report = ScheduleImporter::run(m_rows, options);
 
     QString text = QString("Імпортовано пар: %1 з %2.").arg(report.imported).arg(report.total);
-    if (report.cancelled) {
+    if (!report.failure.isEmpty()) {
+        text = "Імпорт скасовано через збій бази даних. Поточний розклад не змінено.";
+    } else if (report.cancelled) {
         text = "Імпорт скасовано, бо не всі рядки вдалося додати. Поточний розклад не змінено.";
     }
     if (!report.errors.isEmpty()) {

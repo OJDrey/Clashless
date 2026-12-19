@@ -10,6 +10,8 @@
 #include "csvutils.h"
 #include "xlsxdocument.h"
 #include "xlsxformat.h"
+#include "xlsxcell.h"
+#include "xlsxcelllocation.h"
 #include "xlsxcellrange.h"
 #include "xlsxworksheet.h"
 
@@ -54,18 +56,46 @@ inline bool saveDocument(const QXlsx::Document &doc, const QString &path, QStrin
     return true;
 }
 
+// Excel зберігає 4.1 як 4.0999999999999996, а QVariant показує 100000 як 1e+05; повертаємо число таким, як його видно.
+inline QString cellText(const QXlsx::Document &doc, int row, int column) {
+    const QVariant value = doc.read(row, column);
+    const QString text = value.toString().trimmed();
+    const auto cell = doc.cellAt(row, column);
+    const bool rawNumber = cell && cell->cellType() == QXlsx::Cell::CustomType
+                           && (text.contains(QChar('.')) || text.contains(QChar('E'), Qt::CaseInsensitive));
+    if (value.typeId() != QMetaType::Double && !rawNumber) return text;
+
+    bool ok = false;
+    const double number = value.toDouble(&ok);
+    if (!ok) return text;
+    const bool whole = qAbs(number) < 1e15 && number == static_cast<double>(static_cast<qint64>(number));
+    return whole ? QString::number(static_cast<qint64>(number)) : QString::number(number, 'g', 15);
+}
+
 // Порожні рядки повертаються порожніми списками, щоб індекс відповідав номеру рядка в Excel.
 inline QList<QStringList> readCurrentSheet(QXlsx::Document &doc) {
-    const QXlsx::CellRange range = doc.dimension();
-    if (!range.isValid()) return {};
+    const auto *sheet = doc.currentWorksheet();
+    if (!sheet) return {};
 
-    const int lastColumn = qMin(range.lastColumn(), range.firstColumn() + MaxColumns - 1);
+    // Розмір, записаний у файлі, може бути відсутнім або хибним, тому межі беремо ще й зі справжніх клітинок.
+    int lastRow = -1;
+    int lastColumn = -1;
+    const auto cells = sheet->getFullCells(&lastRow, &lastColumn);
+    if (cells.isEmpty()) return {};
+    int firstColumn = lastColumn;
+    for (const auto &cell : cells) firstColumn = qMin(firstColumn, cell.col);
+
+    const QXlsx::CellRange range = doc.dimension();
+    if (range.firstColumn() >= 1) firstColumn = qMin(firstColumn, range.firstColumn());
+    lastColumn = qMin(qMax(lastColumn, range.lastColumn()), firstColumn + MaxColumns - 1);
+
     QList<QStringList> rows;
-    for (int r = 1; r <= range.lastRow(); ++r) {
+    for (int r = 1; r <= lastRow; ++r) {
         QStringList row;
         bool empty = true;
-        for (int c = range.firstColumn(); c <= lastColumn; ++c) {
-            const QString value = doc.read(r, c).toString().trimmed();
+        for (int c = firstColumn; c <= lastColumn; ++c) {
+            // Захисний апостроф лишається в тексті, якщо CSV цієї програми перезберегли в Excel як XLSX.
+            const QString value = Csv::unprotect(cellText(doc, r, c));
             if (!value.isEmpty()) empty = false;
             row << value;
         }
@@ -126,7 +156,9 @@ inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows) {
             if (isNumber && QString::number(number) == text) {
                 doc.write(r + 1, c + 1, number, format);
             } else {
-                writeText(doc, r + 1, c + 1, text, format);
+                // Назву, що вже починається з такого апострофа, подвоюємо, щоб під час читання він не зник.
+                const bool ambiguous = Csv::unprotect(text) != text;
+                writeText(doc, r + 1, c + 1, ambiguous ? QChar('\'') + text : text, format);
             }
 
             while (widths.size() <= c) widths << 10;

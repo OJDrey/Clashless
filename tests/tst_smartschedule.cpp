@@ -2,6 +2,10 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QDir>
+#include <QBuffer>
+#include <private/qzipreader_p.h>
+#include <private/qzipwriter_p.h>
 #include "databasemanager.h"
 #include "scheduleimporter.h"
 #include "scheduleanalysis.h"
@@ -25,6 +29,34 @@ class TstSmartSchedule : public QObject {
         QSqlQuery q(QSqlDatabase::database());
         q.exec(sql);
         return q.next() ? q.value(0).toInt() : -1;
+    }
+
+    static QByteArray readAll(const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+
+    // Перезбирає XLSX, замінюючи в аркушах фрагмент від begin до end.
+    static QByteArray replaceInSheet(const QByteArray &xlsx, const QByteArray &begin, const QByteArray &end, const QByteArray &text) {
+        QBuffer in;
+        in.setData(xlsx);
+        QZipReader reader(&in);
+        QByteArray result;
+        QBuffer out(&result);
+        if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) return {};
+        QZipWriter writer(&out);
+        bool replaced = false;
+        for (const auto &info : reader.fileInfoList()) {
+            QByteArray data = reader.fileData(info.filePath);
+            const int from = info.filePath.contains("worksheets/") ? data.indexOf(begin) : -1;
+            if (from >= 0) {
+                data.replace(from, data.indexOf(end, from) + end.size() - from, text);
+                replaced = true;
+            }
+            writer.addFile(info.filePath, data);
+        }
+        writer.close();
+        return replaced ? result : QByteArray();
     }
 
 private slots:
@@ -268,6 +300,7 @@ private slots:
         }
         QSqlDatabase::removeDatabase("bad");
         QVERIFY(!db.restoreFrom(bad, err));
+        QVERIFY2(err.contains("не є коректною копією"), qPrintable(err));
         QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 1);
         db.closeDatabase();
         QVERIFY(db.connectToDatabase(m_path));
@@ -513,6 +546,294 @@ private slots:
         const auto rows = Csv::read(f.fileName(), err);
         QCOMPARE(rows.size(), 2);
         QCOMPARE(rows.first(), (QStringList{"КІ-405", "їжак"}));
+    }
+    void T44_badByteKeepsUtf8WithoutBom() {
+        const QString text = Csv::decode(QString("КІ-405;їжак\n").toUtf8() + "\xFF;x\n");
+        QVERIFY2(text.startsWith("КІ-405;їжак\n"), qPrintable(text));
+    }
+    void T45_shortCp1251Names() {
+        QCOMPARE(Csv::decode("\xCA\xB2-405\n\xCF\xB2-21\n"), QString("КІ-405\nПІ-21\n"));
+        QCOMPARE(Csv::decode("\xD1\xB2-21\n"), QString("СІ-21\n"));
+        QCOMPARE(Csv::decode("\xD2\xB2-31\n\xD0\xB2-5\n"), QString("ТІ-31\nРІ-5\n"));
+        for (const QString text : {"López\n", "Площа, m²\n", "№ 5\n", "КІ-405\n", "в\n", "abc\n"})
+            QCOMPARE(Csv::decode(text.toUtf8()), text);
+    }
+    void T46_csvApostropheIsRemovedFromXlsx() {
+        QString err;
+        const QString path = m_dir.filePath("resaved.xlsx");
+        {
+            QXlsx::Document doc;
+            doc.currentWorksheet()->writeString(1, 1, "'-1");
+            QVERIFY2(TableFile::saveDocument(doc, path, err), qPrintable(err));
+        }
+        QCOMPARE(TableFile::read(path, err), (QList<QStringList>{{"-1"}}));
+    }
+    void T47_xlsxWithWrongDimension() {
+        QString err;
+        const QList<QStringList> rows = {{"a", "b"}, {"c", "d"}};
+        const QString path = m_dir.filePath("dimension.xlsx");
+        QVERIFY2(TableFile::write(path, rows, err), qPrintable(err));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray original = f.readAll();
+        f.close();
+        for (const QByteArray tag : {QByteArray(), QByteArray("<dimension ref=\"A1\"/>")}) {
+            const QByteArray changed = replaceInSheet(original, "<dimension", "/>", tag);
+            QVERIFY(!changed.isEmpty());
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(changed);
+            f.close();
+            QCOMPARE(TableFile::read(path, err), rows);
+        }
+    }
+    void T48_severalWeeksAreRejected() {
+        for (const QString week : {"1,3", "1/3", "1-4", "1.5", "2 і 4", "1-й, 3-й"}) {
+            const auto parsed = ScheduleImporter::parse({{"КІ-106", "1", "1", week, "Бази даних", "Марцюк О. В.", "201"}});
+            QVERIFY2(!parsed.first().error.isEmpty(), qPrintable(week));
+        }
+        for (int week = 0; week <= 4; ++week) {
+            const auto parsed = ScheduleImporter::parse({{"КІ-106", "1", "1", weekTypeName(week), "Бази даних", "Марцюк О. В.", "201"}});
+            QVERIFY(parsed.first().error.isEmpty());
+            QCOMPARE(parsed.first().record.weekType, week);
+        }
+    }
+    void T49_exactNameWins() {
+        QString err;
+        QVERIFY2(db.saveGroup(0, "КІ-106а", err), qPrintable(err));
+        QVERIFY2(db.saveGroup(0, "КІ-106А", err), qPrintable(err));
+        for (const QString name : {"КІ-106а", "КІ-106А"}) {
+            auto parsed = ScheduleImporter::parse({{name, "1", "1", "0", "Бази даних", "Марцюк О. В.", "201"}});
+            ScheduleImporter::resolveReferences(parsed);
+            QCOMPARE(parsed.first().record.groupId, count(QString("SELECT id FROM groups WHERE name='%1'").arg(name)));
+        }
+    }
+    void T50_databaseFailureIsReportedFirst() {
+        QSqlQuery q(QSqlDatabase::database());
+        QVERIFY(q.exec("CREATE TRIGGER fail_insert BEFORE INSERT ON schedule BEGIN SELECT RAISE(ROLLBACK,'disk is full'); END"));
+        QList<QStringList> rows;
+        for (int i = 0; i < 12; ++i) rows.append({"КІ-106", "Субота", "1", "0", "Бази даних", "Марцюк О. В.", "201"});
+        rows.append({"КІ-106", "1", "1", "0", "Бази даних", "Марцюк О. В.", "201"});
+        auto parsed = ScheduleImporter::parse(rows);
+        const auto report = ScheduleImporter::run(parsed, ImportOptions{false, false});
+        QVERIFY(report.cancelled);
+        QVERIFY2(report.failure.contains("disk is full"), qPrintable(report.failure));
+        QCOMPARE(report.errors.first(), report.failure);
+    }
+    void T51_failedStartLeavesNoTables() {
+        db.closeDatabase();
+        const QString path = m_dir.filePath("partial.db");
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "bad");
+            other.setDatabaseName(path);
+            QVERIFY(other.open());
+            QVERIFY(QSqlQuery(other).exec("CREATE TABLE idx_schedule_slot (x)"));
+        }
+        QSqlDatabase::removeDatabase("bad");
+        QVERIFY(!db.connectToDatabase(path));
+        QCOMPARE(count("SELECT COUNT(*) FROM sqlite_master WHERE name='groups'"), 0);
+    }
+    void T52_lockedDatabaseIsNotSeeded() {
+        QString err;
+        for (const auto &g : db.getGroups()) QVERIFY2(db.deleteEntity(Entity::Group, g.id, err), qPrintable(err));
+        db.closeDatabase();
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "lock");
+            other.setDatabaseName(m_path);
+            QVERIFY(other.open());
+            QSqlQuery q(other);
+            QVERIFY(q.exec("BEGIN EXCLUSIVE"));
+            QVERIFY(!db.connectToDatabase(m_path));
+            db.closeDatabase();
+            QVERIFY(q.exec("ROLLBACK"));
+        }
+        QSqlDatabase::removeDatabase("lock");
+        QVERIFY(db.connectToDatabase(m_path));
+        QCOMPARE(db.getGroups().size(), 0);
+    }
+    void T53_failedBellCommitIsRolledBack() {
+        QString err;
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "reader");
+            other.setDatabaseName(m_path);
+            QVERIFY(other.open());
+            QSqlQuery q(other);
+            QVERIFY(q.exec("BEGIN"));
+            QVERIFY(q.exec("SELECT * FROM bells"));
+            QVERIFY(q.next());
+            QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("PRAGMA busy_timeout = 100"));
+            QVERIFY(!db.updateBellSchedule(db.getBellSchedule(), err));
+            QVERIFY(!err.isEmpty());
+            QVERIFY(!db.transactionActive());
+        }
+        QSqlDatabase::removeDatabase("reader");
+        QVERIFY2(db.saveGroup(0, "НОВА", err), qPrintable(err));
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_path));
+        QCOMPARE(count("SELECT COUNT(*) FROM groups WHERE name='НОВА'"), 1);
+    }
+    void T54_readOnlyBackupIsKept() {
+        QString err;
+        const QString bak = m_dir.filePath("protected.db");
+        QFile f(bak);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("protected");
+        f.close();
+        QVERIFY(f.setPermissions(QFileDevice::ReadOwner | QFileDevice::ReadUser));
+        QVERIFY(!db.backupTo(bak, err));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("protected"));
+        f.close();
+        QVERIFY(!QFile::exists(bak + ".old.tmp"));
+        QVERIFY(f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser));
+    }
+    void T55_restoreUsesJournal() {
+        QString err;
+        const QString crashed = m_dir.filePath("crashed.db");
+        {
+            // Малий кеш змушує SQLite записати частину незавершеної транзакції у файл, як під час збою.
+            QSqlQuery q(QSqlDatabase::database());
+            QVERIFY(q.exec("PRAGMA cache_size = 1"));
+            QVERIFY(q.exec("BEGIN"));
+            QVERIFY(q.exec("UPDATE groups SET name = 'X' || id"));
+            QVERIFY(q.exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) "
+                           "INSERT INTO teachers (full_name) SELECT 'T' || i FROM n"));
+            QVERIFY(QFile::copy(m_path, crashed));
+            QVERIFY(QFile::copy(m_path + "-journal", crashed + "-journal"));
+            QVERIFY(q.exec("ROLLBACK"));
+        }
+        QVERIFY2(db.restoreFrom(crashed, err), qPrintable(err));
+        QCOMPARE(count("SELECT COUNT(*) FROM groups WHERE name='КІ-106'"), 1);
+        QCOMPARE(db.getTeachers().size(), 2);
+        QVERIFY(QFile::exists(crashed + "-journal"));
+        QVERIFY(!QFile::exists(m_path + ".restore-new-journal"));
+    }
+    void T56_backupIntoFolderWithPercent() {
+        QString err;
+        QVERIFY(QDir(m_dir.path()).mkpath("100%1"));
+        const QString bak = m_dir.filePath("100%1/b.db");
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        QFile rescued(bak + ".old.tmp");
+        QVERIFY(rescued.open(QIODevice::WriteOnly));
+        rescued.close();
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        QVERIFY(rescued.exists());
+    }
+    void T57_separatorIsDetected() {
+        QString err;
+        const QList<QPair<QString, QList<QStringList>>> cases = {
+            {"ПІБ\tКафедра\nІваненко І. І.\tІнформатики\n", {{"ПІБ", "Кафедра"}, {"Іваненко І. І.", "Інформатики"}}},
+            {"\nа,б\nв,г\n", {{}, {"а", "б"}, {"в", "г"}}},
+            {"201,30\n204\n", {{"201", "30"}, {"204"}}},
+            {"Історія, культура\nФізика\n", {{"Історія, культура"}, {"Фізика"}}},
+            {"Назва\nІсторія,культура\n", {{"Назва"}, {"Історія,культура"}}},
+            {"Назва;Опис\nа, б, в;г\n", {{"Назва", "Опис"}, {"а, б, в", "г"}}},
+            {"\"а \"\"б;в;г\"\"\",д\nе,ж\n", {{"а \"б;в;г\"", "д"}, {"е", "ж"}}}
+        };
+        for (const auto &c : cases) {
+            QFile f(m_dir.filePath("separator.csv"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(c.first.toUtf8());
+            f.close();
+            QCOMPARE(Csv::read(f.fileName(), err), c.second);
+        }
+    }
+    void T58_quoteInsideName() {
+        QString err;
+        QFile f(m_dir.filePath("quote.csv"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QString("Дисплей 5\" монітор;a\nТОВ \"Ромашка\";b\n \"x;y\";c\n").toUtf8());
+        f.close();
+        QCOMPARE(Csv::read(f.fileName(), err), (QList<QStringList>{{"Дисплей 5\" монітор", "a"}, {"ТОВ \"Ромашка\"", "b"}, {" x;y", "c"}}));
+    }
+    void T59_numbersFromXlsx() {
+        QString err;
+        const QString path = m_dir.filePath("numbers.xlsx");
+        const QList<QStringList> rows = {{"100000"}, {"12000000"}, {"201"}, {"007"}, {"1e5"}, {"4.10"}, {"-5"}};
+        QVERIFY2(TableFile::write(path, rows, err), qPrintable(err));
+        QCOMPARE(TableFile::read(path, err), rows);
+
+        // Excel записує числа без типу клітинки й з 17 цифрами.
+        QVERIFY2(TableFile::write(path, {{"100000"}}, err), qPrintable(err));
+        const QByteArray changed = replaceInSheet(readAll(path), "<c r=\"A1\"", "</c>", "<c r=\"A1\"><v>4.0999999999999996</v></c>");
+        QVERIFY(!changed.isEmpty());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(changed);
+        f.close();
+        QCOMPARE(TableFile::read(path, err), (QList<QStringList>{{"4.1"}}));
+    }
+    void T60_lessonBeyondBellsDoesNotBlockEdit() {
+        QString err;
+        QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number) "
+                                                         "VALUES (1, 1, 1, 1, 1, 7)"));
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 3), err));
+        auto bells = db.getBellSchedule();
+        bells[0].startTime = "08:00";
+        QVERIFY2(db.updateBellSchedule(bells, err), qPrintable(err));
+        QVERIFY2(db.updateBellSchedule(bells.mid(0, 3), err), qPrintable(err));
+        QVERIFY(!db.updateBellSchedule(bells.mid(0, 2), err));
+    }
+    void T61_restoreReportsWherePreviousBaseIs() {
+        QString err, previous;
+        const QString bak = m_dir.filePath("place.db");
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        QVERIFY2(db.restoreFrom(bak, err, &previous), qPrintable(err));
+        QCOMPARE(previous, m_path + ".before-restore");
+#ifdef Q_OS_WIN
+        QFile lock(previous);
+        QVERIFY(lock.open(QIODevice::ReadOnly));
+        QVERIFY2(db.restoreFrom(bak, err, &previous), qPrintable(err));
+        QCOMPARE(previous, m_path + ".restore-old");
+        QVERIFY(QFile::exists(previous));
+#endif
+    }
+    void T62_restoreWhenCurrentFileIsMissing() {
+        QString err, previous;
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        const QString bak = m_dir.filePath("missing.db");
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        db.closeDatabase();
+        QVERIFY(QFile::remove(m_path));
+        QVERIFY2(db.restoreFrom(bak, err, &previous), qPrintable(err));
+        QVERIFY(previous.isEmpty());
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 1);
+    }
+    void T63_backupKeepsForeignTmpFile() {
+        QString err;
+        const QString bak = m_dir.filePath("foreign.db");
+        QFile f(bak + ".tmp");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("mine");
+        f.close();
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        QCOMPARE(readAll(f.fileName()), QByteArray("mine"));
+        QVERIFY(!QFile::exists(bak + ".tmp-1"));
+    }
+    void T64_semesterStartTravelsWithBackup() {
+        QString err;
+        const QString bak = m_dir.filePath("semester.db");
+        QVERIFY(db.saveSetting("semesterStart", "2026-08-31"));
+        QVERIFY2(db.backupTo(bak, err), qPrintable(err));
+        QVERIFY(db.saveSetting("semesterStart", "2026-09-07"));
+        QVERIFY2(db.restoreFrom(bak, err), qPrintable(err));
+        QCOMPARE(WeekCycle::semesterStart(), QDate(2026, 8, 31));
+
+        // Копія зі старої версії не має таблиці settings, але відновлюється.
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "old");
+            other.setDatabaseName(bak);
+            QVERIFY(other.open());
+            QVERIFY(QSqlQuery(other).exec("DROP TABLE settings"));
+        }
+        QSqlDatabase::removeDatabase("old");
+        QVERIFY2(db.restoreFrom(bak, err), qPrintable(err));
+        QVERIFY(db.setting("semesterStart").isEmpty());
+        QVERIFY(db.saveSetting("semesterStart", "2026-09-07"));
+    }
+    void T65_failedCountIsNotZero() {
+        QCOMPARE(db.countLessons(Entity::Group, 1), 0);
+        QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("DROP TABLE schedule"));
+        QCOMPARE(db.countLessons(Entity::Group, 1), -1);
     }
 };
 

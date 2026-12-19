@@ -67,6 +67,7 @@ private:
     QString currentHtml() const;
     QString allGroupsHtml() const;
     void showPrintPreview(const QString &html);
+    QList<ScheduleRecord> recordsForImport() const;
     bool saveScheduleXlsx(const QString &path, QString &error) const;
     void addReferenceAction(QMenu *menu, const QString &text, std::function<ReferenceConfig()> makeConfig);
 

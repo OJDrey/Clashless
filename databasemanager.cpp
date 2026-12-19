@@ -20,7 +20,7 @@ QString freePath(const QString &base)
 {
     QString path = base;
     for (int i = 1; QFileInfo::exists(path); ++i)
-        path = QString("%1-%2").arg(base).arg(i);
+        path = base + "-" + QString::number(i);
     return path;
 }
 
@@ -60,8 +60,24 @@ bool DatabaseManager::connectToDatabase(const QString &dbPath) {
         qDebug() << "Не вдалося ввімкнути контроль зовнішніх ключів";
         return false;
     }
-    const bool freshDatabase = m_db.tables().isEmpty();
-    return createTables() && seedInitialData(freshDatabase);
+
+    // Одна транзакція: перерваний перший запуск не лишає бази без початкових даних.
+    if (!m_db.transaction()) return false;
+    const int tables = countTables();
+    if (tables < 0 || !createTables() || !seedInitialData(tables == 0) || !m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    return true;
+}
+
+// Повертає -1, якщо запит не вдався: зайняту іншою програмою базу не можна вважати новою.
+int DatabaseManager::countTables() {
+    QSqlQuery query(m_db);
+    const bool ok = query.exec("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';")
+                    && query.next();
+    if (!ok) qDebug() << "Не вдалося прочитати базу:" << query.lastError().text();
+    return ok ? query.value(0).toInt() : -1;
 }
 
 void DatabaseManager::closeDatabase() {
@@ -93,6 +109,9 @@ bool DatabaseManager::createTables() {
             pair_number INTEGER PRIMARY KEY,
             start_time TEXT NOT NULL,
             end_time TEXT NOT NULL);)",
+        R"(CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL);)",
         R"(CREATE TABLE IF NOT EXISTS schedule (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             group_id INTEGER NOT NULL,
@@ -134,8 +153,6 @@ bool DatabaseManager::createTables() {
 
 bool DatabaseManager::seedInitialData(bool withDemoData) {
     QSqlQuery query(m_db);
-    if (!m_db.transaction()) return false;
-
     if (withDemoData) {
         const QStringList seed = {
             "INSERT INTO groups (name) VALUES ('КІ-106'), ('КН-223'), ('КІ-405');",
@@ -144,10 +161,7 @@ bool DatabaseManager::seedInitialData(bool withDemoData) {
             "INSERT INTO subjects (name, color_hex) VALUES ('Системне програмування', '#4CAF50'), ('Основи C++', '#2196F3'), ('Бази даних', '#FF9800');"
         };
         for (const QString &sql : seed) {
-            if (!query.exec(sql)) {
-                m_db.rollback();
-                return false;
-            }
+            if (!query.exec(sql)) return false;
         }
     }
 
@@ -156,11 +170,10 @@ bool DatabaseManager::seedInitialData(bool withDemoData) {
         if (!query.exec("INSERT INTO bells (pair_number, start_time, end_time) VALUES "
                         "(1, '08:30', '09:50'), (2, '10:10', '11:30'), (3, '11:50', '13:10'), "
                         "(4, '13:30', '14:50'), (5, '15:05', '16:25');")) {
-            m_db.rollback();
             return false;
         }
     }
-    return m_db.commit();
+    return true;
 }
 
 QList<GroupItem> DatabaseManager::getGroups() {
@@ -301,7 +314,7 @@ int DatabaseManager::countLessons(Entity entity, int id) {
     QSqlQuery query(m_db);
     query.prepare(QString("SELECT COUNT(*) FROM schedule WHERE %1 = :id;").arg(scheduleColumnOf(entity)));
     query.bindValue(":id", id);
-    return (query.exec() && query.next()) ? query.value(0).toInt() : 0;
+    return (query.exec() && query.next()) ? query.value(0).toInt() : -1;
 }
 
 QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairNumber, int weekType, int excludeRecordId) {
@@ -329,8 +342,10 @@ QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairN
     return list;
 }
 
+// Заняття на парах, яких немає в дзвінках (зі старого імпорту), не мають блокувати зміну наявних пар.
 int DatabaseManager::maxUsedPair() {
-    QSqlQuery query("SELECT COALESCE(MAX(pair_number), 0) FROM schedule;", m_db);
+    QSqlQuery query("SELECT COALESCE(MAX(pair_number), 0) FROM schedule "
+                    "WHERE pair_number IN (SELECT pair_number FROM bells);", m_db);
     return query.next() ? query.value(0).toInt() : 0;
 }
 
@@ -372,6 +387,7 @@ bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &
 
     if (!m_db.commit()) {
         outErrorMessage = m_db.lastError().text();
+        m_db.rollback();
         return false;
     }
     return true;
@@ -568,6 +584,21 @@ bool DatabaseManager::deleteScheduleForGroup(int groupId) {
     return query.exec();
 }
 
+QString DatabaseManager::setting(const QString &key) {
+    QSqlQuery query(m_db);
+    query.prepare("SELECT value FROM settings WHERE key = :key;");
+    query.bindValue(":key", key);
+    return (query.exec() && query.next()) ? query.value(0).toString() : QString();
+}
+
+bool DatabaseManager::saveSetting(const QString &key, const QString &value) {
+    QSqlQuery query(m_db);
+    query.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (:key, :value);");
+    query.bindValue(":key", key);
+    query.bindValue(":value", value);
+    return query.exec();
+}
+
 bool DatabaseManager::beginTransaction() {
     return m_db.transaction();
 }
@@ -601,16 +632,21 @@ bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {
         outErrorMessage = "Не можна зберегти копію поверх робочої бази.";
         return false;
     }
+    if (QFileInfo::exists(path) && !QFileInfo(path).isWritable()) {
+        outErrorMessage = "Файл захищено від запису: " + path;
+        return false;
+    }
 
-    const QString tempPath = path + ".tmp";
-    QFile::remove(tempPath);
-
+    const QString tempPath = freePath(path + ".tmp");
     QString escaped = tempPath;
     escaped.replace("'", "''");
     QSqlQuery query(m_db);
     bool created = query.exec(QString("VACUUM INTO '%1';").arg(escaped));
     const QString vacuumError = query.lastError().text();
-    if (!created) created = QFile::copy(m_dbPath, tempPath);
+    if (!created) {
+        QFile::remove(tempPath);
+        created = QFile::copy(m_dbPath, tempPath);
+    }
 
     if (!created) {
         QFile::remove(tempPath);
@@ -649,7 +685,6 @@ bool DatabaseManager::isValidBackup(const QString &path) {
     bool valid = false;
     {
         QSqlDatabase check = QSqlDatabase::addDatabase("QSQLITE", connectionName);
-        check.setConnectOptions("QSQLITE_OPEN_READONLY");
         check.setDatabaseName(path);
         if (check.open()) {
             const QStringList tables = check.tables();
@@ -672,9 +707,10 @@ bool DatabaseManager::isValidBackup(const QString &path) {
     return valid;
 }
 
-bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage) {
-    if (!isValidBackup(path)) {
-        outErrorMessage = "Файл не є коректною копією бази SmartSchedule.";
+bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage, QString *outPreviousPath) {
+    if (outPreviousPath) outPreviousPath->clear();
+    if (!QFileInfo::exists(path)) {
+        outErrorMessage = "Файл копії не знайдено.";
         return false;
     }
     if (QFileInfo(path).canonicalFilePath() == QFileInfo(m_dbPath).canonicalFilePath()) {
@@ -695,9 +731,33 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage)
     }
     QFile::setPermissions(incomingPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
+    // Після збою поруч із базою лишається журнал; без нього SQLite не поверне дані до цілого стану.
+    const QString journalPath = path + "-journal";
+    const QString incomingJournal = incomingPath + "-journal";
+    QFile::remove(incomingJournal);
+    if (QFileInfo::exists(journalPath)) {
+        if (!QFile::copy(journalPath, incomingJournal)) {
+            QFile::remove(incomingPath);
+            outErrorMessage = "Не вдалося скопіювати журнал копії. Поточну базу не змінено.";
+            return false;
+        }
+        QFile::setPermissions(incomingJournal, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    }
+
+    // Перевіряємо власну копію, щоб відновлення за журналом не змінило файл користувача.
+    const bool valid = isValidBackup(incomingPath);
+    QFile::remove(incomingJournal);
+    if (!valid) {
+        QFile::remove(incomingPath);
+        outErrorMessage = "Файл не є коректною копією бази SmartSchedule.";
+        return false;
+    }
+
     closeDatabase();
 
-    if (!QFile::rename(currentPath, previousPath)) {
+    // Після попередньої невдачі файла бази може не бути; тоді відкладати нічого.
+    const bool hadCurrent = QFileInfo::exists(currentPath);
+    if (hadCurrent && !QFile::rename(currentPath, previousPath)) {
         QFile::remove(incomingPath);
         outErrorMessage = connectToDatabase(currentPath)
                               ? "Не вдалося замінити файл бази даних. Поточну базу не змінено."
@@ -706,15 +766,21 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage)
     }
 
     if (QFile::rename(incomingPath, currentPath) && connectToDatabase(currentPath)) {
-        QFile::remove(safetyPath);
-        QFile::rename(previousPath, safetyPath);
+        if (hadCurrent) {
+            // Якщо .before-restore зайнятий, попередня база лишається під тимчасовим іменем, і про це треба сказати.
+            QFile::remove(safetyPath);
+            const bool moved = QFile::rename(previousPath, safetyPath);
+            if (outPreviousPath) *outPreviousPath = moved ? safetyPath : previousPath;
+        }
         return true;
     }
 
     closeDatabase();
     QFile::remove(incomingPath);
     QFile::remove(currentPath);
-    if (QFile::rename(previousPath, currentPath) && connectToDatabase(currentPath)) {
+    if (!hadCurrent) {
+        outErrorMessage = "Не вдалося відкрити базу з копії, а файла поточної бази немає: " + currentPath;
+    } else if (QFile::rename(previousPath, currentPath) && connectToDatabase(currentPath)) {
         outErrorMessage = "Не вдалося відкрити базу з копії. Повернуто попередню базу.";
     } else {
         outErrorMessage = "Не вдалося відновити базу. Попередні дані збережено у файлі: "

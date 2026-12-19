@@ -3,6 +3,7 @@
 
 #include <QDate>
 #include <QSettings>
+#include "databasemanager.h"
 
 namespace WeekCycle {
 
@@ -21,15 +22,28 @@ inline QDate defaultSemesterStart() {
     return QDate(2026, 9, 7);
 }
 
+// Дата зберігається в базі, щоб переноситися разом із резервною копією.
+// У версії 1.6.3 і старіших вона була лише в налаштуваннях комп'ютера, тому їх читаємо, якщо в базі дати немає.
 inline QDate semesterStart() {
+    const QDate inDatabase = QDate::fromString(DatabaseManager::instance().setting("semesterStart"), Qt::ISODate);
+    if (inDatabase.isValid()) return inDatabase;
+
     QSettings settings("SmartSchedule", "SmartSchedule");
-    const QDate saved = QDate::fromString(settings.value("semesterStart").toString(), Qt::ISODate);
-    return saved.isValid() ? saved : defaultSemesterStart();
+    const QDate local = QDate::fromString(settings.value("semesterStart").toString(), Qt::ISODate);
+    return local.isValid() ? local : defaultSemesterStart();
 }
 
-inline void saveSemesterStart(const QDate &date) {
+inline bool saveSemesterStart(const QDate &date) {
+    const QString text = date.toString(Qt::ISODate);
     QSettings settings("SmartSchedule", "SmartSchedule");
-    settings.setValue("semesterStart", date.toString(Qt::ISODate));
+    settings.setValue("semesterStart", text);
+    return DatabaseManager::instance().saveSetting("semesterStart", text);
+}
+
+// Записує чинну дату в базу, у якій її ще немає, щоб вона потрапила до наступної резервної копії.
+inline void rememberSemesterStart() {
+    auto &db = DatabaseManager::instance();
+    if (db.setting("semesterStart").isEmpty()) db.saveSetting("semesterStart", semesterStart().toString(Qt::ISODate));
 }
 
 }

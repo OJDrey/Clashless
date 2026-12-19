@@ -2,6 +2,7 @@
 #include "databasemanager.h"
 #include "theme.h"
 #include "version.h"
+#include "weekcycle.h"
 #include <QApplication>
 #include <QDir>
 #include <QStandardPaths>
@@ -21,6 +22,8 @@ int main(int argc, char *argv[])
         Messages::critical(nullptr, "Помилка", "Не вдалося відкрити базу даних. Програма завершується.");
         return -1;
     }
+
+    WeekCycle::rememberSemesterStart();
 
     MainWindow w;
     w.setWindowTitle("SmartSchedule - Автоматизація розкладу занять");

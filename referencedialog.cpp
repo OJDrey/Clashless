@@ -207,6 +207,8 @@ void ReferenceDialog::onDeleteClicked() {
     QString question = QString("Видалити запис «%1»?").arg(name);
     if (lessons > 0) {
         question += kNewLine + QString("Разом з ним буде видалено занять у розкладі: %1.").arg(lessons);
+    } else if (lessons < 0) {
+        question += QString(kNewLine) + "Не вдалося перевірити розклад: разом із записом можуть зникнути його заняття.";
     }
 
     if (Messages::question(this, "Підтвердження", question, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {

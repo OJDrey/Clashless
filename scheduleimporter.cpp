@@ -32,10 +32,29 @@ int parseWeek(const QString &text) {
 
     int digits = 0;
     while (digits < t.size() && t.at(digits).isDigit()) ++digits;
+    // «1,3» чи «1-4» означає кілька тижнів, а запис зберігає лише один.
+    for (const QChar ch : t.mid(digits)) {
+        if (ch.isDigit()) return -1;
+    }
     bool ok = false;
     const int number = t.left(digits).toInt(&ok);
     return ok && number <= 4 ? number : -1;
 }
+
+// База розрізняє регістр назв, тому точний збіг має перевагу над нормалізованим.
+struct NameIndex {
+    QHash<QString, int> exact;
+    QHash<QString, int> normalized;
+
+    void add(const QString &name, int id) {
+        exact.insert(name, id);
+        normalized.insert(normalize(name), id);
+    }
+    int find(const QString &name) const {
+        const int id = exact.value(name, 0);
+        return id > 0 ? id : normalized.value(normalize(name), 0);
+    }
+};
 }
 
 QStringList ScheduleImporter::header() {
@@ -95,11 +114,11 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
 void ScheduleImporter::resolveReferences(QList<ImportRow> &rows) {
     auto &db = DatabaseManager::instance();
 
-    QHash<QString, int> groups, teachers, subjects, rooms;
-    for (const auto &g : db.getGroups()) groups.insert(normalize(g.name), g.id);
-    for (const auto &t : db.getTeachers()) teachers.insert(normalize(t.name), t.id);
-    for (const auto &s : db.getSubjects()) subjects.insert(normalize(s.name), s.id);
-    for (const auto &r : db.getClassrooms()) rooms.insert(normalize(r.roomNumber), r.id);
+    NameIndex groups, teachers, subjects, rooms;
+    for (const auto &g : db.getGroups()) groups.add(g.name, g.id);
+    for (const auto &t : db.getTeachers()) teachers.add(t.name, t.id);
+    for (const auto &s : db.getSubjects()) subjects.add(s.name, s.id);
+    for (const auto &r : db.getClassrooms()) rooms.add(r.roomNumber, r.id);
 
     QSet<int> knownPairs;
     for (const auto &b : db.getBellSchedule()) knownPairs.insert(b.pairNumber);
@@ -112,8 +131,8 @@ void ScheduleImporter::resolveReferences(QList<ImportRow> &rows) {
             continue;
         }
 
-        auto lookup = [&row](const QHash<QString, int> &map, const QString &name, const QString &label, int &target) {
-            target = map.value(normalize(name), 0);
+        auto lookup = [&row](const NameIndex &names, const QString &name, const QString &label, int &target) {
+            target = names.find(name);
             if (target == 0) row.missing << QString("%1 «%2»").arg(label, name);
         };
 
@@ -128,19 +147,24 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
     auto &db = DatabaseManager::instance();
     ImportReport report;
 
-    resolveReferences(rows);
-    if (!db.beginTransaction()) {
-        report.total = rows.size();
-        report.errors << "Не вдалося почати транзакцію в базі даних.";
-        return report;
-    }
-
-    auto transactionLost = [&db, &report, &rows] {
-        if (db.transactionActive()) return false;
+    // Причину збою ставимо першою: вікно показує лише початок списку помилок.
+    auto fail = [&report, &rows](const QString &failure) {
         report.total = rows.size();
         report.imported = 0;
         report.cancelled = true;
-        report.errors << "Збій запису в базу даних; імпорт скасовано, зміни не збережено.";
+        report.failure = failure;
+        report.errors.prepend(failure);
+    };
+
+    resolveReferences(rows);
+    if (!db.beginTransaction()) {
+        fail("Не вдалося почати транзакцію в базі даних.");
+        return report;
+    }
+
+    auto transactionLost = [&db, &fail](const QString &cause) {
+        if (db.transactionActive()) return false;
+        fail(QString("Збій запису в базу даних (%1); зміни не збережено.").arg(cause));
         return true;
     };
 
@@ -156,7 +180,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         auto note = [&report, &lost, &transactionLost](bool ok, const QString &label, const QString &name, const QString &error) {
             if (ok) return;
             report.errors << QString("Не вдалося створити %1 «%2»: %3").arg(label, name, error);
-            lost = transactionLost();
+            lost = transactionLost(error);
         };
         QString error;
         for (const auto &row : rows) {
@@ -182,10 +206,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         for (int id : groupIds) {
             if (!db.deleteScheduleForGroup(id)) {
                 db.rollbackTransaction();
-                report.total = rows.size();
-                report.imported = 0;
-                report.cancelled = true;
-                report.errors << "Не вдалося очистити старий розклад групи; імпорт скасовано, зміни не збережено.";
+                fail("Не вдалося очистити старий розклад групи; зміни не збережено.");
                 return report;
             }
         }
@@ -208,7 +229,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
             ++report.imported;
         } else {
             report.errors << QString("Рядок %1: %2").arg(row.sourceRow).arg(error);
-            if (transactionLost()) return report;
+            if (transactionLost(error)) return report;
         }
     }
 
@@ -243,8 +264,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
 
     if (!db.commitTransaction()) {
         db.rollbackTransaction();
-        report.imported = 0;
-        report.errors << "Не вдалося зберегти зміни в базі даних.";
+        fail("Не вдалося зберегти зміни в базі даних.");
     }
     return report;
 }

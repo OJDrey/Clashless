@@ -12,6 +12,7 @@
 #include <QActionGroup>
 #include <QDateEdit>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QPrinter>
 #include <QPrintPreviewDialog>
@@ -430,7 +431,9 @@ void MainWindow::onSetSemesterStart() {
     layout->addWidget(buttons);
 
     if (dlg.exec() != QDialog::Accepted) return;
-    WeekCycle::saveSemesterStart(edit->date());
+    if (!WeekCycle::saveSemesterStart(edit->date())) {
+        Messages::critical(this, "Помилка", "Не вдалося зберегти початок семестру в базі даних.");
+    }
     updateCurrentWeekInfo();
 }
 
@@ -527,6 +530,11 @@ void MainWindow::onPrintAllGroups() {
     showPrintPreview(html);
 }
 
+// Імпорт із заміною видаляє всі пари групи, тому для групи зберігаємо повний розклад, а не лише обраний тиждень.
+QList<ScheduleRecord> MainWindow::recordsForImport() const {
+    return currentMode() == ViewMode::Group ? DatabaseManager::instance().getScheduleForGroup(currentEntityId()) : m_records;
+}
+
 bool MainWindow::saveScheduleXlsx(const QString &path, QString &error) const {
     const ViewMode mode = currentMode();
     QXlsx::Document doc;
@@ -583,7 +591,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, QString &error) const {
     doc.setColumnWidth(2, DaysCount + 1, 34);
 
     doc.addSheet("Дані");
-    TableFile::writeRows(doc, ScheduleImporter::toRows(m_records));
+    TableFile::writeRows(doc, ScheduleImporter::toRows(recordsForImport()));
     doc.deleteSheet(defaultSheet);
     doc.selectSheet("Розклад");
 
@@ -604,11 +612,13 @@ void MainWindow::onExportTable() {
     if (TableFile::isXlsx(path)) {
         ok = saveScheduleXlsx(path, error);
     } else {
-        ok = Csv::write(path, ScheduleImporter::toRows(m_records), error);
+        ok = Csv::write(path, ScheduleImporter::toRows(recordsForImport()), error);
     }
 
     if (ok) {
-        Messages::information(this, "Експорт", "Розклад успішно збережено. Файл містить дані для зворотного імпорту.");
+        Messages::information(this, "Експорт", currentMode() == ViewMode::Group
+            ? "Розклад успішно збережено. Файл містить повний розклад групи для зворотного імпорту."
+            : "Розклад успішно збережено. Файл містить лише частину розкладу груп, тому не імпортуйте його із заміною.");
     } else {
         Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
     }
@@ -682,7 +692,7 @@ void MainWindow::onRestoreDatabase() {
     if (path.isEmpty()) return;
 
     const QString warning = QString("Усі поточні дані буде замінено даними з копії.") + kNewLine
-                            + "Поточну базу буде збережено поруч у файлі з розширенням .before-restore."
+                            + "Поточну базу буде збережено поруч в окремому файлі."
                             + kNewLine + kNewLine + "Продовжити?";
     if (Messages::warning(this, "Підтвердження відновлення", warning,
                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
@@ -690,11 +700,15 @@ void MainWindow::onRestoreDatabase() {
     }
 
     QString error;
-    const bool ok = DatabaseManager::instance().restoreFrom(path, error);
+    QString previousPath;
+    const bool ok = DatabaseManager::instance().restoreFrom(path, error, &previousPath);
     loadEntities(currentEntityId());
+    updateCurrentWeekInfo();
 
     if (ok) {
-        Messages::information(this, "Відновлення", "Базу даних успішно відновлено.");
+        QString text = "Базу даних успішно відновлено.";
+        if (!previousPath.isEmpty()) text += QString(kNewLine) + "Попередню базу збережено у файлі: " + QDir::toNativeSeparators(previousPath);
+        Messages::information(this, "Відновлення", text);
     } else {
         Messages::critical(this, "Помилка", error);
     }

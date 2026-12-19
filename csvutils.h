@@ -48,6 +48,26 @@ inline QString decodeCp1251(const QByteArray &data) {
     return text;
 }
 
+inline bool isUkrainianLetter(QChar ch) {
+    const char16_t code = ch.unicode();
+    return (code >= 0x0410 && code <= 0x044F) || QString("ІіЇїЄєҐґ").contains(ch);
+}
+
+// Короткі назви на кшталт «КІ-405» у Windows-1251 випадково є правильним UTF-8, але з неукраїнськими символами.
+// Літера поруч із латиницею (López, m²) означає, що це справді UTF-8.
+inline bool onlyUkrainianLetters(const QString &text) {
+    bool found = false;
+    for (int i = 0; i < text.size(); ++i) {
+        if (text.at(i).unicode() < 0x80) continue;
+        if (!isUkrainianLetter(text.at(i))) return false;
+        for (const int j : {i - 1, i + 1}) {
+            if (j >= 0 && j < text.size() && text.at(j).unicode() < 0x80 && text.at(j).isLetter()) return false;
+        }
+        found = true;
+    }
+    return found;
+}
+
 // Український Excel часто зберігає CSV у Windows-1251, а не в UTF-8.
 inline QString decode(const QByteArray &data) {
     // Мітка на початку файлу (UTF-8, UTF-16, UTF-32) однозначно задає кодування.
@@ -57,7 +77,18 @@ inline QString decode(const QByteArray &data) {
     }
     QStringDecoder utf8(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
     const QString text = utf8.decode(data);
-    return utf8.hasError() ? decodeCp1251(data) : text;
+
+    int cyrillic = 0;
+    int broken = 0;
+    for (const QChar ch : text) {
+        if (ch.unicode() >= 0x0400 && ch.unicode() <= 0x04FF) ++cyrillic;
+        else if (ch == QChar(QChar::ReplacementCharacter)) ++broken;
+    }
+    // Кілька пошкоджених байтів не роблять увесь файл Windows-1251: там помилкою була б майже кожна літера.
+    if (utf8.hasError()) return cyrillic > broken ? text : decodeCp1251(data);
+    if (onlyUkrainianLetters(text)) return text;
+    const QString ansi = decodeCp1251(data);
+    return onlyUkrainianLetters(ansi) ? ansi : text;
 }
 
 inline QString escape(const QString &source) {
@@ -96,6 +127,61 @@ inline bool write(const QString &path, const QList<QStringList> &rows, QString &
     return true;
 }
 
+// Роздільник той, що однаково часто трапляється в кожному рядку; кома всередині назви так не повторюється.
+inline QChar detectSeparator(const QString &text) {
+    const QString candidates = ";\t,";
+    QList<QList<int>> lines;
+    QList<int> counts(candidates.size(), 0);
+    int spacedCommas = 0;       // коми з пробілом після них у першому рядку: імовірно, частина назви
+    bool blankLine = true;
+    bool blankCell = true;
+    bool quoted = false;
+
+    for (int i = 0; i <= text.size(); ++i) {
+        const QChar ch = i < text.size() ? text.at(i) : QChar(kNewLine);
+        if (quoted && i < text.size()) {
+            if (ch == Quote) {
+                if (i + 1 < text.size() && text.at(i + 1) == Quote) ++i;
+                else quoted = false;
+            }
+            continue;
+        }
+        if (ch == QChar(kNewLine)) {
+            if (!blankLine) lines.append(counts);
+            counts.fill(0);
+            blankLine = blankCell = true;
+            continue;
+        }
+        const int index = candidates.indexOf(ch);
+        if (index >= 0) {
+            ++counts[index];
+            if (lines.isEmpty() && ch == QChar(',') && i + 1 < text.size() && text.at(i + 1) == QChar(' ')) ++spacedCommas;
+            blankCell = true;
+        } else if (ch == Quote && blankCell) {
+            quoted = true;
+            blankCell = false;
+        } else if (!ch.isSpace()) {
+            blankCell = false;
+        }
+        if (!ch.isSpace()) blankLine = false;
+    }
+    if (lines.isEmpty()) return Separator;
+
+    QList<int> first = lines.first();
+    for (int k = 0; k < candidates.size(); ++k) {
+        bool same = first[k] > 0 && (candidates.at(k) != QChar(',') || lines.size() > 1);
+        for (const auto &line : lines) same = same && line[k] == first[k];
+        if (same) return candidates.at(k);
+    }
+
+    first[candidates.indexOf(QChar(','))] -= spacedCommas;
+    int best = 0;
+    for (int k = 1; k < candidates.size(); ++k) {
+        if (first[k] > first[best]) best = k;
+    }
+    return candidates.at(best);
+}
+
 inline QList<QStringList> read(const QString &path, QString &error) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -107,9 +193,7 @@ inline QList<QStringList> read(const QString &path, QString &error) {
     text.replace("\r\n", "\n");
     if (text.startsWith(QChar(0xFEFF))) text.remove(0, 1);
 
-    const int eol = text.indexOf(kNewLine);
-    const QString firstLine = eol < 0 ? text : text.left(eol);
-    const QChar separator = firstLine.count(QChar(';')) >= firstLine.count(QChar(',')) ? QChar(';') : QChar(',');
+    const QChar separator = detectSeparator(text);
 
     QList<QStringList> rows;
     QStringList row;
@@ -142,7 +226,8 @@ inline QList<QStringList> read(const QString &path, QString &error) {
             } else {
                 cell += ch;
             }
-        } else if (ch == Quote) {
+        } else if (ch == Quote && cell.trimmed().isEmpty()) {
+            // Лапки посеред назви (дисплей 5") є звичайним текстом.
             quoted = true;
         } else if (ch == separator) {
             endCell();

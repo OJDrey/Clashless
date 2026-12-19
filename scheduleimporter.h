@@ -21,6 +21,7 @@ struct ImportReport {
     int total = 0;
     int imported = 0;
     bool cancelled = false;
+    QString failure;  // збій бази даних, а не помилка в рядках файлу
     QStringList errors;
 };
 

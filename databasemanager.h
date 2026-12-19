@@ -89,7 +89,7 @@ public:
     bool saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage);
     bool saveSubject(int id, const QString &name, const QString &colorHex, QString &outErrorMessage);
     bool deleteEntity(Entity entity, int id, QString &outErrorMessage);
-    int countLessons(Entity entity, int id);
+    int countLessons(Entity entity, int id);  // -1, якщо запит не вдався
 
     int maxUsedPair();
     bool updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage);
@@ -104,13 +104,16 @@ public:
     bool deleteScheduleRecord(int recordId);
     bool deleteScheduleForGroup(int groupId);
 
+    QString setting(const QString &key);
+    bool saveSetting(const QString &key, const QString &value);
+
     bool beginTransaction();
     bool transactionActive();
     bool commitTransaction();
     void rollbackTransaction();
 
     bool backupTo(const QString &path, QString &outErrorMessage);
-    bool restoreFrom(const QString &path, QString &outErrorMessage);
+    bool restoreFrom(const QString &path, QString &outErrorMessage, QString *outPreviousPath = nullptr);
 
 private:
     DatabaseManager() = default;
@@ -118,6 +121,7 @@ private:
     DatabaseManager(const DatabaseManager&) = delete;
     DatabaseManager& operator=(const DatabaseManager&) = delete;
 
+    int countTables();
     bool createTables();
     bool seedInitialData(bool withDemoData);
     bool runSave(int id, const QString &insertSql, const QString &updateSql, const QVariantMap &values,
