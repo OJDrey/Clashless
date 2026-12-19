@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(SmartSchedule VERSION 1.7.0 LANGUAGES CXX)
+project(Clashless VERSION 1.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,7 +36,7 @@ set_source_files_properties(${QXLSX_SOURCES} PROPERTIES COMPILE_DEFINITIONS
 
 configure_file(version.h.in ${CMAKE_CURRENT_BINARY_DIR}/version.h @ONLY)
 
-qt_add_executable(SmartSchedule
+qt_add_executable(Clashless
     WIN32 MACOSX_BUNDLE
     main.cpp
     mainwindow.h mainwindow.cpp
@@ -69,12 +69,12 @@ if(MINGW)
 endif()
 
 if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/app.ico)
-    target_sources(SmartSchedule PRIVATE app.rc)
+    target_sources(Clashless PRIVATE app.rc)
 endif()
 
-target_include_directories(SmartSchedule PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${QXLSX_DIR}/header)
+target_include_directories(Clashless PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${QXLSX_DIR}/header)
 
-target_link_libraries(SmartSchedule
+target_link_libraries(Clashless
     PRIVATE
         Qt6::Core
         Qt6::Gui
@@ -84,14 +84,14 @@ target_link_libraries(SmartSchedule
         Qt6::GuiPrivate
 )
 
-install(TARGETS SmartSchedule
+install(TARGETS Clashless
     BUNDLE  DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
 qt_generate_deploy_app_script(
-    TARGET SmartSchedule
+    TARGET Clashless
     OUTPUT_SCRIPT deploy_script
     NO_UNSUPPORTED_PLATFORM_ERROR
 )

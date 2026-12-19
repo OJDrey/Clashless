@@ -11,6 +11,7 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    // Стара назва програми визначає теку з базою; зміна назви тут відкрила б порожню базу.
     a.setApplicationName("SmartSchedule");
     a.setApplicationVersion(APP_VERSION);
     ThemeManager::apply(ThemeManager::saved());
@@ -26,7 +27,7 @@ int main(int argc, char *argv[])
     WeekCycle::rememberSemesterStart();
 
     MainWindow w;
-    w.setWindowTitle("SmartSchedule - Автоматизація розкладу занять");
+    w.setWindowTitle(APP_NAME " - Автоматизація розкладу занять");
     w.resize(1080, 720);
     w.show();
 

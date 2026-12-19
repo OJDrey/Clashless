@@ -10,11 +10,11 @@ BEGIN
     BEGIN
         BLOCK "042204B0"
         BEGIN
-            VALUE "FileDescription", "SmartSchedule - Автоматизація розкладу занять"
+            VALUE "FileDescription", "Clashless - Автоматизація розкладу занять"
             VALUE "FileVersion", "1.7.0.0"
-            VALUE "InternalName", "SmartSchedule"
-            VALUE "OriginalFilename", "SmartSchedule.exe"
-            VALUE "ProductName", "SmartSchedule"
+            VALUE "InternalName", "Clashless"
+            VALUE "OriginalFilename", "Clashless.exe"
+            VALUE "ProductName", "Clashless"
             VALUE "ProductVersion", "1.7.0.0"
         END
     END

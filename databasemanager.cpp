@@ -749,7 +749,7 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage,
     QFile::remove(incomingJournal);
     if (!valid) {
         QFile::remove(incomingPath);
-        outErrorMessage = "Файл не є коректною копією бази SmartSchedule.";
+        outErrorMessage = "Файл не є коректною копією бази Clashless.";
         return false;
     }
 

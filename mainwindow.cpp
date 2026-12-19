@@ -438,8 +438,8 @@ void MainWindow::onSetSemesterStart() {
 }
 
 void MainWindow::onOpenAboutDialog() {
-    QMessageBox::about(this, "Про програму SmartSchedule",
-                       QString("<h2>SmartSchedule v%1</h2>"
+    QMessageBox::about(this, "Про програму Clashless",
+                       QString("<h2>Clashless v%1</h2>"
                                "<p><b>Автоматизація розкладу занять навчального закладу</b></p>"
                                "<p>Формування та керування розкладом, контроль конфліктів викладачів, аудиторій та груп, "
                                "перегляд розкладу за групою, викладачем чи аудиторією, пошук і фільтри, "
@@ -675,7 +675,7 @@ void MainWindow::onBackupDatabase() {
     const QString defaultName = QString("schedule_backup_%1.db")
                                     .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmm"));
     const QString path = QFileDialog::getSaveFileName(this, "Резервна копія бази даних", defaultName,
-                                                      "База SmartSchedule (*.db)");
+                                                      "База Clashless (*.db)");
     if (path.isEmpty()) return;
 
     QString error;
@@ -688,7 +688,7 @@ void MainWindow::onBackupDatabase() {
 
 void MainWindow::onRestoreDatabase() {
     const QString path = QFileDialog::getOpenFileName(this, "Відновлення з копії", QString(),
-                                                      "База SmartSchedule (*.db *.sqlite)");
+                                                      "База Clashless (*.db *.sqlite)");
     if (path.isEmpty()) return;
 
     const QString warning = QString("Усі поточні дані буде замінено даними з копії.") + kNewLine
