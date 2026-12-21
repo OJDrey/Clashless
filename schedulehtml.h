@@ -7,15 +7,15 @@
 #include "databasemanager.h"
 #include "schedulefilter.h"
 
-class QPrinter;
+class QPagedPaintDevice;
 
 class ScheduleHtml {
 public:
     static QString page(const QString &title, const QString &subtitle, const QList<BellItem> &bells,
-                        const QList<ScheduleRecord> &records, ViewMode mode, bool breakBefore = false);
-    static QString document(const QStringList &pages);
-    static bool savePdf(const QString &html, const QString &path);
-    static void print(const QString &html, QPrinter *printer);
+                        const QList<ScheduleRecord> &records, ViewMode mode);
+    // Кожен розклад починається з нової сторінки й займає одну, якщо його можна прочитати після зменшення.
+    static bool savePdf(const QStringList &schedules, const QString &path);
+    static bool print(const QStringList &schedules, QPagedPaintDevice *device);
 };
 
 #endif // SCHEDULEHTML_H

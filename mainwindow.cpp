@@ -564,7 +564,7 @@ QString MainWindow::currentHtml() const {
                               weekFilterTitle(), m_bells, m_records, currentMode());
 }
 
-QString MainWindow::allGroupsHtml() const {
+QStringList MainWindow::allGroupsHtml() const {
     auto &db = DatabaseManager::instance();
     db.clearReadError();
     const int week = m_weekFilterCombo->currentData().toInt();
@@ -573,19 +573,20 @@ QString MainWindow::allGroupsHtml() const {
     QStringList pages;
     for (const auto &g : db.getGroups()) {
         pages << ScheduleHtml::page(viewModeTitle(ViewMode::Group) + " " + g.name, weekFilterTitle(), bells,
-                                    db.getScheduleForGroup(g.id, week), ViewMode::Group, !pages.isEmpty());
+                                    db.getScheduleForGroup(g.id, week), ViewMode::Group);
     }
-    return pages.isEmpty() ? QString() : ScheduleHtml::document(pages);
+    return pages;
 }
 
-void MainWindow::showPrintPreview(const QString &html) {
+void MainWindow::showPrintPreview(const QStringList &schedules) {
     QPrinter printer(QPrinter::HighResolution);
     printer.setPageOrientation(QPageLayout::Landscape);
+    printer.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout::Millimeter);
 
     QPrintPreviewDialog preview(&printer, this);
     preview.resize(1000, 700);
-    connect(&preview, &QPrintPreviewDialog::paintRequested, this, [&html](QPrinter *p) {
-        ScheduleHtml::print(html, p);
+    connect(&preview, &QPrintPreviewDialog::paintRequested, this, [&schedules](QPrinter *p) {
+        ScheduleHtml::print(schedules, p);
     });
     preview.exec();
 }
@@ -596,7 +597,7 @@ void MainWindow::onExportPdf() {
     const QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".pdf", "PDF (*.pdf)");
     if (path.isEmpty()) return;
 
-    if (ScheduleHtml::savePdf(currentHtml(), path)) {
+    if (ScheduleHtml::savePdf({currentHtml()}, path)) {
         Messages::information(this, "Експорт", "Розклад успішно збережено у PDF.");
     } else {
         Messages::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
@@ -604,9 +605,9 @@ void MainWindow::onExportPdf() {
 }
 
 void MainWindow::onExportAllGroupsPdf() {
-    const QString html = allGroupsHtml();
+    const QStringList schedules = allGroupsHtml();
     if (!readSucceeded()) return;
-    if (html.isEmpty()) {
+    if (schedules.isEmpty()) {
         Messages::information(this, "Експорт", "Немає жодної групи для експорту.");
         return;
     }
@@ -614,7 +615,7 @@ void MainWindow::onExportAllGroupsPdf() {
     const QString path = QFileDialog::getSaveFileName(this, "Експорт розкладів усіх груп", "Розклади_всіх_груп.pdf", "PDF (*.pdf)");
     if (path.isEmpty()) return;
 
-    if (ScheduleHtml::savePdf(html, path)) {
+    if (ScheduleHtml::savePdf(schedules, path)) {
         Messages::information(this, "Експорт", "Розклади всіх груп збережено в один PDF-файл.");
     } else {
         Messages::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
@@ -623,17 +624,17 @@ void MainWindow::onExportAllGroupsPdf() {
 
 void MainWindow::onPrint() {
     if (!ensureEntitySelected()) return;
-    showPrintPreview(currentHtml());
+    showPrintPreview({currentHtml()});
 }
 
 void MainWindow::onPrintAllGroups() {
-    const QString html = allGroupsHtml();
+    const QStringList schedules = allGroupsHtml();
     if (!readSucceeded()) return;
-    if (html.isEmpty()) {
+    if (schedules.isEmpty()) {
         Messages::information(this, "Друк", "Немає жодної групи для друку.");
         return;
     }
-    showPrintPreview(html);
+    showPrintPreview(schedules);
 }
 
 // Імпорт із заміною видаляє всі пари групи, тому для групи зберігаємо повний розклад, а не лише обраний тиждень.

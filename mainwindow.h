@@ -68,8 +68,8 @@ private:
     void showGroup(int groupId);
     QString weekFilterTitle() const;
     QString currentHtml() const;
-    QString allGroupsHtml() const;
-    void showPrintPreview(const QString &html);
+    QStringList allGroupsHtml() const;
+    void showPrintPreview(const QStringList &schedules);
     QList<ScheduleRecord> recordsForImport() const;
     bool saveScheduleXlsx(const QString &path, const QList<QStringList> &dataRows, QString &error) const;
     void addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig);

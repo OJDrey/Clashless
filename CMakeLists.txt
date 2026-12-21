@@ -119,6 +119,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         databasemanager.h databasemanager.cpp
         scheduleimporter.h scheduleimporter.cpp
         scheduleanalysis.h schedulefilter.h
+        schedulehtml.h schedulehtml.cpp
         csvutils.h tablefile.h weekcycle.h themepalette.h
         ${QXLSX_SOURCES}
         ${QXLSX_HEADERS}
@@ -126,4 +127,8 @@ if(SMARTSCHEDULE_BUILD_TESTS)
     target_include_directories(tst_smartschedule PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${QXLSX_DIR}/header)
     target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Sql Qt6::GuiPrivate Qt6::Test)
     add_test(NAME tst_smartschedule COMMAND tst_smartschedule)
+    if(UNIX AND NOT APPLE)
+        # Тести не відкривають вікон, тому працюють і на сервері без графічного середовища.
+        set_tests_properties(tst_smartschedule PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+    endif()
 endif()

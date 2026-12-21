@@ -10,6 +10,7 @@
 #include "databasemanager.h"
 #include "scheduleimporter.h"
 #include "scheduleanalysis.h"
+#include "schedulehtml.h"
 #include "tablefile.h"
 #include "weekcycle.h"
 #include "themepalette.h"
@@ -31,6 +32,38 @@ class TstSmartSchedule : public QObject {
         QSqlQuery q(QSqlDatabase::database());
         q.exec(sql);
         return q.next() ? q.value(0).toInt() : -1;
+    }
+
+    // Сторінка розкладу, де в кожній клітинці стоять потокові пари на вказані тижні.
+    static QString fullPage(int pairs, const QList<int> &weeks) {
+        QList<BellItem> bells;
+        QList<ScheduleRecord> records;
+        for (int pair = 1; pair <= pairs; ++pair) {
+            BellItem bell;
+            bell.pairNumber = pair; bell.startTime = "08:30"; bell.endTime = "09:50";
+            bells << bell;
+            for (int day = 1; day <= 5; ++day) {
+                for (int week : weeks) {
+                    ScheduleRecord r;
+                    r.dayOfWeek = day; r.pairNumber = pair; r.weekType = week;
+                    r.groupId = 1; r.subjectId = week + 1; r.teacherId = week + 1; r.classroomId = week + 1;
+                    r.subjectName = "Об'єктно-орієнтоване програмування"; r.teacherName = "Бондаренко О. І."; r.roomNumber = "305";
+                    r.groupName = "КІ-106"; r.groupNames = QStringList{"ІПЗ-31", "КІ-106", "КН-223"}; r.colorHex = "#2196F3";
+                    records << r;
+                }
+            }
+        }
+        return ScheduleHtml::page("Розклад групи КІ-106", "Усі тижні", bells, records, ViewMode::Group);
+    }
+
+    // Кількість сторінок у збереженому PDF, -1, якщо файл не створено.
+    int pdfPages(const QStringList &schedules) {
+        const QString path = m_dir.filePath("pages.pdf");
+        QFile::remove(path);
+        QFile file(path);
+        if (!ScheduleHtml::savePdf(schedules, path) || !file.open(QIODevice::ReadOnly)) return -1;
+        static const QRegularExpression pageObject("/Type\\s*/Page\\b");
+        return static_cast<int>(QString::fromLatin1(file.readAll()).count(pageObject));
     }
 
     // Контраст двох кольорів за WCAG: від 1 до 21.
@@ -1123,6 +1156,19 @@ private slots:
         QCOMPARE(report.imported, 1);
         QCOMPARE(db.getScheduleForGroup(2).first().groupNames, QStringList({"КІ-106", "КН-223"}));
     }
+
+    void T80_denseScheduleFitsOnePage() {
+        const QString usual = fullPage(5, {0});
+        const QString dense = fullPage(6, {1, 2});
+        QCOMPARE(pdfPages({usual}), 1);
+        QCOMPARE(pdfPages({dense}), 1);
+
+        // Кожна група починає нову сторінку, і щільний розклад не зсуває наступні.
+        QCOMPARE(pdfPages({usual, dense, usual}), 3);
+
+        // Якщо для однієї сторінки шрифт став би нечитабельним, решта йде на наступну, а не зникає.
+        QVERIFY(pdfPages({fullPage(10, {1, 2, 3, 4})}) > 1);
+    }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);
@@ -1144,5 +1190,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TstSmartSchedule)
+QTEST_MAIN(TstSmartSchedule)
 #include "tst_smartschedule.moc"

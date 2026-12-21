@@ -6,20 +6,43 @@
 #include <QPdfWriter>
 #include <QPageSize>
 #include <QPageLayout>
-#include <QPrinter>
+#include <QPainter>
+#include <QPageRanges>
 #include <QTextDocument>
+#include <QAbstractTextDocumentLayout>
 
 namespace {
+// За меншого масштабу шрифт дрібніший за 5 пунктів, і на папері його вже важко прочитати.
+constexpr qreal kMinScale = 0.55;
+
 QString escape(const QString &text) {
     return text.toHtmlEscaped().replace(kNewLine, "<br>");
+}
+
+// Розкладає документ на сторінки, зменшуючи його лише настільки, щоб він умістився на одній.
+// Якщо для цього шрифт став би надто дрібним, решта переходить на наступну сторінку.
+qreal fitToPage(QTextDocument &doc, const QSizeF &page) {
+    const auto fits = [&](qreal scale) {
+        doc.setPageSize(page / scale);
+        return doc.pageCount() == 1;
+    };
+    if (fits(1)) return 1;
+    if (!fits(kMinScale)) return kMinScale;
+
+    qreal low = kMinScale, high = 1;
+    while (high - low > 0.01) {
+        const qreal middle = (low + high) / 2;
+        (fits(middle) ? low : high) = middle;
+    }
+    fits(low);
+    return low;
 }
 }
 
 // Чорний колір задано явно: інакше темна тема програми робить текст на папері майже білим.
 QString ScheduleHtml::page(const QString &title, const QString &subtitle, const QList<BellItem> &bells,
-                           const QList<ScheduleRecord> &records, ViewMode mode, bool breakBefore) {
-    QString html = QString("<h2 align='center' style='color: #000000;%1'>%2</h2>")
-                       .arg(breakBefore ? QString(" page-break-before: always;") : QString(), escape(title));
+                           const QList<ScheduleRecord> &records, ViewMode mode) {
+    QString html = QString("<h2 align='center' style='color: #000000;'>%1</h2>").arg(escape(title));
     if (!subtitle.isEmpty()) {
         html += QString("<p align='center' style='color: #000000;'>%1</p>").arg(escape(subtitle));
     }
@@ -64,11 +87,7 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
     return html;
 }
 
-QString ScheduleHtml::document(const QStringList &pages) {
-    return pages.join(QString());
-}
-
-bool ScheduleHtml::savePdf(const QString &html, const QString &path) {
+bool ScheduleHtml::savePdf(const QStringList &schedules, const QString &path) {
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) return false;
     {
@@ -76,16 +95,52 @@ bool ScheduleHtml::savePdf(const QString &html, const QString &path) {
         writer.setPageSize(QPageSize(QPageSize::A4));
         writer.setPageOrientation(QPageLayout::Landscape);
         writer.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout::Millimeter);
-
-        QTextDocument doc;
-        doc.setHtml(html);
-        doc.print(&writer);
+        if (!print(schedules, &writer)) return false;
     }
     return file.commit();
 }
 
-void ScheduleHtml::print(const QString &html, QPrinter *printer) {
-    QTextDocument doc;
-    doc.setHtml(html);
-    doc.print(printer);
+// QTextDocument::print() додає до полів сторінки ще 2 см з кожного боку й не вміє зменшувати,
+// через це щільний розклад переходив на другу сторінку. Тому малюємо сторінки самі.
+bool ScheduleHtml::print(const QStringList &schedules, QPagedPaintDevice *device) {
+    QPainter painter;
+    if (!painter.begin(device)) return false;
+
+    const qreal numberHeight = painter.fontMetrics().height() * 1.5;
+    const QSizeF area(device->width(), device->height() - numberHeight);
+    const QPageRanges ranges = device->pageRanges();
+    int number = 0;
+    bool started = false;
+
+    for (const QString &html : schedules) {
+        QTextDocument doc;
+        doc.setDocumentMargin(0);
+        doc.setHtml(html);
+        doc.documentLayout()->setPaintDevice(device);
+        const qreal scale = fitToPage(doc, area);
+        const QSizeF size = doc.pageSize();
+
+        for (int i = 0; i < doc.pageCount(); ++i) {
+            ++number;
+            if (!ranges.isEmpty() && !ranges.contains(number)) continue;
+            if (started && !device->newPage()) return false;
+            started = true;
+
+            QAbstractTextDocumentLayout::PaintContext context;
+            context.clip = QRectF(QPointF(0, i * size.height()), size);
+            context.palette.setColor(QPalette::Text, Qt::black);
+            context.palette.setColor(QPalette::WindowText, Qt::black);
+
+            painter.save();
+            painter.scale(scale, scale);
+            painter.translate(0, -context.clip.top());
+            painter.setClipRect(context.clip);
+            doc.documentLayout()->draw(&painter, context);
+            painter.restore();
+
+            painter.setPen(Qt::black);
+            painter.drawText(QRectF(0, area.height(), area.width(), numberHeight), Qt::AlignRight | Qt::AlignBottom, QString::number(number));
+        }
+    }
+    return painter.end();
 }
