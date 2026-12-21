@@ -2,6 +2,7 @@
 #include "tablefile.h"
 #include "theme.h"
 #include "lineicon.h"
+#include "namecombo.h"
 #include "schedulehtml.h"
 #include "scheduleimporter.h"
 #include "importscheduledialog.h"
@@ -154,7 +155,7 @@ void MainWindow::setupUi() {
     m_modeCombo->addItem(LineIcon::get("room"), "Аудиторія", 2);
 
     m_entityLabel = new QLabel("Група:", this);
-    m_entityCombo = new QComboBox(this);
+    m_entityCombo = new NameCombo(this);
 
     m_weekFilterCombo = new QComboBox(this);
     m_weekFilterCombo->addItem("Усі тижні (повний розклад)", 0);

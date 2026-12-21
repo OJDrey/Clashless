@@ -56,6 +56,7 @@ qt_add_executable(Clashless
     schedulefilter.h
     schedulegrid.h schedulegrid.cpp
     filterbar.h filterbar.cpp
+    namecombo.h
     schedulehtml.h schedulehtml.cpp
     scheduleimporter.h scheduleimporter.cpp
     importscheduledialog.h importscheduledialog.cpp
