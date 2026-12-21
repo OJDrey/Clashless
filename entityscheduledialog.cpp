@@ -1,6 +1,7 @@
 #include "entityscheduledialog.h"
 #include "theme.h"
 #include "lineicon.h"
+#include "messages.h"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QPushButton>
@@ -18,7 +19,7 @@ EntityScheduleDialog::EntityScheduleDialog(ViewMode mode, int entityId, const QS
     }
 
     m_windowsLabel = new QLabel(this);
-    ThemeManager::setRole(m_windowsLabel, "strong");
+    m_windowsLabel->setWordWrap(true);
 
     m_grid = new ScheduleGrid(this);
 
@@ -40,13 +41,33 @@ EntityScheduleDialog::EntityScheduleDialog(ViewMode mode, int entityId, const QS
     reload();
 }
 
+void EntityScheduleDialog::showFor(ViewMode mode, int entityId, const QString &name, QWidget *parent) {
+    EntityScheduleDialog dlg(mode, entityId, name, parent);
+    const QString error = DatabaseManager::instance().readError();
+    if (error.isEmpty()) {
+        dlg.exec();
+    } else {
+        Messages::critical(parent, "Помилка", Messages::readFailure(error));
+    }
+}
+
 void EntityScheduleDialog::reload() {
     auto &db = DatabaseManager::instance();
+    db.clearReadError();
     const int week = m_weekCombo->currentData().toInt();
     const auto records = db.getScheduleForEntity(entityOf(m_mode), m_entityId, week);
 
+    const auto bells = db.getBellSchedule();
+
+    const bool failed = !db.readError().isEmpty();
+    ThemeManager::setRole(m_windowsLabel, failed ? "error" : "strong");
+    if (failed) {
+        m_windowsLabel->setText(Messages::readFailure(db.readError()));
+        return;
+    }
+
     const bool windows = m_mode != ViewMode::Classroom;
-    m_grid->setBells(db.getBellSchedule());
+    m_grid->setBells(bells);
     m_grid->showRecords(records, m_mode, ScheduleFilter(), windows, week);
     m_windowsLabel->setText(windows ? QString("Вікон у розкладі: %1").arg(m_grid->windowsCount()) : QString());
 }

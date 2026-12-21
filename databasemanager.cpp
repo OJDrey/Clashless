@@ -1,8 +1,10 @@
 #include "databasemanager.h"
+#include <QCollator>
 #include <QFile>
 #include <QFileInfo>
 #include <QPair>
 #include <QSqlRecord>
+#include <algorithm>
 
 namespace {
 const char *tableOf(Entity entity)
@@ -22,6 +24,18 @@ QString freePath(const QString &base)
     for (int i = 1; QFileInfo::exists(path); ++i)
         path = base + "-" + QString::number(i);
     return path;
+}
+
+// SQLite порівнює коди символів, тому Є, І, Ї опинялися перед А, а Ґ після Я.
+// Числа порівнюємо за значенням: аудиторія 9 стоїть перед 101.
+template <typename Item, typename Name>
+void sortByName(QList<Item> &items, Name name)
+{
+    QCollator collator(QLocale(QLocale::Ukrainian, QLocale::Ukraine));
+    collator.setNumericMode(true);
+    std::stable_sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {
+        return collator.compare(name(a), name(b)) < 0;
+    });
 }
 
 const char *scheduleColumnOf(Entity entity)
@@ -176,39 +190,55 @@ bool DatabaseManager::seedInitialData(bool withDemoData) {
     return true;
 }
 
+// Після повного читання помилки немає; є вона, якщо запит не виконався або обірвався посередині.
+// Після невдалого prepare() запит не виконують: exec() замінив би справжню причину збою.
+void DatabaseManager::checkRead(const QSqlQuery &query) {
+    if (!query.lastError().isValid()) return;
+    qDebug() << "Помилка читання бази:" << query.lastError().text();
+    if (m_readError.isEmpty()) m_readError = query.lastError().text();
+}
+
 QList<GroupItem> DatabaseManager::getGroups() {
     QList<GroupItem> list;
-    QSqlQuery query("SELECT id, name FROM groups ORDER BY name;", m_db);
+    QSqlQuery query("SELECT id, name FROM groups ORDER BY id;", m_db);
     while (query.next()) {
         list.append({query.value(0).toInt(), query.value(1).toString()});
     }
+    checkRead(query);
+    sortByName(list, [](const GroupItem &g) { return g.name; });
     return list;
 }
 
 QList<TeacherItem> DatabaseManager::getTeachers() {
     QList<TeacherItem> list;
-    QSqlQuery query("SELECT id, full_name, department FROM teachers ORDER BY full_name;", m_db);
+    QSqlQuery query("SELECT id, full_name, department FROM teachers ORDER BY id;", m_db);
     while (query.next()) {
         list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toString()});
     }
+    checkRead(query);
+    sortByName(list, [](const TeacherItem &t) { return t.name; });
     return list;
 }
 
 QList<ClassroomItem> DatabaseManager::getClassrooms() {
     QList<ClassroomItem> list;
-    QSqlQuery query("SELECT id, room_number, capacity FROM classrooms ORDER BY room_number;", m_db);
+    QSqlQuery query("SELECT id, room_number, capacity FROM classrooms ORDER BY id;", m_db);
     while (query.next()) {
         list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toInt()});
     }
+    checkRead(query);
+    sortByName(list, [](const ClassroomItem &c) { return c.roomNumber; });
     return list;
 }
 
 QList<SubjectItem> DatabaseManager::getSubjects() {
     QList<SubjectItem> list;
-    QSqlQuery query("SELECT id, name, color_hex FROM subjects ORDER BY name;", m_db);
+    QSqlQuery query("SELECT id, name, color_hex FROM subjects ORDER BY id;", m_db);
     while (query.next()) {
         list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toString()});
     }
+    checkRead(query);
+    sortByName(list, [](const SubjectItem &s) { return s.name; });
     return list;
 }
 
@@ -218,6 +248,7 @@ QList<BellItem> DatabaseManager::getBellSchedule() {
     while (query.next()) {
         list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toString()});
     }
+    checkRead(query);
     return list;
 }
 
@@ -320,13 +351,13 @@ int DatabaseManager::countLessons(Entity entity, int id) {
 QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairNumber, int weekType, int excludeRecordId) {
     QList<ClassroomItem> list;
     QSqlQuery query(m_db);
-    query.prepare(R"(
+    const bool prepared = query.prepare(R"(
         SELECT c.id, c.room_number, c.capacity FROM classrooms c
         WHERE c.id NOT IN (
             SELECT s.classroom_id FROM schedule s
             WHERE s.id != :self AND s.day_of_week = :day AND s.pair_number = :pair
               AND (s.week_type = 0 OR :w_all = 0 OR s.week_type = :w_type))
-        ORDER BY c.capacity, c.room_number;
+        ORDER BY c.id;
     )");
     query.bindValue(":self", excludeRecordId);
     query.bindValue(":day", dayOfWeek);
@@ -334,11 +365,13 @@ QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairN
     query.bindValue(":w_all", weekType);
     query.bindValue(":w_type", weekType);
 
-    if (query.exec()) {
-        while (query.next()) {
-            list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toInt()});
-        }
+    if (prepared) query.exec();
+    while (query.next()) {
+        list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toInt()});
     }
+    checkRead(query);
+    sortByName(list, [](const ClassroomItem &c) { return c.roomNumber; });
+    std::stable_sort(list.begin(), list.end(), [](const ClassroomItem &a, const ClassroomItem &b) { return a.capacity < b.capacity; });
     return list;
 }
 
@@ -346,7 +379,14 @@ QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairN
 int DatabaseManager::maxUsedPair() {
     QSqlQuery query("SELECT COALESCE(MAX(pair_number), 0) FROM schedule "
                     "WHERE pair_number IN (SELECT pair_number FROM bells);", m_db);
-    return query.next() ? query.value(0).toInt() : 0;
+    return query.next() ? query.value(0).toInt() : -1;
+}
+
+int DatabaseManager::maxWeekType() {
+    QSqlQuery query("SELECT COALESCE(MAX(week_type), 0) FROM schedule;", m_db);
+    const int type = query.next() ? query.value(0).toInt() : 0;
+    checkRead(query);
+    return type;
 }
 
 bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage) {
@@ -357,6 +397,10 @@ bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &
 
     QSqlQuery query(m_db);
     const int usedPair = maxUsedPair();
+    if (usedPair < 0) {
+        outErrorMessage = "Не вдалося перевірити, які пари використовуються. Дзвінки не змінено.";
+        return false;
+    }
     if (usedPair > bells.size()) {
         outErrorMessage = QString("У розкладі вже є заняття на %1-й парі. Видалення пар, що використовуються, неможливе.")
                               .arg(usedPair);
@@ -485,11 +529,13 @@ bool DatabaseManager::updateScheduleRecord(const ScheduleRecord &record, QString
 
 bool DatabaseManager::getScheduleRecord(int recordId, ScheduleRecord &outRecord) {
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type "
+    const bool prepared = query.prepare("SELECT id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type "
                   "FROM schedule WHERE id = :id;");
     query.bindValue(":id", recordId);
-    if (!query.exec() || !query.next())
+    if (!prepared || !query.exec() || !query.next()) {
+        checkRead(query);
         return false;
+    }
 
     outRecord.id = query.value(0).toInt();
     outRecord.groupId = query.value(1).toInt();
@@ -522,16 +568,12 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
     sql += " ORDER BY s.day_of_week, s.pair_number, s.week_type;";
 
     QSqlQuery query(m_db);
-    query.prepare(sql);
+    const bool prepared = query.prepare(sql);
     query.bindValue(":w_all", weekType);
     query.bindValue(":w_type", weekType);
     if (!filterColumn.isEmpty()) query.bindValue(":filter", filterId);
 
-    if (!query.exec()) {
-        qDebug() << "Помилка завантаження розкладу:" << query.lastError().text();
-        return list;
-    }
-
+    if (prepared) query.exec();
     while (query.next()) {
         ScheduleRecord r;
         r.id = query.value(0).toInt();
@@ -549,6 +591,7 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
         r.groupName = query.value(12).toString();
         list.append(r);
     }
+    checkRead(query);
     return list;
 }
 
@@ -586,9 +629,11 @@ bool DatabaseManager::deleteScheduleForGroup(int groupId) {
 
 QString DatabaseManager::setting(const QString &key) {
     QSqlQuery query(m_db);
-    query.prepare("SELECT value FROM settings WHERE key = :key;");
+    const bool prepared = query.prepare("SELECT value FROM settings WHERE key = :key;");
     query.bindValue(":key", key);
-    return (query.exec() && query.next()) ? query.value(0).toString() : QString();
+    const QString value = prepared && query.exec() && query.next() ? query.value(0).toString() : QString();
+    checkRead(query);
+    return value;
 }
 
 bool DatabaseManager::saveSetting(const QString &key, const QString &value) {

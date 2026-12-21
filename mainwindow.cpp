@@ -116,6 +116,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, [this] {
+        DatabaseManager::instance().clearReadError();
         updateCurrentWeekInfo();
         m_grid->refreshHighlight();
     });
@@ -136,11 +137,16 @@ void MainWindow::setupUi() {
     auto *weekCaption = new QLabel("Поточний тиждень:", this);
     ThemeManager::setRole(weekCaption, "secondary");
     statusLayout->addWidget(weekCaption);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 4; ++i) {
         m_weekLabels[i] = new QLabel(weekTypeName(i + 1), this);
         statusLayout->addWidget(m_weekLabels[i]);
     }
-    updateCurrentWeekInfo();
+
+    m_readErrorLabel = new QLabel(this);
+    m_readErrorLabel->setTextFormat(Qt::PlainText);
+    m_readErrorLabel->setWordWrap(true);
+    m_readErrorLabel->hide();
+    ThemeManager::setRole(m_readErrorLabel, "error");
 
     m_modeCombo = new QComboBox(this);
     m_modeCombo->addItem(LineIcon::get("group"), "Група", 0);
@@ -182,6 +188,7 @@ void MainWindow::setupUi() {
     mainLayout->addLayout(statusLayout);
     mainLayout->addLayout(topLayout);
     mainLayout->addWidget(m_filterBar);
+    mainLayout->addWidget(m_readErrorLabel);
     mainLayout->addWidget(m_grid);
 
     connect(m_modeCombo, &QComboBox::currentIndexChanged, this, &MainWindow::onModeChanged);
@@ -256,6 +263,7 @@ void MainWindow::setupMenus() {
 void MainWindow::addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig) {
     menu->addAction(LineIcon::get(icon), text, this, [this, makeConfig] {
         ReferenceDialog dlg(makeConfig(), this);
+        if (!readSucceeded()) return;
         dlg.exec();
         loadEntities(currentEntityId());
     });
@@ -269,7 +277,27 @@ int MainWindow::currentEntityId() const {
     return m_entityCombo->currentData().toInt();
 }
 
+// Вікно з непрочитаними даними не відкриваємо, а файл із них не пишемо: вони були б порожні або неповні.
+bool MainWindow::readSucceeded() {
+    const QString error = DatabaseManager::instance().readError();
+    if (error.isEmpty()) return true;
+    Messages::critical(this, "Помилка", Messages::readFailure(error));
+    return false;
+}
+
 bool MainWindow::ensureEntitySelected() {
+    // Перечитуємо, щоб після збою не працювати з неповним розкладом, який лишився на екрані.
+    if (currentEntityId() > 0) {
+        // Оновлення таблиці скидає вибір клітинки, а з неї беруться день і пара нового заняття.
+        const auto selected = m_grid->selectionModel()->selectedIndexes();
+        const int row = selected.isEmpty() ? -1 : selected.first().row();
+        const int column = selected.isEmpty() ? -1 : selected.first().column();
+        refreshScheduleTable();
+        if (row >= 0) m_grid->setCurrentCell(row, column);
+    } else {
+        loadEntities();
+    }
+    if (!readSucceeded()) return false;
     if (currentEntityId() > 0) return true;
     Messages::warning(this, "Увага", "Список порожній або нічого не вибрано. Додайте записи у меню «Керування даними».");
     return false;
@@ -284,6 +312,7 @@ void MainWindow::onModeChanged() {
 void MainWindow::loadEntities(int preferredId) {
     const ViewMode mode = currentMode();
     auto &db = DatabaseManager::instance();
+    db.clearReadError();
 
     {
         const QSignalBlocker blocker(m_entityCombo);
@@ -310,7 +339,7 @@ void MainWindow::loadEntities(int preferredId) {
 
     m_windowsCheck->setEnabled(mode != ViewMode::Classroom);
     m_filterBar->reloadLists();
-    refreshScheduleTable();
+    showSchedule();
 }
 
 void MainWindow::showGroup(int groupId) {
@@ -324,17 +353,27 @@ void MainWindow::showGroup(int groupId) {
 
 void MainWindow::updateCurrentWeekInfo() {
     const QDate today = QDate::currentDate();
-    const bool isNumerator = WeekCycle::isNumerator(today, WeekCycle::semesterStart());
-
     const QString day = QLocale(QLocale::Ukrainian).toString(today, "dddd, d MMMM yyyy");
     m_dateLabel->setText(day.left(1).toUpper() + day.mid(1));
-    for (int i = 0; i < 2; ++i) {
-        const bool current = isNumerator == (i == 0);
-        ThemeManager::setRole(m_weekLabels[i], current ? "weekNow" : "week");
+
+    // Пари 3-го чи 4-го тижня роблять цикл чотиритижневим; без них чергуються чисельник і знаменник.
+    auto &db = DatabaseManager::instance();
+    const int cycle = qMax(2, ScheduleAnalyzer::cycleLength(db.maxWeekType()));
+    const int week = WeekCycle::weekNumber(today, WeekCycle::semesterStart(), cycle);
+    if (!db.readError().isEmpty()) return;
+
+    for (int i = 0; i < 4; ++i) {
+        ThemeManager::setRole(m_weekLabels[i], i + 1 == week ? "weekNow" : "week");
+        m_weekLabels[i]->setVisible(i < cycle);
     }
 }
 
 void MainWindow::refreshScheduleTable() {
+    DatabaseManager::instance().clearReadError();
+    showSchedule();
+}
+
+void MainWindow::showSchedule() {
     const ViewMode mode = currentMode();
     const int id = currentEntityId();
     const int week = m_weekFilterCombo->currentData().toInt();
@@ -348,6 +387,11 @@ void MainWindow::refreshScheduleTable() {
     const bool windows = m_windowsCheck->isChecked() && mode != ViewMode::Classroom;
     m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week);
     m_windowsLabel->setText(windows ? QString("Вікон: %1").arg(m_grid->windowsCount()) : QString());
+    updateCurrentWeekInfo();
+
+    const QString error = DatabaseManager::instance().readError();
+    m_readErrorLabel->setText(Messages::readFailure(error) + " Показаний розклад може бути неповним.");
+    m_readErrorLabel->setVisible(!error.isEmpty());
 }
 
 int MainWindow::pickRecordId(int row, int column, const QString &title, const QString &prompt) {
@@ -362,25 +406,43 @@ int MainWindow::pickRecordId(int row, int column, const QString &title, const QS
     return ids.at(qMax(0, labels.indexOf(chosen))).toInt();
 }
 
-void MainWindow::openEntryDialog(int recordId, int day, int pair) {
+void MainWindow::openEntryDialog(int recordId, const EntryPreset &cell) {
     const ViewMode mode = currentMode();
     const int id = currentEntityId();
 
-    EntryPreset preset;
-    preset.day = day;
-    preset.pair = pair;
+    EntryPreset preset = cell;
     if (mode == ViewMode::Teacher) preset.teacherId = id;
     if (mode == ViewMode::Classroom) preset.classroomId = id;
 
+    DatabaseManager::instance().clearReadError();
     AddEntryDialog dlg(mode == ViewMode::Group ? id : 0, this, recordId, preset);
+    if (!readSucceeded()) return;
     if (dlg.exec() == QDialog::Accepted) {
         refreshScheduleTable();
     }
 }
 
+EntryPreset MainWindow::presetForCell(int row, int column) const {
+    EntryPreset preset;
+    preset.day = column + 1;
+    preset.pair = m_grid->pairNumberAt(row);
+
+    QList<ScheduleRecord> inCell;
+    for (const auto &r : m_records) {
+        if (r.dayOfWeek == preset.day && r.pairNumber == preset.pair) inCell.append(r);
+    }
+    preset.weekType = ScheduleAnalyzer::suggestedWeek(inCell, m_weekFilterCombo->currentData().toInt(),
+                                                      ScheduleAnalyzer::cycleLength(DatabaseManager::instance().maxWeekType()));
+    return preset;
+}
+
 void MainWindow::onAddEntryClicked() {
     if (!ensureEntitySelected()) return;
-    openEntryDialog(0, 0, 0);
+    const auto selected = m_grid->selectionModel()->selectedIndexes();
+    EntryPreset preset;
+    preset.weekType = m_weekFilterCombo->currentData().toInt();
+    if (!selected.isEmpty()) preset = presetForCell(selected.first().row(), selected.first().column());
+    openEntryDialog(0, preset);
 }
 
 void MainWindow::onCellDoubleClicked(int row, int column) {
@@ -391,7 +453,7 @@ void MainWindow::onCellDoubleClicked(int row, int column) {
         recordId = pickRecordId(row, column, "Редагування", "Оберіть заняття для редагування:");
         if (recordId <= 0) return;
     }
-    openEntryDialog(recordId, column + 1, m_grid->pairNumberAt(row));
+    openEntryDialog(recordId, presetForCell(row, column));
 }
 
 void MainWindow::onDeleteEntryClicked() {
@@ -418,20 +480,26 @@ void MainWindow::onDeleteEntryClicked() {
 }
 
 void MainWindow::onOpenBellsDialog() {
+    DatabaseManager::instance().clearReadError();
     BellsDialog dlg(this);
+    if (!readSucceeded()) return;
     if (dlg.exec() == QDialog::Accepted) {
         refreshScheduleTable();
     }
 }
 
 void MainWindow::onSetSemesterStart() {
+    DatabaseManager::instance().clearReadError();
+    const QDate start = WeekCycle::semesterStart();
+    if (!readSucceeded()) return;
+
     QDialog dlg(this);
     dlg.setWindowTitle("Початок семестру");
     dlg.setMinimumWidth(360);
 
     auto *hint = new QLabel("Тиждень із цією датою вважається 1-м (чисельником), далі тижні чергуються.", &dlg);
     hint->setWordWrap(true);
-    auto *edit = new QDateEdit(WeekCycle::semesterStart(), &dlg);
+    auto *edit = new QDateEdit(start, &dlg);
     edit->setCalendarPopup(true);
     edit->calendarWidget()->setMinimumSize(300, 240);
     edit->setDisplayFormat("dd.MM.yyyy");
@@ -479,6 +547,7 @@ QString MainWindow::currentHtml() const {
 
 QString MainWindow::allGroupsHtml() const {
     auto &db = DatabaseManager::instance();
+    db.clearReadError();
     const int week = m_weekFilterCombo->currentData().toInt();
     const auto bells = db.getBellSchedule();
 
@@ -517,6 +586,7 @@ void MainWindow::onExportPdf() {
 
 void MainWindow::onExportAllGroupsPdf() {
     const QString html = allGroupsHtml();
+    if (!readSucceeded()) return;
     if (html.isEmpty()) {
         Messages::information(this, "Експорт", "Немає жодної групи для експорту.");
         return;
@@ -539,6 +609,7 @@ void MainWindow::onPrint() {
 
 void MainWindow::onPrintAllGroups() {
     const QString html = allGroupsHtml();
+    if (!readSucceeded()) return;
     if (html.isEmpty()) {
         Messages::information(this, "Друк", "Немає жодної групи для друку.");
         return;
@@ -551,7 +622,7 @@ QList<ScheduleRecord> MainWindow::recordsForImport() const {
     return currentMode() == ViewMode::Group ? DatabaseManager::instance().getScheduleForGroup(currentEntityId()) : m_records;
 }
 
-bool MainWindow::saveScheduleXlsx(const QString &path, QString &error) const {
+bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> &dataRows, QString &error) const {
     const ViewMode mode = currentMode();
     QXlsx::Document doc;
     const QString defaultSheet = doc.sheetNames().value(0);
@@ -608,7 +679,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, QString &error) const {
     doc.setColumnWidth(2, DaysCount + 1, 34);
 
     doc.addSheet("Дані");
-    TableFile::writeRows(doc, ScheduleImporter::toRows(recordsForImport()));
+    TableFile::writeRows(doc, dataRows);
     doc.deleteSheet(defaultSheet);
     doc.selectSheet("Розклад");
 
@@ -617,6 +688,8 @@ bool MainWindow::saveScheduleXlsx(const QString &path, QString &error) const {
 
 void MainWindow::onExportTable() {
     if (!ensureEntitySelected()) return;
+    const auto dataRows = ScheduleImporter::toRows(recordsForImport());
+    if (!readSucceeded()) return;
 
     QString selectedFilter;
     QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".xlsx",
@@ -627,9 +700,9 @@ void MainWindow::onExportTable() {
     QString error;
     bool ok = false;
     if (TableFile::isXlsx(path)) {
-        ok = saveScheduleXlsx(path, error);
+        ok = saveScheduleXlsx(path, dataRows, error);
     } else {
-        ok = Csv::write(path, ScheduleImporter::toRows(recordsForImport()), error);
+        ok = Csv::write(path, dataRows, error);
     }
 
     if (ok) {
@@ -642,7 +715,9 @@ void MainWindow::onExportTable() {
 }
 
 void MainWindow::onExportAllData() {
+    DatabaseManager::instance().clearReadError();
     const auto records = DatabaseManager::instance().getAllScheduleRecords();
+    if (!readSucceeded()) return;
     if (records.isEmpty()) {
         Messages::information(this, "Експорт", "Розклад порожній, експортувати нічого.");
         return;
@@ -672,16 +747,19 @@ void MainWindow::onImportSchedule() {
 
 void MainWindow::onShowWorkload() {
     WorkloadDialog dlg(this);
+    if (!readSucceeded()) return;
     dlg.exec();
 }
 
 void MainWindow::onShowRoomLoad() {
     RoomLoadDialog dlg(this);
+    if (!readSucceeded()) return;
     dlg.exec();
 }
 
 void MainWindow::onShowConflicts() {
     ConflictReportDialog dlg(this);
+    if (!readSucceeded()) return;
     connect(&dlg, &ConflictReportDialog::groupRequested, this, [this](int groupId) {
         showGroup(groupId);
     });
@@ -720,7 +798,6 @@ void MainWindow::onRestoreDatabase() {
     QString previousPath;
     const bool ok = DatabaseManager::instance().restoreFrom(path, error, &previousPath);
     loadEntities(currentEntityId());
-    updateCurrentWeekInfo();
 
     if (ok) {
         QString text = "Базу даних успішно відновлено.";

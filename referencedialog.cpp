@@ -69,8 +69,16 @@ ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
 }
 
 void ReferenceDialog::reload() {
-    m_tableWidget->setRowCount(0);
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
     const auto rows = m_config.load();
+    if (!db.readError().isEmpty()) {
+        // Поки вікно ще не показано, про збій повідомляє той, хто його відкриває.
+        if (isVisible()) Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        return;
+    }
+
+    m_tableWidget->setRowCount(0);
     m_tableWidget->setRowCount(rows.size());
 
     for (int r = 0; r < rows.size(); ++r) {
@@ -301,8 +309,14 @@ void ReferenceDialog::onExportClicked() {
 
     QList<QStringList> rows;
     rows.append(header);
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
     for (const auto &row : m_config.load()) {
         rows.append(row.values);
+    }
+    if (!db.readError().isEmpty()) {
+        Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        return;
     }
 
     QString error;

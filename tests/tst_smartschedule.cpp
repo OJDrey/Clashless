@@ -901,6 +901,102 @@ private slots:
         QCOMPARE(weekTag(2), QString("знам."));
         QCOMPARE(weekTag(3), QString("3 тиж."));
     }
+    void T70_ukrainianNameOrder() {
+        QString err;
+        const QStringList expected = {"Андрієнко", "Гнатюк", "Ґудзь", "Дорош", "Євтушенко", "Іваненко", "Їжак", "Яковенко"};
+        QVERIFY(count("DELETE FROM teachers") == -1);
+        for (const QString name : {"Яковенко", "Їжак", "Ґудзь", "Андрієнко", "Іваненко", "Дорош", "Євтушенко", "Гнатюк"})
+            QVERIFY(db.saveTeacher(0, name, QString(), err));
+        QStringList teachers;
+        for (const auto &t : db.getTeachers()) teachers << t.name;
+        QCOMPARE(teachers, expected);
+
+        // Навчальні аудиторії: 201 і 312 на 30 і 25 місць, 204 на 40.
+        QVERIFY(db.saveClassroom(0, "9", 30, err));
+        QVERIFY(db.saveClassroom(0, "1001", 25, err));
+        QStringList rooms, freeRooms;
+        for (const auto &c : db.getClassrooms()) rooms << c.roomNumber;
+        for (const auto &c : db.getFreeClassrooms(1, 1, 0)) freeRooms << c.roomNumber;
+        QCOMPARE(rooms, QStringList({"9", "201", "204", "312", "1001"}));
+        QCOMPARE(freeRooms, QStringList({"312", "1001", "9", "201", "204"}));
+    }
+    void T71_fourWeekCycle() {
+        const QDate start(2026, 9, 7);
+        for (int week = 0; week < 9; ++week) {
+            QCOMPARE(WeekCycle::weekNumber(start.addDays(7 * week + 6), start, 4), week % 4 + 1);
+            QCOMPARE(WeekCycle::weekNumber(start.addDays(7 * week), start, 2), week % 2 + 1);
+        }
+        // Дати до початку семестру теж мають номер від 1.
+        QCOMPARE(WeekCycle::weekNumber(QDate(2026, 9, 6), start, 4), 4);
+        QCOMPARE(WeekCycle::weekNumber(QDate(2026, 8, 10), start, 4), 1);
+
+        QString err;
+        QCOMPARE(ScheduleAnalyzer::cycleLength(db.maxWeekType()), 1);
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1, 2), err));
+        QCOMPARE(ScheduleAnalyzer::cycleLength(db.maxWeekType()), 2);
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1, 3), err));
+        QCOMPARE(ScheduleAnalyzer::cycleLength(db.maxWeekType()), 4);
+    }
+    void T72_readFailureIsReported() {
+        QString err;
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        const auto fails = [this](auto read) {
+            db.clearReadError();
+            read();
+            return !db.readError().isEmpty();
+        };
+        QVERIFY(!fails([this] {
+            db.getGroups(); db.getTeachers(); db.getClassrooms(); db.getSubjects(); db.getBellSchedule();
+            db.getAllScheduleRecords(); db.getFreeClassrooms(1, 1, 0); db.maxWeekType(); db.setting("немає");
+        }));
+
+        for (const QString table : {"schedule", "groups", "teachers", "classrooms", "subjects", "bells", "settings"})
+            QCOMPARE(count("ALTER TABLE " + table + " RENAME TO broken_" + table), -1);
+        QVERIFY(fails([this] { db.getGroups(); }));
+        QVERIFY(fails([this] { db.getTeachers(); }));
+        QVERIFY(fails([this] { db.getClassrooms(); }));
+        QVERIFY(fails([this] { db.getSubjects(); }));
+        QVERIFY(fails([this] { db.getBellSchedule(); }));
+        QVERIFY(fails([this] { db.getScheduleForGroup(1); }));
+        QVERIFY(db.readError().contains("no such table"));
+        QVERIFY(fails([this] { db.getFreeClassrooms(1, 1, 0); }));
+        QVERIFY(fails([this] { db.maxWeekType(); }));
+        QVERIFY(fails([this] { db.setting("semesterStart"); }));
+        QVERIFY(fails([this] { ScheduleRecord r; db.getScheduleRecord(1, r); }));
+
+        // Без перевірки занять дзвінки не змінюються.
+        QCOMPARE(db.maxUsedPair(), -1);
+        QVERIFY(!db.updateBellSchedule({{1, "08:30", "09:50"}}, err));
+        QVERIFY(err.contains("не змінено"));
+    }
+    void T73_importStopsAfterReadFailure() {
+        QString err;
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        auto rows = ScheduleImporter::parse(ScheduleImporter::toRows(db.getAllScheduleRecords()));
+        QCOMPARE(count("ALTER TABLE teachers RENAME TO broken_teachers"), -1);
+        ImportOptions options;
+        options.createMissing = true;
+        options.replaceGroups = true;
+        const auto report = ScheduleImporter::run(rows, options);
+        QVERIFY(report.cancelled);
+        QVERIFY(report.failure.contains("довідники"));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 1);
+    }
+    void T74_suggestedWeek() {
+        const auto cell = [this](const QList<int> &weeks) {
+            QList<ScheduleRecord> list;
+            for (int w : weeks) list << rec(1, 1, 1, 1, 1, w);
+            return list;
+        };
+        QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({}), 0, 1), 0);
+        QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({}), 2, 2), 2);
+        QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({1}), 0, 2), 2);
+        QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({2}), 0, 2), 1);
+        // Повну клітинку не доповнюємо 3-м тижнем: він змінив би цикл усього розкладу.
+        QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({1, 2}), 0, 2), 0);
+        QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({1, 2}), 0, 4), 3);
+        QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({0}), 0, 2), 0);
+    }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);

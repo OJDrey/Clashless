@@ -11,6 +11,8 @@ class EntityScheduleDialog : public QDialog {
 
 public:
     EntityScheduleDialog(ViewMode mode, int entityId, const QString &name, QWidget *parent = nullptr);
+    // Показує вікно або, якщо розклад не прочитано, повідомлення про збій.
+    static void showFor(ViewMode mode, int entityId, const QString &name, QWidget *parent);
 
 private slots:
     void reload();

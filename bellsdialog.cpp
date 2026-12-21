@@ -93,6 +93,10 @@ void BellsDialog::onDeleteRowClicked() {
 
     // Після видалення наступні пари зсуваються, тому заняття на них опинилися б в іншому часі.
     const int usedPair = DatabaseManager::instance().maxUsedPair();
+    if (usedPair < 0) {
+        Messages::critical(this, "Помилка", "Не вдалося перевірити, чи є на цій парі заняття. Пару не видалено.");
+        return;
+    }
     if (usedPair > row) {
         Messages::warning(this, "Видалення неможливе",
                           QString("У розкладі є заняття на %1-й парі. Видалити можна лише пари після неї.").arg(usedPair));

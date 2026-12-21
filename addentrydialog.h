@@ -14,6 +14,7 @@
 struct EntryPreset {
     int day = 0;
     int pair = 0;
+    int weekType = 0;
     int teacherId = 0;
     int classroomId = 0;
 };

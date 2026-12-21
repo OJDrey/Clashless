@@ -16,6 +16,10 @@ inline QMessageBox::StandardButton show(QMessageBox::Icon icon, QWidget *parent,
     return static_cast<QMessageBox::StandardButton>(box.exec());
 }
 
+inline QString readFailure(const QString &details) {
+    return "Не вдалося прочитати базу даних (" + details + "). Перевірте диск із базою та перезапустіть програму.";
+}
+
 inline QMessageBox::StandardButton information(QWidget *parent, const QString &title, const QString &text) {
     return show(QMessageBox::Information, parent, title, text, QMessageBox::Ok, QMessageBox::NoButton);
 }

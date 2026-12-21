@@ -156,7 +156,13 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         report.errors.prepend(failure);
     };
 
+    // Без довідників наявні групи здавалися б відсутніми, тому після збою читання не імпортуємо.
+    db.clearReadError();
     resolveReferences(rows);
+    if (!db.readError().isEmpty()) {
+        fail("Не вдалося прочитати довідники (" + db.readError() + "); зміни не збережено.");
+        return report;
+    }
     if (!db.beginTransaction()) {
         fail("Не вдалося почати транзакцію в базі даних.");
         return report;
@@ -196,6 +202,11 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
             if (lost) return report;
         }
         resolveReferences(rows);
+        if (!db.readError().isEmpty()) {
+            db.rollbackTransaction();
+            fail("Не вдалося прочитати довідники (" + db.readError() + "); зміни не збережено.");
+            return report;
+        }
     }
 
     if (options.replaceGroups) {

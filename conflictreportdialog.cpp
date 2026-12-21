@@ -1,6 +1,7 @@
 #include "conflictreportdialog.h"
 #include "theme.h"
 #include "lineicon.h"
+#include "messages.h"
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QPushButton>
@@ -11,6 +12,7 @@ ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
     resize(860, 460);
 
     m_summaryLabel = new QLabel(this);
+    m_summaryLabel->setWordWrap(true);
     ThemeManager::setRole(m_summaryLabel, "strong");
 
     m_tableWidget = new QTableWidget(0, 4, this);
@@ -46,7 +48,11 @@ ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
 
 void ConflictReportDialog::runCheck() {
     auto &db = DatabaseManager::instance();
-    m_conflicts = ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule());
+    db.clearReadError();
+    const auto records = db.getAllScheduleRecords();
+    const auto bells = db.getBellSchedule();
+    const bool failed = !db.readError().isEmpty();
+    m_conflicts = failed ? QList<ScheduleAnalyzer::Conflict>() : ScheduleAnalyzer::findConflicts(records, bells);
 
     m_tableWidget->setRowCount(m_conflicts.size());
     for (int i = 0; i < m_conflicts.size(); ++i) {
@@ -57,8 +63,10 @@ void ConflictReportDialog::runCheck() {
         }
     }
 
-    ThemeManager::setRole(m_summaryLabel, m_conflicts.isEmpty() ? "success" : "error");
-    if (m_conflicts.isEmpty()) {
+    ThemeManager::setRole(m_summaryLabel, m_conflicts.isEmpty() && !failed ? "success" : "error");
+    if (failed) {
+        m_summaryLabel->setText("Перевірку не виконано. " + Messages::readFailure(db.readError()));
+    } else if (m_conflicts.isEmpty()) {
         m_summaryLabel->setText("Конфліктів не знайдено. Усю базу розкладу перевірено.");
     } else {
         m_summaryLabel->setText(QString("Знайдено конфліктів: %1").arg(m_conflicts.size()));

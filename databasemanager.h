@@ -91,7 +91,8 @@ public:
     bool deleteEntity(Entity entity, int id, QString &outErrorMessage);
     int countLessons(Entity entity, int id);  // -1, якщо запит не вдався
 
-    int maxUsedPair();
+    int maxUsedPair();  // -1, якщо запит не вдався
+    int maxWeekType();
     bool updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage);
     bool addScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);
     bool updateScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);
@@ -103,6 +104,11 @@ public:
     QList<ScheduleRecord> getAllScheduleRecords();
     bool deleteScheduleRecord(int recordId);
     bool deleteScheduleForGroup(int groupId);
+
+    // Список після збою читання не відрізнити від порожнього, тому перший збій запам'ятовуємо:
+    // перед читанням викликають clearReadError(), після нього перевіряють readError().
+    void clearReadError() { m_readError.clear(); }
+    QString readError() const { return m_readError; }
 
     QString setting(const QString &key);
     bool saveSetting(const QString &key, const QString &value);
@@ -121,6 +127,7 @@ private:
     DatabaseManager(const DatabaseManager&) = delete;
     DatabaseManager& operator=(const DatabaseManager&) = delete;
 
+    void checkRead(const QSqlQuery &query);
     int countTables();
     bool createTables();
     bool seedInitialData(bool withDemoData);
@@ -132,6 +139,7 @@ private:
 
     QSqlDatabase m_db;
     QString m_dbPath;
+    QString m_readError;
 };
 
 #endif // DATABASEMANAGER_H

@@ -11,10 +11,14 @@ inline QDate mondayOf(const QDate &date) {
     return date.addDays(1 - date.dayOfWeek());
 }
 
-// Перший тиждень семестру завжди є чисельником, далі тижні чергуються без прив'язки до номера тижня в році.
-inline bool isNumerator(const QDate &date, const QDate &semesterStart) {
+// Номер тижня в циклі, від 1. Семестр завжди починається з 1-го, без прив'язки до номера тижня в році.
+inline int weekNumber(const QDate &date, const QDate &semesterStart, int cycle) {
     const qint64 weeks = mondayOf(semesterStart).daysTo(mondayOf(date)) / 7;
-    return weeks % 2 == 0;
+    return static_cast<int>((weeks % cycle + cycle) % cycle) + 1;
+}
+
+inline bool isNumerator(const QDate &date, const QDate &semesterStart) {
+    return weekNumber(date, semesterStart, 2) == 1;
 }
 
 // Типова точка відліку збігається з чергуванням, яке програма показувала у 2026 році.
@@ -43,7 +47,10 @@ inline bool saveSemesterStart(const QDate &date) {
 // Записує чинну дату в базу, у якій її ще немає, щоб вона потрапила до наступної резервної копії.
 inline void rememberSemesterStart() {
     auto &db = DatabaseManager::instance();
-    if (db.setting("semesterStart").isEmpty()) db.saveSetting("semesterStart", semesterStart().toString(Qt::ISODate));
+    db.clearReadError();
+    const QString saved = db.setting("semesterStart");
+    // Непрочитану дату не замінюємо: вона в базі є.
+    if (saved.isEmpty() && db.readError().isEmpty()) db.saveSetting("semesterStart", semesterStart().toString(Qt::ISODate));
 }
 
 }

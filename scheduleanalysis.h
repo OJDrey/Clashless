@@ -29,12 +29,27 @@ inline bool occupies(const ScheduleRecord &record, int weekType) {
     return weekType == 0 || record.weekType == 0 || record.weekType == weekType;
 }
 
+inline int cycleLength(int maxWeekType) {
+    return maxWeekType >= 3 ? 4 : (maxWeekType >= 1 ? 2 : 1);
+}
+
 inline int cycleLength(const QList<ScheduleRecord> &records) {
     int maxType = 0;
     for (const auto &r : records) {
         maxType = qMax(maxType, r.weekType);
     }
-    return maxType >= 3 ? 4 : (maxType >= 1 ? 2 : 1);
+    return cycleLength(maxType);
+}
+
+// Тиждень для нової пари в клітинці: перший вільний поруч із наявними заняттями, інакше вибраний у фільтрі.
+inline int suggestedWeek(const QList<ScheduleRecord> &inCell, int filterWeek, int cycle) {
+    QSet<int> used;
+    for (const auto &r : inCell) used.insert(r.weekType);
+    if (used.isEmpty() || used.contains(0)) return filterWeek;
+    for (int week = 1; week <= qMax(2, cycle); ++week) {
+        if (!used.contains(week)) return week;
+    }
+    return filterWeek;
 }
 
 inline QList<Slot> findWindows(const QList<ScheduleRecord> &records, int weekType) {

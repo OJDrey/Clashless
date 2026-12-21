@@ -81,7 +81,15 @@ void ImportScheduleDialog::onChooseFile() {
 }
 
 void ImportScheduleDialog::refreshPreview() {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
     ScheduleImporter::resolveReferences(m_rows);
+    if (!db.readError().isEmpty()) {
+        m_tableWidget->setRowCount(0);
+        m_summaryLabel->setText(Messages::readFailure(db.readError()));
+        m_importBtn->setEnabled(false);
+        return;
+    }
 
     const bool create = m_createCheck->isChecked();
     int ready = 0;

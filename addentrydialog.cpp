@@ -66,6 +66,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     } else {
         if (preset.day > 0) m_dayCombo->setCurrentIndex(qBound(0, preset.day - 1, m_dayCombo->count() - 1));
         if (preset.pair > 0) selectData(m_pairCombo, preset.pair);
+        selectData(m_weekTypeCombo, preset.weekType);
         if (preset.teacherId > 0) selectData(m_teacherCombo, preset.teacherId);
         if (preset.classroomId > 0) selectData(m_roomCombo, preset.classroomId);
     }
@@ -133,10 +134,16 @@ void AddEntryDialog::onSaveClicked() {
 }
 
 void AddEntryDialog::onFindRoomClicked() {
-    const auto rooms = DatabaseManager::instance().getFreeClassrooms(
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    const auto rooms = db.getFreeClassrooms(
         m_dayCombo->currentIndex() + 1, m_pairCombo->currentData().toInt(),
         m_weekTypeCombo->currentData().toInt(), m_recordId);
 
+    if (!db.readError().isEmpty()) {
+        Messages::critical(this, "Вільні аудиторії", Messages::readFailure(db.readError()));
+        return;
+    }
     if (rooms.isEmpty()) {
         Messages::information(this, "Вільні аудиторії", "На вибраний час усі аудиторії зайняті.");
         return;

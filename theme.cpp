@@ -328,6 +328,7 @@ QIcon ThemeManager::colorDot(const QColor &color)
 
 void ThemeManager::setRole(QWidget *widget, const char *role)
 {
+    if (widget->property("role").toString() == QLatin1String(role)) return;
     widget->setProperty("role", role);
     widget->style()->unpolish(widget);
     widget->style()->polish(widget);

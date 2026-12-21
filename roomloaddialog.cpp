@@ -21,7 +21,7 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
     }
 
     m_infoLabel = new QLabel(this);
-    ThemeManager::setRole(m_infoLabel, "secondary");
+    m_infoLabel->setWordWrap(true);
 
     m_tableWidget = new QTableWidget(0, 4, this);
     m_tableWidget->setHorizontalHeaderLabels({"Аудиторія", "Місткість", "Зайнято пар / тиждень", "Завантаженість, %"});
@@ -66,6 +66,7 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
 
 void RoomLoadDialog::reload() {
     auto &db = DatabaseManager::instance();
+    db.clearReadError();
     const auto rooms = db.getClassrooms();
     const int pairsPerDay = db.getBellSchedule().size();
 
@@ -74,6 +75,14 @@ void RoomLoadDialog::reload() {
     for (const auto &r : rooms) {
         records[r.id] = db.getScheduleForClassroom(r.id, 0);
         cycle = qMax(cycle, ScheduleAnalyzer::cycleLength(records[r.id]));
+    }
+
+    // Після збою в таблиці лишаються попередні числа: нові були б заниженими.
+    const bool failed = !db.readError().isEmpty();
+    ThemeManager::setRole(m_infoLabel, failed ? "error" : "secondary");
+    if (failed) {
+        m_infoLabel->setText(Messages::readFailure(db.readError()));
+        return;
     }
 
     const int week = m_weekCombo->currentData().toInt();
@@ -128,6 +137,5 @@ void RoomLoadDialog::onShowScheduleClicked() {
         return;
     }
 
-    EntityScheduleDialog dlg(ViewMode::Classroom, item->data(Qt::UserRole).toInt(), item->text(), this);
-    dlg.exec();
+    EntityScheduleDialog::showFor(ViewMode::Classroom, item->data(Qt::UserRole).toInt(), item->text(), this);
 }
