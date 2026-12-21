@@ -467,12 +467,30 @@ void MainWindow::onDeleteEntryClicked() {
     const int recordId = pickRecordId(row, column, "Видалення", "Оберіть заняття для видалення:");
     if (recordId <= 0) return;
 
-    const auto answer = Messages::question(this, "Підтвердження",
-                                              "Ви дійсно бажаєте видалити обране заняття з розкладу?",
-                                              QMessageBox::Yes | QMessageBox::No);
-    if (answer != QMessageBox::Yes) return;
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    QList<int> ids = {recordId};
+    ScheduleRecord lesson;
+    const auto records = db.getScheduleRecord(recordId, lesson) ? db.getLessonRecords(lesson) : QList<ScheduleRecord>();
+    if (!readSucceeded()) return;
 
-    if (DatabaseManager::instance().deleteScheduleRecord(recordId)) {
+    if (!records.isEmpty() && isStream(records.first())) {
+        QList<int> all;
+        for (const auto &r : records) all << r.id;
+        QStringList actions = {"В усіх груп"};
+        if (currentMode() == ViewMode::Group) actions.prepend("Лише в " + m_entityCombo->currentText());
+        const int action = Messages::choose(this, "Видалення",
+                                            "Це потокова пара: " + lessonGroups(records.first()) + ". У кого її видалити?", actions);
+        if (action < 0) return;
+        if (action == actions.size() - 1) ids = all;
+    } else {
+        const auto answer = Messages::question(this, "Підтвердження",
+                                               "Ви дійсно бажаєте видалити обране заняття з розкладу?",
+                                               QMessageBox::Yes | QMessageBox::No);
+        if (answer != QMessageBox::Yes) return;
+    }
+
+    if (db.deleteScheduleRecords(ids)) {
         refreshScheduleTable();
     } else {
         Messages::critical(this, "Помилка", "Не вдалося видалити заняття.");
@@ -654,6 +672,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> 
     for (int r = 0; r < m_grid->rowCount(); ++r) {
         const int excelRow = r + 4;
         doc.write(excelRow, 1, m_grid->pairHeaderAt(r), headerFormat);
+        int lines = 1;
 
         for (int c = 0; c < DaysCount; ++c) {
             QXlsx::Format cellFormat;
@@ -671,8 +690,13 @@ bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> 
                 cellFormat.setFontColor(colors.foreground);
             }
             TableFile::writeText(doc, excelRow, c + 2, text, cellFormat);
+
+            // У стовпчик уміщається близько 30 літер, довший текст переноситься.
+            int cellLines = 0;
+            for (const QString &line : text.split(kNewLine)) cellLines += 1 + static_cast<int>(line.size()) / 30;
+            lines = qMax(lines, cellLines);
         }
-        doc.setRowHeight(excelRow, 64);
+        doc.setRowHeight(excelRow, qBound(64, 16 * lines, 400));
     }
 
     doc.setColumnWidth(1, 14);

@@ -2,6 +2,7 @@
 #define DATABASEMANAGER_H
 
 #include <QString>
+#include <QStringList>
 #include <QList>
 #include <QVariantMap>
 #include <QColor>
@@ -56,7 +57,15 @@ struct ScheduleRecord {
     QString roomNumber;
     QString colorHex;
     QString groupName;
+    QStringList groupNames;  // усі групи потокової пари, разом із groupName
 };
+
+// Потокова пара має окремий запис для кожної групи, а все інше в цих записах однакове.
+inline bool sameLesson(const ScheduleRecord &a, const ScheduleRecord &b)
+{
+    return a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType
+           && a.subjectId == b.subjectId && a.teacherId == b.teacherId && a.classroomId == b.classroomId;
+}
 
 enum class Entity { Group, Teacher, Classroom, Subject };
 
@@ -80,7 +89,7 @@ public:
     QList<GroupItem> getGroups();
     QList<TeacherItem> getTeachers();
     QList<ClassroomItem> getClassrooms();
-    QList<ClassroomItem> getFreeClassrooms(int dayOfWeek, int pairNumber, int weekType, int excludeRecordId = 0);
+    QList<ClassroomItem> getFreeClassrooms(int dayOfWeek, int pairNumber, int weekType, const QList<int> &excludeRecordIds = {});
     QList<SubjectItem> getSubjects();
     QList<BellItem> getBellSchedule();
 
@@ -89,20 +98,22 @@ public:
     bool saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage);
     bool saveSubject(int id, const QString &name, const QString &colorHex, QString &outErrorMessage);
     bool deleteEntity(Entity entity, int id, QString &outErrorMessage);
-    int countLessons(Entity entity, int id);  // -1, якщо запит не вдався
+    int countLessons(Entity entity, int id);  // потокова пара рахується один раз; -1, якщо запит не вдався
 
     int maxUsedPair();  // -1, якщо запит не вдався
     int maxWeekType();
     bool updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage);
     bool addScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);
-    bool updateScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);
+    // Замінює записи replacedIds парою lesson для кожної з груп: зберігаються всі зміни або жодна.
+    bool saveLesson(const ScheduleRecord &lesson, const QList<int> &groupIds, const QList<int> &replacedIds, QString &outErrorMessage);
+    QList<ScheduleRecord> getLessonRecords(const ScheduleRecord &lesson);  // по одному на кожну групу пари
     bool getScheduleRecord(int recordId, ScheduleRecord &outRecord);
     QList<ScheduleRecord> getScheduleForGroup(int groupId, int weekType = 0);
     QList<ScheduleRecord> getScheduleForTeacher(int teacherId, int weekType = 0);
     QList<ScheduleRecord> getScheduleForClassroom(int classroomId, int weekType = 0);
     QList<ScheduleRecord> getScheduleForEntity(Entity entity, int id, int weekType = 0);
     QList<ScheduleRecord> getAllScheduleRecords();
-    bool deleteScheduleRecord(int recordId);
+    bool deleteScheduleRecords(const QList<int> &recordIds);
     bool deleteScheduleForGroup(int groupId);
 
     // Список після збою читання не відрізнити від порожнього, тому перший збій запам'ятовуємо:

@@ -123,13 +123,13 @@ private slots:
         QVERIFY(db.addScheduleRecord(rec(2, 2, 2, 2, 2), err));
         ScheduleRecord r = db.getScheduleForGroup(1).first();
         r.classroomId = 3;
-        QVERIFY2(db.updateScheduleRecord(r, err), qPrintable(err));
+        QVERIFY2(db.saveLesson(r, {r.groupId}, {r.id}, err), qPrintable(err));
         QCOMPARE(db.getScheduleForGroup(1).first().classroomId, 3);
         r.dayOfWeek = 2; r.pairNumber = 2; r.teacherId = 2;
-        QVERIFY(db.updateScheduleRecord(r, err) == false);
+        QVERIFY(db.saveLesson(r, {r.groupId}, {r.id}, err) == false);
     }
     void T08_deleteMissingRecordFails() {
-        QVERIFY(!db.deleteScheduleRecord(9999));
+        QVERIFY(!db.deleteScheduleRecords({9999}));
     }
     void T09_cascadeDeleteAndCount() {
         QString err;
@@ -245,7 +245,7 @@ private slots:
         QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
         const QString bak = m_dir.filePath("backup.db");
         QVERIFY2(db.backupTo(bak, err), qPrintable(err));
-        QVERIFY(db.deleteScheduleRecord(db.getScheduleForGroup(1).first().id));
+        QVERIFY(db.deleteScheduleRecords({db.getScheduleForGroup(1).first().id}));
         QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 0);
         QVERIFY2(db.restoreFrom(bak, err), qPrintable(err));
         QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 1);
@@ -996,6 +996,132 @@ private slots:
         QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({1, 2}), 0, 2), 0);
         QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({1, 2}), 0, 4), 3);
         QCOMPARE(ScheduleAnalyzer::suggestedWeek(cell({0}), 0, 2), 0);
+    }
+    void T75_streamIsNotConflict() {
+        QString err;
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        QVERIFY2(db.addScheduleRecord(rec(2, 1, 1, 1, 1), err), qPrintable(err));
+        QVERIFY2(db.addScheduleRecord(rec(3, 1, 1, 1, 1), err), qPrintable(err));
+        QVERIFY(!db.addScheduleRecord(rec(3, 1, 1, 1, 1), err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 3);
+
+        // Відрізняється аудиторія, предмет, викладач або тиждень: це вже різні пари в один час.
+        QVERIFY(db.deleteScheduleForGroup(3));
+        ScheduleRecord otherSubject = rec(3, 1, 1, 1, 1);
+        otherSubject.subjectId = 2;
+        QVERIFY(!db.addScheduleRecord(otherSubject, err));
+        QVERIFY(!db.addScheduleRecord(rec(3, 1, 2, 1, 1), err));
+        QVERIFY(err.contains("викладач"));
+        QVERIFY(!db.addScheduleRecord(rec(3, 2, 1, 1, 1), err));
+        QVERIFY(err.contains("аудиторія"));
+        QVERIFY(!db.addScheduleRecord(rec(3, 1, 1, 1, 1, 2), err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 2);
+
+        const auto records = db.getScheduleForGroup(1);
+        QCOMPARE(records.size(), 1);
+        QCOMPARE(records.first().groupNames, QStringList({"КІ-106", "КН-223"}));
+        QCOMPARE(records.first().groupName, QString("КІ-106"));
+        QVERIFY(isStream(records.first()));
+        QVERIFY(recordDetails(records.first(), ViewMode::Group).contains("Потік: КІ-106, КН-223"));
+
+        // Однакові записи однієї групи зі старої бази не є потоком.
+        QCOMPARE(count("DROP INDEX uq_schedule_cell"), -1);
+        QCOMPARE(count("DELETE FROM schedule WHERE group_id = 2"), -1);
+        QCOMPARE(count("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type) "
+                       "SELECT group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type FROM schedule"), -1);
+        QCOMPARE(db.getScheduleForGroup(1).size(), 2);
+        QVERIFY(!isStream(db.getScheduleForGroup(1).first()));
+    }
+    void T76_streamIsSavedAsWhole() {
+        QString err;
+        QVERIFY2(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2}, {}, err), qPrintable(err));
+        const auto idsOf = [this](const ScheduleRecord &lesson) {
+            QList<int> ids;
+            for (const auto &r : db.getLessonRecords(lesson)) ids << r.id;
+            return ids;
+        };
+        const QList<int> ids = idsOf(rec(0, 1, 1, 1, 1));
+        QCOMPARE(ids.size(), 2);
+
+        // Нова аудиторія, час і викладач одразу для всіх груп потоку.
+        QVERIFY2(db.saveLesson(rec(0, 2, 2, 3, 2), {1, 2}, ids, err), qPrintable(err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 2);
+        const QList<int> moved = idsOf(rec(0, 2, 2, 3, 2));
+        QCOMPARE(moved.size(), 2);
+
+        // Третя група в цей час зайнята, тому не змінюється жоден запис.
+        QVERIFY(db.addScheduleRecord(rec(3, 1, 3, 4, 4), err));
+        QVERIFY(!db.saveLesson(rec(0, 2, 2, 4, 4), {1, 2, 3}, moved, err));
+        QVERIFY(err.contains("КІ-405"));
+        QCOMPARE(idsOf(rec(0, 2, 2, 3, 2)), moved);
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 3);
+
+        // Одну групу прибрали, іншу додали.
+        QVERIFY2(db.saveLesson(rec(0, 2, 2, 3, 2), {2, 3}, moved, err), qPrintable(err));
+        QCOMPARE(db.getScheduleForGroup(1).size(), 0);
+        QCOMPARE(db.getScheduleForGroup(2).first().groupNames, QStringList({"КІ-405", "КН-223"}));
+
+        QVERIFY(!db.saveLesson(rec(0, 2, 2, 5, 1), {}, {}, err));
+        QVERIFY(!db.saveLesson(rec(0, 2, 2, 5, 1), {1}, {9999}, err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 3);
+    }
+    void T77_streamCountedOnce() {
+        QString err;
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2, 3}, {}, err));
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 3), err));
+        const auto records = db.getScheduleForTeacher(1);
+        QCOMPARE(records.size(), 4);
+        QCOMPARE(ScheduleAnalyzer::mergeStreams(records).size(), 2);
+
+        const auto hours = ScheduleAnalyzer::pairHours(db.getBellSchedule());
+        const auto load = ScheduleAnalyzer::computeLoad(records, hours, 0, 1);
+        QCOMPARE(load.lessons, 2.0);
+        QCOMPARE(load.hours, hours.value(1) + hours.value(3));
+        QCOMPARE(load.windows, 1.0);
+        QCOMPARE(ScheduleAnalyzer::computeRoomLoad(records, 5, 0, 1).busyPairs, 2.0);
+        QCOMPARE(db.countLessons(Entity::Teacher, 1), 2);
+        QCOMPARE(db.countLessons(Entity::Group, 2), 1);
+
+        // Аудиторія потоку вільна для нього самого й зайнята для інших.
+        QList<int> ids;
+        for (const auto &r : db.getLessonRecords(rec(0, 1, 1, 1, 1))) ids << r.id;
+        QCOMPARE(db.getFreeClassrooms(1, 1, 0, ids).size(), 3);
+        QCOMPARE(db.getFreeClassrooms(1, 1, 0, {ids.first()}).size(), 2);
+        QCOMPARE(db.getFreeClassrooms(1, 1, 0).size(), 2);
+    }
+    void T78_streamInConflictReport() {
+        QString err;
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2}, {}, err));
+        QCOMPARE(ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule()).size(), 0);
+
+        // Справжній конфлікт із потоком показано один раз, а не для кожної його групи.
+        QCOMPARE(count("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type) "
+                       "VALUES (3, 1, 1, 2, 1, 1, 2)"), -1);
+        const auto conflicts = ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule());
+        QCOMPARE(conflicts.size(), 1);
+        QCOMPARE(conflicts.first().type, QString("Викладач"));
+        QVERIFY2(conflicts.first().description.contains("потік КІ-106, КН-223 та група КІ-405. [2 тиждень]"),
+                 qPrintable(conflicts.first().description));
+    }
+    void T79_streamSurvivesExportAndImport() {
+        QString err;
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2}, {}, err));
+        const auto exported = ScheduleImporter::toRows(db.getScheduleForTeacher(1));
+        QCOMPARE(exported.size(), 3);
+        QCOMPARE(exported[1].first(), QString("КІ-106"));
+
+        ImportOptions options;
+        options.replaceGroups = true;
+        auto rows = ScheduleImporter::parse(exported);
+        auto report = ScheduleImporter::run(rows, options);
+        QCOMPARE(report.imported, 2);
+        QCOMPARE(db.getLessonRecords(rec(0, 1, 1, 1, 1)).size(), 2);
+
+        // Файл однієї групи не чіпає іншу, і потік відновлюється.
+        rows = ScheduleImporter::parse(ScheduleImporter::toRows(db.getScheduleForGroup(1)));
+        report = ScheduleImporter::run(rows, options);
+        QCOMPARE(report.imported, 1);
+        QCOMPARE(db.getScheduleForGroup(2).first().groupNames, QStringList({"КІ-106", "КН-223"}));
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

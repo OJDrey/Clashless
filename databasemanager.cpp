@@ -28,14 +28,30 @@ QString freePath(const QString &base)
 
 // SQLite порівнює коди символів, тому Є, І, Ї опинялися перед А, а Ґ після Я.
 // Числа порівнюємо за значенням: аудиторія 9 стоїть перед 101.
+const QCollator &nameCollator()
+{
+    static const QCollator collator = [] {
+        QCollator c(QLocale(QLocale::Ukrainian, QLocale::Ukraine));
+        c.setNumericMode(true);
+        return c;
+    }();
+    return collator;
+}
+
 template <typename Item, typename Name>
 void sortByName(QList<Item> &items, Name name)
 {
-    QCollator collator(QLocale(QLocale::Ukrainian, QLocale::Ukraine));
-    collator.setNumericMode(true);
+    const QCollator &collator = nameCollator();
     std::stable_sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {
         return collator.compare(name(a), name(b)) < 0;
     });
+}
+
+QString idList(const QList<int> &ids)
+{
+    QStringList parts;
+    for (int id : ids) parts << QString::number(id);
+    return parts.join(',');
 }
 
 const char *scheduleColumnOf(Entity entity)
@@ -343,23 +359,23 @@ bool DatabaseManager::deleteEntity(Entity entity, int id, QString &outErrorMessa
 
 int DatabaseManager::countLessons(Entity entity, int id) {
     QSqlQuery query(m_db);
-    query.prepare(QString("SELECT COUNT(*) FROM schedule WHERE %1 = :id;").arg(scheduleColumnOf(entity)));
+    query.prepare(QString("SELECT COUNT(*) FROM (SELECT DISTINCT subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type "
+                          "FROM schedule WHERE %1 = :id);").arg(scheduleColumnOf(entity)));
     query.bindValue(":id", id);
     return (query.exec() && query.next()) ? query.value(0).toInt() : -1;
 }
 
-QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairNumber, int weekType, int excludeRecordId) {
+QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairNumber, int weekType, const QList<int> &excludeRecordIds) {
     QList<ClassroomItem> list;
     QSqlQuery query(m_db);
-    const bool prepared = query.prepare(R"(
+    const bool prepared = query.prepare(QString(R"(
         SELECT c.id, c.room_number, c.capacity FROM classrooms c
         WHERE c.id NOT IN (
             SELECT s.classroom_id FROM schedule s
-            WHERE s.id != :self AND s.day_of_week = :day AND s.pair_number = :pair
+            WHERE s.id NOT IN (%1) AND s.day_of_week = :day AND s.pair_number = :pair
               AND (s.week_type = 0 OR :w_all = 0 OR s.week_type = :w_type))
         ORDER BY c.id;
-    )");
-    query.bindValue(":self", excludeRecordId);
+    )").arg(idList(excludeRecordIds)));
     query.bindValue(":day", dayOfWeek);
     query.bindValue(":pair", pairNumber);
     query.bindValue(":w_all", weekType);
@@ -454,7 +470,10 @@ QString DatabaseManager::findConflict(const ScheduleRecord &record) {
         QSqlQuery query(m_db);
         query.prepare(QString("SELECT g.name FROM schedule s JOIN groups g ON s.group_id = g.id "
                               "WHERE %1 = :value AND s.id != :self AND s.day_of_week = :day AND s.pair_number = :pair "
-                              "AND (s.week_type = 0 OR :w_all = 0 OR s.week_type = :w_type) LIMIT 1;")
+                              "AND (s.week_type = 0 OR :w_all = 0 OR s.week_type = :w_type) "
+                              // Та сама пара іншої групи: групи займаються разом, це потік, а не конфлікт.
+                              "AND NOT (s.group_id != :group AND s.subject_id = :subject AND s.teacher_id = :teacher "
+                              "AND s.classroom_id = :room AND s.week_type = :w_same) LIMIT 1;")
                           .arg(c.column));
         query.bindValue(":value", c.value);
         query.bindValue(":self", record.id);
@@ -462,6 +481,11 @@ QString DatabaseManager::findConflict(const ScheduleRecord &record) {
         query.bindValue(":pair", record.pairNumber);
         query.bindValue(":w_all", record.weekType);
         query.bindValue(":w_type", record.weekType);
+        query.bindValue(":group", record.groupId);
+        query.bindValue(":subject", record.subjectId);
+        query.bindValue(":teacher", record.teacherId);
+        query.bindValue(":room", record.classroomId);
+        query.bindValue(":w_same", record.weekType);
 
         if (!query.exec())
             return "Помилка бази даних: " + query.lastError().text();
@@ -499,32 +523,31 @@ bool DatabaseManager::addScheduleRecord(const ScheduleRecord &record, QString &o
     return true;
 }
 
-bool DatabaseManager::updateScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage) {
-    if (record.id <= 0 || record.groupId <= 0 || record.subjectId <= 0 || record.teacherId <= 0 || record.classroomId <= 0) {
-        outErrorMessage = "Заповніть усі поля: предмет, викладач та аудиторія.";
+bool DatabaseManager::saveLesson(const ScheduleRecord &lesson, const QList<int> &groupIds, const QList<int> &replacedIds,
+                                 QString &outErrorMessage) {
+    if (groupIds.isEmpty()) {
+        outErrorMessage = "Позначте хоча б одну групу.";
+        return false;
+    }
+    if (!m_db.transaction()) {
+        outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
         return false;
     }
 
-    outErrorMessage = findConflict(record);
-    if (!outErrorMessage.isEmpty())
-        return false;
-
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE schedule SET subject_id = :s_id, teacher_id = :t_id, classroom_id = :c_id, "
-                  "day_of_week = :day, pair_number = :pair, week_type = :w_type WHERE id = :id;");
-    query.bindValue(":s_id", record.subjectId);
-    query.bindValue(":t_id", record.teacherId);
-    query.bindValue(":c_id", record.classroomId);
-    query.bindValue(":day", record.dayOfWeek);
-    query.bindValue(":pair", record.pairNumber);
-    query.bindValue(":w_type", record.weekType);
-    query.bindValue(":id", record.id);
-
-    if (!query.exec()) {
-        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
-        return false;
+    // Старі записи прибираємо до перевірки: інакше пара конфліктувала б сама із собою.
+    bool ok = replacedIds.isEmpty() || deleteScheduleRecords(replacedIds);
+    if (!ok) outErrorMessage = "Не вдалося замінити пару: її вже видалено або база недоступна.";
+    for (int i = 0; ok && i < groupIds.size(); ++i) {
+        ScheduleRecord record = lesson;
+        record.groupId = groupIds[i];
+        ok = addScheduleRecord(record, outErrorMessage);
     }
-    return true;
+    if (ok && !m_db.commit()) {
+        outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
+        ok = false;
+    }
+    if (!ok) m_db.rollback();
+    return ok;
 }
 
 bool DatabaseManager::getScheduleRecord(int recordId, ScheduleRecord &outRecord) {
@@ -554,7 +577,10 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
     QString sql = R"SQL(
         SELECT s.id, s.group_id, s.subject_id, s.teacher_id, s.classroom_id,
                s.day_of_week, s.pair_number, s.week_type,
-               sub.name, t.full_name, c.room_number, sub.color_hex, g.name
+               sub.name, t.full_name, c.room_number, sub.color_hex, g.name,
+               (SELECT group_concat(g2.name, char(31)) FROM schedule s2 JOIN groups g2 ON s2.group_id = g2.id
+                WHERE s2.day_of_week = s.day_of_week AND s2.pair_number = s.pair_number AND s2.week_type = s.week_type
+                  AND s2.subject_id = s.subject_id AND s2.teacher_id = s.teacher_id AND s2.classroom_id = s.classroom_id)
         FROM schedule s
         JOIN subjects sub ON s.subject_id = sub.id
         JOIN teachers t ON s.teacher_id = t.id
@@ -589,6 +615,9 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
         r.roomNumber = query.value(10).toString();
         r.colorHex = query.value(11).toString();
         r.groupName = query.value(12).toString();
+        r.groupNames = query.value(13).toString().split(QChar(31));
+        r.groupNames.removeDuplicates();  // у старих базах трапляються однакові записи однієї групи
+        if (r.groupNames.size() > 1) sortByName(r.groupNames, [](const QString &name) { return name; });
         list.append(r);
     }
     checkRead(query);
@@ -614,6 +643,14 @@ QList<ScheduleRecord> DatabaseManager::getScheduleForTeacher(int teacherId, int 
 
 QList<ScheduleRecord> DatabaseManager::getScheduleForClassroom(int classroomId, int weekType) {
     return loadSchedule("s.classroom_id", classroomId, weekType);
+}
+
+QList<ScheduleRecord> DatabaseManager::getLessonRecords(const ScheduleRecord &lesson) {
+    QList<ScheduleRecord> records;
+    for (const auto &r : loadSchedule("s.teacher_id", lesson.teacherId, lesson.weekType)) {
+        if (sameLesson(r, lesson)) records.append(r);
+    }
+    return records;
 }
 
 QList<ScheduleRecord> DatabaseManager::getAllScheduleRecords() {
@@ -665,11 +702,10 @@ void DatabaseManager::rollbackTransaction() {
     m_db.rollback();
 }
 
-bool DatabaseManager::deleteScheduleRecord(int recordId) {
+bool DatabaseManager::deleteScheduleRecords(const QList<int> &recordIds) {
     QSqlQuery query(m_db);
-    query.prepare("DELETE FROM schedule WHERE id = :id;");
-    query.bindValue(":id", recordId);
-    return query.exec() && query.numRowsAffected() > 0;
+    return query.exec(QString("DELETE FROM schedule WHERE id IN (%1);").arg(idList(recordIds)))
+           && query.numRowsAffected() > 0;
 }
 
 bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {

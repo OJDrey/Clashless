@@ -1,4 +1,5 @@
 #include "schedulehtml.h"
+#include "scheduleanalysis.h"
 #include <QSaveFile>
 #include <QMap>
 #include <QPair>
@@ -38,7 +39,7 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
         html += QString("<tr><td><b>%1 пара</b><br>%2 - %3</td>").arg(bell.pairNumber).arg(bell.startTime, bell.endTime);
 
         for (int day = 1; day <= 5; ++day) {
-            const auto list = cells.value(qMakePair(bell.pairNumber, day));
+            const auto list = ScheduleAnalyzer::mergeStreams(cells.value(qMakePair(bell.pairNumber, day)));
             if (list.isEmpty()) {
                 html += "<td></td>";
                 continue;

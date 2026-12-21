@@ -3,6 +3,8 @@
 
 #include <QDialog>
 #include <QComboBox>
+#include <QLabel>
+#include <QListWidget>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -25,16 +27,19 @@ class AddEntryDialog : public QDialog {
 public:
     explicit AddEntryDialog(int groupId, QWidget *parent = nullptr, int editRecordId = 0,
                             const EntryPreset &preset = EntryPreset());
-    ScheduleRecord getRecord() const;
 
 private slots:
     void onSaveClicked();
     void onFindRoomClicked();
+    void updateGroupsHint();
 
 private:
-    int m_groupId;
-    int m_recordId;
-    QComboBox *m_groupCombo = nullptr;
+    QList<int> checkedGroups() const;
+
+    QList<ScheduleRecord> m_records;  // наявні записи пари, по одному на групу; порожньо для нової
+    QListWidget *m_groupList;
+    QLabel *m_groupsHint;
+    Qt::CheckState m_pressedState = Qt::Unchecked;
     QComboBox *m_dayCombo;
     QComboBox *m_pairCombo;
     QComboBox *m_weekTypeCombo;
@@ -44,8 +49,6 @@ private:
     QPushButton *m_saveBtn;
     QPushButton *m_cancelBtn;
     QPushButton *m_findRoomBtn;
-
-    ScheduleRecord m_createdRecord;
 };
 
 #endif // ADDENTRYDIALOG_H

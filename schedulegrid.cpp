@@ -206,7 +206,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
     for (auto it = cells.constBegin(); it != cells.constEnd(); ++it) {
         const int row = it.key().first;
         const int col = it.key().second;
-        const auto &list = it.value();
+        const auto list = ScheduleAnalyzer::mergeStreams(it.value());
         if (row < 0 || row >= m_bells.size() || col < 0 || col >= DaysCount) continue;
 
         QStringList lines, labels;

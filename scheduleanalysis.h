@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QSet>
 #include <QTime>
+#include <algorithm>
 #include "databasemanager.h"
 #include "schedulefilter.h"
 
@@ -39,6 +40,18 @@ inline int cycleLength(const QList<ScheduleRecord> &records) {
         maxType = qMax(maxType, r.weekType);
     }
     return cycleLength(maxType);
+}
+
+// Викладач і аудиторія зайняті потоковою парою один раз, скільки б груп на ній не було.
+inline QList<ScheduleRecord> mergeStreams(const QList<ScheduleRecord> &records) {
+    QList<ScheduleRecord> lessons;
+    for (const auto &r : records) {
+        const bool counted = std::any_of(lessons.cbegin(), lessons.cend(), [&r](const ScheduleRecord &lesson) {
+            return lesson.groupId != r.groupId && sameLesson(lesson, r);
+        });
+        if (!counted) lessons.append(r);
+    }
+    return lessons;
 }
 
 // Тиждень для нової пари в клітинці: перший вільний поруч із наявними заняттями, інакше вибраний у фільтрі.
@@ -119,36 +132,51 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
         }
     }
 
+    const auto groupsText = [](const ScheduleRecord &r) {
+        return (isStream(r) ? "потік " : "група ") + lessonGroups(r);
+    };
+
     for (auto it = bySlot.constBegin(); it != bySlot.constEnd(); ++it) {
         const auto &list = it.value();
+        const auto lessons = mergeStreams(list);
         const int day = it.key().first;
         const int pair = it.key().second;
+
+        const auto weekNote = [](const ScheduleRecord &a, const ScheduleRecord &b) {
+            const int week = a.weekType != 0 ? a.weekType : b.weekType;
+            return week > 0 ? QString(" [%1 тиждень]").arg(week) : QString();
+        };
+
+        for (int i = 0; i < lessons.size(); ++i) {
+            for (int j = i + 1; j < lessons.size(); ++j) {
+                const auto &a = lessons[i];
+                const auto &b = lessons[j];
+                if (!weeksOverlap(a, b)) continue;
+
+                if (a.teacherId == b.teacherId) {
+                    result.append(Conflict{"Викладач", day, pair,
+                                           QString("%1 веде пари одночасно: %2 та %3.%4")
+                                               .arg(a.teacherName, groupsText(a), groupsText(b), weekNote(a, b)),
+                                           a.groupId});
+                }
+                if (a.classroomId == b.classroomId) {
+                    result.append(Conflict{"Аудиторія", day, pair,
+                                           QString("Аудиторія %1 зайнята одночасно: %2 та %3.%4")
+                                               .arg(a.roomNumber, groupsText(a), groupsText(b), weekNote(a, b)),
+                                           a.groupId});
+                }
+            }
+        }
 
         for (int i = 0; i < list.size(); ++i) {
             for (int j = i + 1; j < list.size(); ++j) {
                 const auto &a = list[i];
                 const auto &b = list[j];
                 if (!weeksOverlap(a, b)) continue;
-
-                const int week = a.weekType != 0 ? a.weekType : b.weekType;
-                const QString note = week > 0 ? QString(" [%1 тиждень]").arg(week) : QString();
-
-                if (a.teacherId == b.teacherId) {
-                    result.append(Conflict{"Викладач", day, pair,
-                                           QString("%1 веде пари одночасно: група %2 та група %3.%4")
-                                               .arg(a.teacherName, a.groupName, b.groupName, note),
-                                           a.groupId});
-                }
-                if (a.classroomId == b.classroomId) {
-                    result.append(Conflict{"Аудиторія", day, pair,
-                                           QString("Аудиторія %1 зайнята одночасно: група %2 та група %3.%4")
-                                               .arg(a.roomNumber, a.groupName, b.groupName, note),
-                                           a.groupId});
-                }
                 if (a.groupId == b.groupId) {
                     result.append(Conflict{"Група", day, pair,
                                            QString("Група %1 має дві пари одночасно: «%2» та «%3».%4")
-                                               .arg(a.groupName, a.subjectName, b.subjectName, note),
+                                               .arg(a.groupName, a.subjectName, b.subjectName, weekNote(a, b)),
                                            a.groupId});
                 }
             }
@@ -189,9 +217,10 @@ inline Load computeLoad(const QList<ScheduleRecord> &records, const QMap<int, do
         weeks << weekType;
     }
 
+    const auto lessons = mergeStreams(records);
     Load load;
     for (int w : weeks) {
-        for (const auto &r : records) {
+        for (const auto &r : lessons) {
             if (!occupies(r, w)) continue;
             load.lessons += 1;
             load.hours += hoursByPair.value(r.pairNumber);

@@ -2,6 +2,7 @@
 #define MESSAGES_H
 
 #include <QMessageBox>
+#include <QPushButton>
 
 // Вікна повідомлень, що завжди показують звичайний текст: назви з бази та імпортованих
 // файлів не повинні оброблятися як HTML (інакше <img src=...> завантажить файл).
@@ -18,6 +19,20 @@ inline QMessageBox::StandardButton show(QMessageBox::Icon icon, QWidget *parent,
 
 inline QString readFailure(const QString &details) {
     return "Не вдалося прочитати базу даних (" + details + "). Перевірте диск із базою та перезапустіть програму.";
+}
+
+// Вибір однієї з кількох дій. Повертає її номер або -1, якщо обрано «Скасувати».
+inline int choose(QWidget *parent, const QString &title, const QString &text, const QStringList &actions) {
+    QMessageBox box(QMessageBox::Question, title, QString(), QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setText(text);
+    QList<QAbstractButton *> buttons;
+    for (const QString &action : actions) buttons << box.addButton(action, QMessageBox::ActionRole);
+    auto *cancel = box.addButton("Скасувати", QMessageBox::RejectRole);
+    box.setDefaultButton(cancel);
+    box.setEscapeButton(cancel);
+    box.exec();
+    return static_cast<int>(buttons.indexOf(box.clickedButton()));
 }
 
 inline QMessageBox::StandardButton information(QWidget *parent, const QString &title, const QString &text) {

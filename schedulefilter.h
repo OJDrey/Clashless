@@ -28,6 +28,14 @@ inline const QStringList &scheduleDayNames() {
     return names;
 }
 
+inline bool isStream(const ScheduleRecord &r) {
+    return r.groupNames.size() > 1;
+}
+
+inline QString lessonGroups(const ScheduleRecord &r) {
+    return isStream(r) ? r.groupNames.join(", ") : r.groupName;
+}
+
 struct ScheduleFilter {
     QString text;
     int teacherId = 0;
@@ -48,7 +56,7 @@ struct ScheduleFilter {
         return r.subjectName.contains(needle, Qt::CaseInsensitive)
                || r.teacherName.contains(needle, Qt::CaseInsensitive)
                || r.roomNumber.contains(needle, Qt::CaseInsensitive)
-               || r.groupName.contains(needle, Qt::CaseInsensitive);
+               || lessonGroups(r).contains(needle, Qt::CaseInsensitive);
     }
 };
 
@@ -58,10 +66,11 @@ inline QString recordTitle(const ScheduleRecord &r) {
 }
 
 inline QString recordDetails(const ScheduleRecord &r, ViewMode mode) {
+    const QString groups = (isStream(r) ? "Потік: " : "Група: ") + lessonGroups(r);
     switch (mode) {
-    case ViewMode::Teacher: return QString("Група: %1 | Ауд: %2").arg(r.groupName, r.roomNumber);
-    case ViewMode::Classroom: return QString("Група: %1 | Викл: %2").arg(r.groupName, r.teacherName);
-    default: return QString("Викл: %1 | Ауд: %2").arg(r.teacherName, r.roomNumber);
+    case ViewMode::Teacher: return groups + " | Ауд: " + r.roomNumber;
+    case ViewMode::Classroom: return groups + " | Викл: " + r.teacherName;
+    default: return QString("Викл: %1 | Ауд: %2").arg(r.teacherName, r.roomNumber) + (isStream(r) ? " | " + groups : QString());
     }
 }
 
@@ -79,15 +88,16 @@ inline QString weekTag(int weekType) {
 inline QStringList recordPlace(const ScheduleRecord &r, ViewMode mode) {
     const QString room = "ауд. " + r.roomNumber;
     switch (mode) {
-    case ViewMode::Teacher: return {r.groupName, room};
-    case ViewMode::Classroom: return {r.groupName, r.teacherName};
-    default: return {r.teacherName, room};
+    case ViewMode::Teacher: return {lessonGroups(r), room};
+    case ViewMode::Classroom: return {lessonGroups(r), r.teacherName};
+    default: return {r.teacherName, isStream(r) ? room + " " + QChar(0x00B7) + " потік" : room};
     }
 }
 
 // Найважливіше для низької картки, де вміщається один рядок: аудиторія, а в розкладі аудиторії група.
 inline QString recordShortPlace(const ScheduleRecord &r, ViewMode mode) {
-    return mode == ViewMode::Classroom ? r.groupName : r.roomNumber;
+    if (mode != ViewMode::Classroom) return r.roomNumber;
+    return isStream(r) ? QString("%1 +%2").arg(r.groupNames.first()).arg(r.groupNames.size() - 1) : r.groupName;
 }
 
 inline QString recordText(const ScheduleRecord &r, ViewMode mode) {
