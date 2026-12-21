@@ -2,7 +2,7 @@
 
 Формат: [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії: [SemVer](https://semver.org/lang/uk/).
 
-## [Не випущено]
+## [1.9.1]
 
 ### Додано
 - Автотест T80
