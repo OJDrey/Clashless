@@ -1,0 +1,60 @@
+name: Збірка й тести
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows, Qt ${{ matrix.qt }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Версія, з якою збирають випуски, і найстаріша, яку обіцяє README. Компілятор той, яким зібрано саму Qt.
+          - qt: 6.12.0
+            tool: tools_mingw1310,qt.tools.win64_mingw1310
+            compiler: mingw1310_64
+          - qt: 6.5.3
+            tool: tools_mingw90,qt.tools.win64_mingw900
+            compiler: mingw1120_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Встановити Qt ${{ matrix.qt }}
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ matrix.qt }}
+          arch: win64_mingw
+          tools: ${{ matrix.tool }}
+          cache: true
+          # aqtinstall 3.3 не знає нової будови сховища Qt 6.11+. Коли вийде новіша версія, цей рядок можна прибрати.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+
+      - name: Налаштувати
+        shell: pwsh
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER="$($env:IQTA_TOOLS -replace '\\', '/')/${{ matrix.compiler }}/bin/g++.exe"
+          -DCMAKE_PREFIX_PATH="$($env:QT_ROOT_DIR -replace '\\', '/')"
+          -DSMARTSCHEDULE_BUILD_TESTS=ON
+
+      - name: Зібрати
+        run: cmake --build build --parallel
+
+      - name: Тести
+        run: ctest --test-dir build --output-on-failure --timeout 900
