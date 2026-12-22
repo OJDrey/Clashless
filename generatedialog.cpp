@@ -7,6 +7,10 @@
 #include <QHeaderView>
 #include <QVBoxLayout>
 
+namespace {
+const QString kAllPlaced = "Увесь план уже є в розкладі. Щоб скласти його заново, поставте позначку вище.";
+}
+
 GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Складання розкладу за планом");
     resize(1060, 720);
@@ -111,7 +115,7 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
         for (const auto &g : std::as_const(m_input.groups)) {
             if (planned.contains(g.id)) m_groupCombo->addItem(g.name, g.id);
         }
-        m_summaryLabel->setText(QString("Лишилося поставити пар на тиждень: %1.").arg(Curriculum::pairsText(missing)));
+        m_summaryLabel->setText(missing > 0 ? QString("Лишилося поставити пар на тиждень: %1.").arg(Curriculum::pairsText(missing)) : kAllPlaced);
         showGroup();
     }
     setRunning(false);
@@ -127,7 +131,7 @@ GenerateDialog::~GenerateDialog() {
 void GenerateDialog::setRunning(bool running) {
     const bool first = m_seed == 0;
     m_startBtn->setText(first ? "Скласти" : "Інший варіант");
-    m_startBtn->setIcon(first ? LineIcon::get("plan", QPalette::HighlightedText) : LineIcon::get("refresh"));
+    m_startBtn->setIcon(first ? LineIcon::get("generate", QPalette::HighlightedText) : LineIcon::get("refresh"));
     ThemeManager::setRole(m_startBtn, first ? "primary" : "");
     ThemeManager::setRole(m_writeBtn, first ? "" : "primary");
     m_writeBtn->setIcon(first ? LineIcon::get("save") : LineIcon::get("save", QPalette::HighlightedText));
@@ -225,7 +229,7 @@ void GenerateDialog::showResult() {
     m_writeBtn->setEnabled(!m_result.lessons.isEmpty());
     showGroup();
     if (m_result.lessons.isEmpty() && m_result.unplaced.isEmpty()) {
-        m_summaryLabel->setText("Увесь план уже є в розкладі. Щоб скласти його заново, поставте позначку вище.");
+        m_summaryLabel->setText(kAllPlaced);
         return;
     }
     m_summaryLabel->setText(QString("Поставлено пар на тиждень: %1 з %2. ").arg(Curriculum::pairsText(m_result.placedPairs),

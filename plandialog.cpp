@@ -146,7 +146,7 @@ PlanDialog::PlanDialog(QWidget *parent) : QDialog(parent) {
 
     auto *importBtn = new QPushButton(LineIcon::get("import"), "Імпорт (Excel/CSV)", this);
     auto *exportBtn = new QPushButton(LineIcon::get("export"), "Експорт (Excel/CSV)", this);
-    m_generateBtn = new QPushButton(LineIcon::get("plan", QPalette::HighlightedText), "Скласти розклад...", this);
+    m_generateBtn = new QPushButton(LineIcon::get("generate", QPalette::HighlightedText), "Скласти розклад...", this);
     ThemeManager::setRole(m_generateBtn, "primary");
     auto *closeBtn = new QPushButton("Закрити", this);
     auto *bottomLayout = new QHBoxLayout();

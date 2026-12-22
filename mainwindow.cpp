@@ -7,6 +7,7 @@
 #include "plandialog.h"
 #include "schedulehtml.h"
 #include "scheduleimporter.h"
+#include "generatedialog.h"
 #include "importscheduledialog.h"
 #include "conflictreportdialog.h"
 #include "roomloaddialog.h"
@@ -261,6 +262,7 @@ void MainWindow::setupMenus() {
     addReferenceAction(dataMenu, "room", "Аудиторії...", classroomsConfig);
     dataMenu->addSeparator();
     dataMenu->addAction(LineIcon::get("plan"), "Навчальний план...", this, &MainWindow::onOpenPlan);
+    dataMenu->addAction(LineIcon::get("generate"), "Скласти розклад...", this, &MainWindow::onGenerateSchedule);
     dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
 
     QMenu *reportsMenu = menuBar()->addMenu("Звіти");
@@ -659,6 +661,24 @@ void MainWindow::onOpenPlan() {
     if (!readSucceeded()) return;
     dlg.exec();
     loadEntities(currentEntityId());
+}
+
+void MainWindow::onGenerateSchedule() {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    const bool planned = !db.getPlanItems().isEmpty();
+    if (!readSucceeded()) return;
+    if (!planned) {
+        const QString text = "Програма складає розклад за навчальним планом, а він порожній. Спершу вкажіть у плані, скільки пар "
+                             "потрібно групам, або візьміть їх із наявного розкладу. Потім натисніть «Скласти розклад» унизу вікна плану.";
+        if (Messages::choose(this, "Складання розкладу", text, {"Відкрити план"}) == 0) onOpenPlan();
+        return;
+    }
+    GenerateDialog dlg(this);
+    if (dlg.exec() == QDialog::Accepted) {
+        refreshScheduleTable();
+        announceChange();
+    }
 }
 
 void MainWindow::onSetSemesterStart() {

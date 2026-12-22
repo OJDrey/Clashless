@@ -43,6 +43,7 @@ private slots:
     void onRedo();
     void onOpenBellsDialog();
     void onOpenPlan();
+    void onGenerateSchedule();
     void onSetSemesterStart();
     void onSetSaturdays();
     void onOpenAboutDialog();
