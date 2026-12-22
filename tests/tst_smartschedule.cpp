@@ -2497,6 +2497,87 @@ private slots:
         QVERIFY2(result.unplaced.isEmpty(), qPrintable(result.unplaced.value(0).reason));
         QVERIFY(timer.elapsed() < 30000);
     }
+    void T107_saturdayPeriodIsStoredInDatabase() {
+        const SaturdayPeriod autumn{QDate(2026, 9, 14), QDate(2026, 11, 28)};
+        QCOMPARE(autumn.saturdays().size(), 11);
+        QCOMPARE(autumn.saturdays().first(), QDate(2026, 9, 19));
+        QCOMPARE(autumn.saturdays().last(), QDate(2026, 11, 28));
+        QCOMPARE(autumn.text(), QString("14.09 - 28.11"));
+        QCOMPARE((SaturdayPeriod{QDate(2026, 12, 5), QDate(2027, 1, 16)}).text(), QString("05.12.2026 - 16.01.2027"));
+        QCOMPARE((SaturdayPeriod{QDate(2026, 9, 12), QDate(2026, 9, 12)}).saturdays().size(), 1);
+        QCOMPARE((SaturdayPeriod{QDate(2026, 9, 13), QDate(2026, 9, 19)}).saturdays().size(), 1);
+        QVERIFY((SaturdayPeriod{QDate(2026, 9, 13), QDate(2026, 9, 18)}).saturdays().isEmpty());
+
+        // База версії 1.12.0: субота ввімкнена, періоду немає.
+        QVERIFY(db.saveSetting("saturday", "1"));
+        QVERIFY(!db.saturdayPeriod().isLimited());
+        QVERIFY(db.saturdayPeriod().text().isEmpty());
+
+        QString err;
+        QVERIFY(db.saveSaturday(true, autumn));
+        QCOMPARE(db.studyDays(), 6);
+        const QString backup = m_dir.filePath("saturday-backup.db");
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+        QVERIFY(db.saveSaturday(true));
+        QVERIFY(!db.saturdayPeriod().isLimited());
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        QCOMPARE(db.saturdayPeriod().from, autumn.from);
+        QCOMPARE(db.saturdayPeriod().to, autumn.to);
+
+        QVERIFY(db.saveSaturday(false, autumn));
+        QCOMPARE(db.studyDays(), 5);
+        QVERIFY(!db.saturdayPeriod().isLimited());
+
+        db.clearReadError();  // помилка могла лишитися від попереднього тесту
+        for (const char *broken : {"", "/", "2026-09-14", "2026-09-14/", "2026-11-28/2026-09-14", "2026-09-14/2026-09-18", "2026-02-30/2026-11-28"}) {
+            QVERIFY(db.saveSetting("saturdayPeriod", broken));
+            QVERIFY2(!db.saturdayPeriod().isLimited(), broken);
+        }
+        QVERIFY(db.readError().isEmpty());
+    }
+    void T108_saturdayPeriodInSchedule() {
+        const SaturdayPeriod autumn{QDate(2025, 9, 15), QDate(2025, 11, 29)};
+        const auto column = [&](const QDate &date, int days = 6) { return ScheduleGrid::todayColumn(date, days, autumn); };
+        QCOMPARE(column(QDate(2025, 9, 13)), -1);
+        QCOMPARE(column(QDate(2025, 9, 20)), 5);
+        QCOMPARE(column(QDate(2025, 11, 29)), 5);
+        QCOMPARE(column(QDate(2025, 12, 6)), -1);
+        QCOMPARE(column(QDate(2025, 9, 20), 5), -1);
+        QCOMPARE(column(QDate(2025, 9, 21)), -1);
+        QCOMPARE(column(QDate(2025, 12, 5)), 4);
+        QCOMPARE(ScheduleGrid::todayColumn(QDate(2025, 12, 6), 6, {}), 5);
+
+        const auto bells = db.getBellSchedule();
+        ScheduleGrid grid;
+        grid.setBells(bells, 6, autumn);
+        QCOMPARE(grid.horizontalHeaderItem(5)->text(), QString("Субота") + kNewLine + "15.09 - 29.11");
+        QVERIFY(!grid.horizontalHeaderItem(4)->text().contains("15.09"));
+        grid.setBells(bells, 5, autumn);
+        QVERIFY(!grid.horizontalHeaderItem(4)->text().contains("15.09"));
+
+        // Пара в суботу лишається в розкладі незалежно від дат, а файл для імпорту дат не містить.
+        QString err;
+        QVERIFY(db.saveSaturday(true, autumn));
+        QVERIFY2(db.saveLesson(rec(0, 1, 1, 6, 2), {1}, {}, err), qPrintable(err));
+        QCOMPARE(db.studyDays(), 6);
+        const auto records = db.getAllScheduleRecords();
+        QCOMPARE(ScheduleImporter::toRows(records)[1][1], QString("Субота"));
+        const QString html = ScheduleHtml::page("Розклад", "", bells, records, ViewMode::Group, 6, autumn);
+        QVERIFY(html.contains("<th>Субота (15.09 - 29.11)</th>") && html.contains("Системне програмування"));
+        QVERIFY(!ScheduleHtml::page("Розклад", "", bells, records, ViewMode::Group, 5, autumn).contains("Субота"));
+
+        QList<ScheduleRecord> full;
+        for (int day = 1; day <= 6; ++day) {
+            for (int pair = 1; pair <= 5; ++pair) {
+                ScheduleRecord r = records.first();
+                r.dayOfWeek = day; r.pairNumber = pair;
+                r.subjectName = "Об'єктно-орієнтоване програмування";
+                full << r;
+            }
+        }
+        const SaturdayPeriod winter{QDate(2026, 12, 5), QDate(2027, 1, 16)};
+        QCOMPARE(pdfPages({ScheduleHtml::page("Розклад", "Усі тижні", bells, full, ViewMode::Group, 6, winter)}), 1);
+    }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);

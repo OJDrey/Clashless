@@ -711,8 +711,33 @@ int DatabaseManager::studyDays() {
     return used ? MaxWeekDays : WeekDays;
 }
 
-bool DatabaseManager::saveSaturday(bool enabled) {
-    return saveSetting("saturday", enabled ? "1" : "0");
+QList<QDate> SaturdayPeriod::saturdays() const {
+    QList<QDate> dates;
+    if (!isLimited()) return dates;
+    for (QDate d = from.addDays((Qt::Saturday - from.dayOfWeek() + 7) % 7); d <= to; d = d.addDays(7)) dates << d;
+    return dates;
+}
+
+QString SaturdayPeriod::text() const {
+    if (!isLimited()) return QString();
+    const QString format = from.year() == to.year() ? "dd.MM" : "dd.MM.yyyy";
+    return from.toString(format) + " - " + to.toString(format);
+}
+
+// Обидві дати лежать в одному записі, щоб період не міг зберегтися наполовину.
+SaturdayPeriod DatabaseManager::saturdayPeriod() {
+    const QStringList dates = setting("saturdayPeriod").split('/');
+    const SaturdayPeriod period{QDate::fromString(dates.value(0), Qt::ISODate), QDate::fromString(dates.value(1), Qt::ISODate)};
+    return period.saturdays().isEmpty() ? SaturdayPeriod() : period;
+}
+
+bool DatabaseManager::saveSaturday(bool enabled, const SaturdayPeriod &period) {
+    const QString dates = enabled && period.isLimited()
+                              ? period.from.toString(Qt::ISODate) + '/' + period.to.toString(Qt::ISODate) : QString("");
+    if (!m_db.transaction()) return false;
+    if (saveSetting("saturday", enabled ? "1" : "0") && saveSetting("saturdayPeriod", dates) && m_db.commit()) return true;
+    m_db.rollback();
+    return false;
 }
 
 bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage) {

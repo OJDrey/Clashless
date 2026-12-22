@@ -44,10 +44,12 @@ class ScheduleGrid : public QTableWidget {
 public:
     explicit ScheduleGrid(QWidget *parent = nullptr);
 
-    void setBells(const QList<BellItem> &bells, int days);
+    void setBells(const QList<BellItem> &bells, int days, const SaturdayPeriod &saturdays = {});
     void showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
                      bool showWindows, int weekType, const BusyTimes &unavailable = {});
     void refreshHighlight();
+    // Стовпець сьогоднішнього дня або -1, якщо сьогодні немає занять.
+    static int todayColumn(const QDate &today, int days, const SaturdayPeriod &saturdays);
 
     int windowsCount() const { return m_windowsCount; }
     int pairNumberAt(int row) const;
@@ -90,6 +92,7 @@ private:
     bool m_movable = false;
     LessonDelegate *m_delegate;
     QList<BellItem> m_bells;
+    SaturdayPeriod m_saturdays;
     QStringList m_pairHeaders;
     int m_windowsCount = 0;
 };

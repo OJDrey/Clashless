@@ -28,6 +28,12 @@ inline const QStringList &scheduleDayNames() {
     return names;
 }
 
+// Заголовок дня для друку й Excel; біля суботи стоять дати, коли вона навчальна.
+inline QString scheduleDayTitle(int day, const SaturdayPeriod &saturdays) {
+    const QString name = scheduleDayNames().value(day - 1);
+    return day == Qt::Saturday && saturdays.isLimited() ? QString("%1 (%2)").arg(name, saturdays.text()) : name;
+}
+
 inline bool isStream(const ScheduleRecord &r) {
     return r.groupNames.size() > 1;
 }

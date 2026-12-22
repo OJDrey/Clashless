@@ -172,8 +172,9 @@ ScheduleGrid::ScheduleGrid(QWidget *parent) : QTableWidget(0, WeekDays, parent) 
     refreshHighlight();
 }
 
-void ScheduleGrid::setBells(const QList<BellItem> &bells, int days) {
+void ScheduleGrid::setBells(const QList<BellItem> &bells, int days, const SaturdayPeriod &saturdays) {
     m_bells = bells;
+    m_saturdays = saturdays;
     setRowCount(m_bells.size());
     setColumnCount(days);
 
@@ -184,12 +185,17 @@ void ScheduleGrid::setBells(const QList<BellItem> &bells, int days) {
     refreshHighlight();
 }
 
+int ScheduleGrid::todayColumn(const QDate &today, int days, const SaturdayPeriod &saturdays) {
+    const int day = today.dayOfWeek();
+    if (day > days || (day == Qt::Saturday && !saturdays.includes(today))) return -1;
+    return day - 1;
+}
+
 void ScheduleGrid::refreshHighlight() {
-    const int dayOfWeek = QDate::currentDate().dayOfWeek();
-    const int todayColumn = dayOfWeek <= columnCount() ? dayOfWeek - 1 : -1;
+    const int today = todayColumn(QDate::currentDate(), columnCount(), m_saturdays);
 
     int currentRow = -1;
-    if (todayColumn >= 0) {
+    if (today >= 0) {
         const QTime now = QTime::currentTime();
         for (int i = 0; i < m_bells.size(); ++i) {
             const QTime start = QTime::fromString(m_bells[i].startTime, "hh:mm");
@@ -202,14 +208,15 @@ void ScheduleGrid::refreshHighlight() {
     }
 
     QStringList days = scheduleDayNames().mid(0, columnCount());
-    if (todayColumn >= 0) days[todayColumn] += " (сьогодні)";
+    if (today >= 0) days[today] += " (сьогодні)";
+    if (columnCount() == MaxWeekDays && m_saturdays.isLimited()) days.last() += kNewLine + m_saturdays.text();
     setHorizontalHeaderLabels(days);
 
     QStringList pairs = m_pairHeaders;
     if (currentRow >= 0 && currentRow < pairs.size()) pairs[currentRow].insert(pairs[currentRow].indexOf(kNewLine), ", зараз");
     setVerticalHeaderLabels(pairs);
 
-    m_delegate->todayColumn = todayColumn;
+    m_delegate->todayColumn = today;
     m_delegate->currentRow = currentRow;
     viewport()->update();
 }

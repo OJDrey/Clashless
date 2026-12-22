@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QVariantMap>
 #include <QColor>
+#include <QDate>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QSqlError>
@@ -134,6 +135,17 @@ enum class Entity { Group, Teacher, Classroom, Subject };
 inline constexpr int WeekDays = 5;
 inline constexpr int MaxWeekDays = 6;
 
+// З якої до якої дати суботи навчальні, разом із цими датами. Без дат навчальна кожна субота.
+struct SaturdayPeriod {
+    QDate from;
+    QDate to;
+
+    bool isLimited() const { return from.isValid() && to.isValid(); }
+    bool includes(const QDate &date) const { return !isLimited() || (from <= date && date <= to); }
+    QList<QDate> saturdays() const;
+    QString text() const;  // порожній, якщо період не обмежено
+};
+
 inline QString weekTypeName(int weekType)
 {
     switch (weekType) {
@@ -176,7 +188,8 @@ public:
     int maxUsedPair();  // -1, якщо запит не вдався
     int maxWeekType();
     int studyDays();  // 6, якщо суботу ввімкнено або на неї вже є пари
-    bool saveSaturday(bool enabled);
+    SaturdayPeriod saturdayPeriod();
+    bool saveSaturday(bool enabled, const SaturdayPeriod &period = {});
     int countLessonsOnDay(int day);  // потокова пара рахується один раз; -1, якщо запит не вдався
     bool updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage);
     bool addScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);

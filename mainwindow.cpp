@@ -10,6 +10,7 @@
 #include "importscheduledialog.h"
 #include "conflictreportdialog.h"
 #include "roomloaddialog.h"
+#include "saturdaydialog.h"
 #include "teacherwishesdialog.h"
 #include "workloaddialog.h"
 #include "version.h"
@@ -293,9 +294,7 @@ void MainWindow::setupMenus() {
     }
 
     settingsMenu->addAction(LineIcon::get("calendar"), "Початок семестру...", this, &MainWindow::onSetSemesterStart);
-    m_saturdayAction = settingsMenu->addAction("Навчальна субота");
-    m_saturdayAction->setCheckable(true);
-    connect(m_saturdayAction, &QAction::triggered, this, &MainWindow::onSaturdayToggled);
+    settingsMenu->addAction(LineIcon::get("saturday"), "Навчальні суботи...", this, &MainWindow::onSetSaturdays);
     settingsMenu->addAction(LineIcon::get("refresh"), "Оновлення...", m_updates, &UpdateManager::openDialog);
     settingsMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
 }
@@ -420,8 +419,8 @@ void MainWindow::showSchedule() {
 
     m_bells = DatabaseManager::instance().getBellSchedule();
     m_days = DatabaseManager::instance().studyDays();
-    m_grid->setBells(m_bells, m_days);
-    m_saturdayAction->setChecked(m_days == MaxWeekDays);
+    m_saturdays = DatabaseManager::instance().saturdayPeriod();
+    m_grid->setBells(m_bells, m_days, m_saturdays);
 
     m_records = id > 0 ? DatabaseManager::instance().getScheduleForEntity(entityOf(mode), id, week)
                        : QList<ScheduleRecord>();
@@ -696,16 +695,11 @@ void MainWindow::onSetSemesterStart() {
     updateCurrentWeekInfo();
 }
 
-void MainWindow::onSaturdayToggled(bool enabled) {
-    auto &db = DatabaseManager::instance();
-    const int lessons = enabled ? 0 : db.countLessonsOnDay(MaxWeekDays);
-    if (lessons > 0) {
-        Messages::information(this, "Навчальна субота",
-                              QString("У суботу вже є пари: %1. Щоб прибрати цей день, спершу перенесіть або видаліть їх.").arg(lessons));
-    } else if (lessons < 0 || !db.saveSaturday(enabled)) {
-        Messages::critical(this, "Помилка", "Не вдалося змінити налаштування в базі даних.");
-    }
-    refreshScheduleTable();
+void MainWindow::onSetSaturdays() {
+    DatabaseManager::instance().clearReadError();
+    SaturdayDialog dlg(this);
+    if (!readSucceeded()) return;
+    if (dlg.exec() == QDialog::Accepted) refreshScheduleTable();
 }
 
 void MainWindow::onOpenAboutDialog() {
@@ -729,7 +723,7 @@ QString MainWindow::weekFilterTitle() const {
 
 QString MainWindow::currentHtml() const {
     return ScheduleHtml::page(viewModeTitle(currentMode()) + " " + m_entityCombo->currentText(),
-                              weekFilterTitle(), m_bells, m_records, currentMode(), m_days);
+                              weekFilterTitle(), m_bells, m_records, currentMode(), m_days, m_saturdays);
 }
 
 QStringList MainWindow::allGroupsHtml() const {
@@ -738,11 +732,12 @@ QStringList MainWindow::allGroupsHtml() const {
     const int week = m_weekFilterCombo->currentData().toInt();
     const auto bells = db.getBellSchedule();
     const int days = db.studyDays();
+    const auto saturdays = db.saturdayPeriod();
 
     QStringList pages;
     for (const auto &g : db.getGroups()) {
         pages << ScheduleHtml::page(viewModeTitle(ViewMode::Group) + " " + g.name, weekFilterTitle(), bells,
-                                    db.getScheduleForGroup(g.id, week), ViewMode::Group, days);
+                                    db.getScheduleForGroup(g.id, week), ViewMode::Group, days, saturdays);
     }
     return pages;
 }
@@ -838,7 +833,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> 
 
     doc.write(3, 1, QString("Пара / час"), headerFormat);
     for (int c = 0; c < days; ++c) {
-        doc.write(3, c + 2, scheduleDayNames().at(c), headerFormat);
+        doc.write(3, c + 2, scheduleDayTitle(c + 1, m_saturdays), headerFormat);
     }
 
     for (int r = 0; r < m_grid->rowCount(); ++r) {

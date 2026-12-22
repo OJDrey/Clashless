@@ -41,7 +41,8 @@ qreal fitToPage(QTextDocument &doc, const QSizeF &page) {
 
 // Чорний колір задано явно: інакше темна тема програми робить текст на папері майже білим.
 QString ScheduleHtml::page(const QString &title, const QString &subtitle, const QList<BellItem> &bells,
-                           const QList<ScheduleRecord> &records, ViewMode mode, int days) {
+                           const QList<ScheduleRecord> &records, ViewMode mode, int days,
+                           const SaturdayPeriod &saturdays) {
     QString html = QString("<h2 align='center' style='color: #000000;'>%1</h2>").arg(escape(title));
     if (!subtitle.isEmpty()) {
         html += QString("<p align='center' style='color: #000000;'>%1</p>").arg(escape(subtitle));
@@ -53,8 +54,8 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
     }
 
     html += "<table style='color: #000000;' border='1' cellspacing='0' cellpadding='4' width='100%'><tr><th></th>";
-    for (const auto &day : scheduleDayNames().mid(0, days)) {
-        html += "<th>" + escape(day) + "</th>";
+    for (int day = 1; day <= days; ++day) {
+        html += "<th>" + escape(scheduleDayTitle(day, saturdays)) + "</th>";
     }
     html += "</tr>";
 

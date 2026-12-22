@@ -44,7 +44,7 @@ private slots:
     void onOpenBellsDialog();
     void onOpenPlan();
     void onSetSemesterStart();
-    void onSaturdayToggled(bool enabled);
+    void onSetSaturdays();
     void onOpenAboutDialog();
     void onExportPdf();
     void onExportAllGroupsPdf();
@@ -86,7 +86,6 @@ private:
     void addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig);
 
     UpdateManager *m_updates;
-    QAction *m_saturdayAction;
     QAction *m_undoAction;
     QAction *m_redoAction;
     QLabel *m_dateLabel;
@@ -105,6 +104,7 @@ private:
 
     QList<BellItem> m_bells;
     int m_days = WeekDays;
+    SaturdayPeriod m_saturdays;
     QList<ScheduleRecord> m_records;
     int m_lastIds[3] = {0, 0, 0};
     int m_previousMode = 0;

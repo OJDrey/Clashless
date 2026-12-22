@@ -14,10 +14,16 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     auto &db = DatabaseManager::instance();
     const int pairs = qMax(1, static_cast<int>(db.getBellSchedule().size()));
 
-    auto *hint = new QLabel(QString("Програма поставить пари плану, яких ще немає в розкладі, з понеділка до %1. "
-                                    "Враховуються потоки, підгрупи, тижні, місця в аудиторіях і побажання викладачів. "
-                                    "У розклад нічого не потрапить, доки ви не натиснете «Записати в розклад».")
-                                .arg(db.studyDays() == MaxWeekDays ? "суботи" : "п'ятниці"), this);
+    const bool saturday = db.studyDays() == MaxWeekDays;
+    const SaturdayPeriod saturdays = db.saturdayPeriod();
+    QString text = QString("Програма поставить пари плану, яких ще немає в розкладі, з понеділка до %1. "
+                           "Враховуються потоки, підгрупи, тижні, місця в аудиторіях і побажання викладачів. "
+                           "У розклад нічого не потрапить, доки ви не натиснете «Записати в розклад».")
+                       .arg(saturday ? "суботи" : "п'ятниці");
+    if (saturday && saturdays.isLimited()) {
+        text += QString(" Суботи навчальні лише %1, а решту семестру пар, поставлених на суботу, не буде.").arg(saturdays.text());
+    }
+    auto *hint = new QLabel(text, this);
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");
 
@@ -234,7 +240,7 @@ void GenerateDialog::showGroup() {
     for (const auto &r : m_result.kept + m_result.lessons) {
         if (r.groupId == groupId) records << r;
     }
-    m_grid->setBells(db.getBellSchedule(), m_input.days);
+    m_grid->setBells(db.getBellSchedule(), m_input.days, db.saturdayPeriod());
     m_grid->showRecords(records, ViewMode::Group, ScheduleFilter(), true, 0);
 }
 
