@@ -61,8 +61,10 @@ struct ScheduleFilter {
 };
 
 inline QString recordTitle(const ScheduleRecord &r) {
-    const QString prefix = r.weekType > 0 ? QString("[%1 тижд] ").arg(r.weekType) : QString();
-    return prefix + r.subjectName;
+    QStringList tags;
+    if (r.weekType > 0) tags << QString("%1 тижд").arg(r.weekType);
+    if (r.subgroup > 0) tags << QString("%1 підгр").arg(r.subgroup);
+    return (tags.isEmpty() ? QString() : "[" + tags.join(", ") + "] ") + r.subjectName;
 }
 
 inline QString recordDetails(const ScheduleRecord &r, ViewMode mode) {
@@ -82,6 +84,14 @@ inline QString weekTag(int weekType) {
     case 2: return "знам.";
     default: return QString("%1 тиж.").arg(weekType);
     }
+}
+
+// Позначка картки: тиждень і підгрупа, якщо пара не щотижнева чи не для всієї групи.
+inline QString cardTag(const ScheduleRecord &r) {
+    QStringList tags;
+    if (r.weekType > 0) tags << weekTag(r.weekType);
+    if (r.subgroup > 0) tags << QString("%1 підгр.").arg(r.subgroup);
+    return tags.join(QString(" ") + QChar(0x00B7) + " ");
 }
 
 // Хто й де: два рядки картки заняття під назвою предмета.

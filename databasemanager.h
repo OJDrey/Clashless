@@ -4,6 +4,8 @@
 #include <QString>
 #include <QStringList>
 #include <QList>
+#include <QPair>
+#include <QSet>
 #include <QVariantMap>
 #include <QColor>
 #include <QSqlDatabase>
@@ -16,7 +18,12 @@ inline constexpr QChar kNewLine(QChar::LineFeed);
 struct GroupItem {
     int id = 0;
     QString name;
+    int students = 0;   // 0, якщо кількість не вказано
+    int subgroups = 0;  // найбільший номер підгрупи в розкладі групи
 };
+
+// Упорядковує назви так само, як списки програми: за абеткою, а числа в назвах за значенням.
+void sortNames(QStringList &names);
 
 struct TeacherItem {
     int id = 0;
@@ -51,6 +58,7 @@ struct ScheduleRecord {
     int dayOfWeek = 0;
     int pairNumber = 0;
     int weekType = 0;
+    int subgroup = 0;  // 0 - уся група
 
     QString subjectName;
     QString teacherName;
@@ -58,13 +66,45 @@ struct ScheduleRecord {
     QString colorHex;
     QString groupName;
     QStringList groupNames;  // усі групи потокової пари, разом із groupName
+
+    int students = 0;        // скільки студентів цієї групи на парі; 0, якщо невідомо
+    int roomCapacity = 0;
+    bool teacherUnavailable = false;  // викладач просив не ставити пар у цей час
 };
 
 // Потокова пара має окремий запис для кожної групи, а все інше в цих записах однакове.
 inline bool sameLesson(const ScheduleRecord &a, const ScheduleRecord &b)
 {
-    return a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType
+    return a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType && a.subgroup == b.subgroup
            && a.subjectId == b.subjectId && a.teacherId == b.teacherId && a.classroomId == b.classroomId;
+}
+
+inline constexpr int MaxSubgroup = 4;
+
+inline QString subgroupName(int subgroup)
+{
+    return subgroup > 0 ? QString("%1 підгрупа").arg(subgroup) : QString("Уся група");
+}
+
+inline QString groupLabel(const QString &name, int subgroup)
+{
+    return subgroup > 0 ? name + QString(" (%1 підгр.)").arg(subgroup) : name;
+}
+
+// Розмір підгрупи в базі не зберігається: вважаємо, що група ділиться порівну, щонайменше на дві частини.
+inline int studentsOnLesson(int groupStudents, int subgroups, int subgroup)
+{
+    if (subgroup <= 0) return groupStudents;
+    const int parts = qMax(2, qMax(subgroups, subgroup));
+    return (groupStudents + parts - 1) / parts;
+}
+
+// Час, коли викладач просить не ставити пар: день і номер пари; пара 0 означає весь день.
+using BusyTimes = QSet<QPair<int, int>>;
+
+inline bool containsTime(const BusyTimes &times, int day, int pair)
+{
+    return times.contains(qMakePair(day, 0)) || times.contains(qMakePair(day, pair));
 }
 
 enum class Entity { Group, Teacher, Classroom, Subject };
@@ -93,12 +133,15 @@ public:
     QList<SubjectItem> getSubjects();
     QList<BellItem> getBellSchedule();
 
-    bool saveGroup(int id, const QString &name, QString &outErrorMessage);
+    bool saveGroup(int id, const QString &name, int students, QString &outErrorMessage);
     bool saveTeacher(int id, const QString &fullName, const QString &department, QString &outErrorMessage);
     bool saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage);
     bool saveSubject(int id, const QString &name, const QString &colorHex, QString &outErrorMessage);
     bool deleteEntity(Entity entity, int id, QString &outErrorMessage);
     int countLessons(Entity entity, int id);  // потокова пара рахується один раз; -1, якщо запит не вдався
+
+    BusyTimes getTeacherBusyTimes(int teacherId);
+    bool saveTeacherBusyTimes(int teacherId, const BusyTimes &times, QString &outErrorMessage);
 
     int maxUsedPair();  // -1, якщо запит не вдався
     int maxWeekType();
@@ -141,6 +184,7 @@ private:
     void checkRead(const QSqlQuery &query);
     int countTables();
     bool createTables();
+    bool upgradeTables();
     bool seedInitialData(bool withDemoData);
     bool runSave(int id, const QString &insertSql, const QString &updateSql, const QVariantMap &values,
                  const QString &duplicateMessage, QString &outErrorMessage);

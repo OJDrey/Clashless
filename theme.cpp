@@ -184,9 +184,9 @@ QComboBox QAbstractItemView::item { min-height: 28px; padding: 0 8px; border-rad
 QComboBox QAbstractItemView::item:selected { background: @selection; color: @text; }
 
 QCheckBox { spacing: 8px; }
-QCheckBox::indicator, QListWidget::indicator { width: 16px; height: 16px; border: 1px solid @muted; border-radius: 4px; background: @base; }
-QCheckBox::indicator:hover, QCheckBox::indicator:focus, QListWidget::indicator:hover { border-color: @accent; }
-QCheckBox::indicator:checked, QListWidget::indicator:checked { background: @accent; border-color: @accent; image: url(:/icons/tick-@tick.svg); }
+QCheckBox::indicator, QListWidget::indicator, QTableWidget::indicator { width: 16px; height: 16px; border: 1px solid @muted; border-radius: 4px; background: @base; }
+QCheckBox::indicator:hover, QCheckBox::indicator:focus, QListWidget::indicator:hover, QTableWidget::indicator:hover { border-color: @accent; }
+QCheckBox::indicator:checked, QListWidget::indicator:checked, QTableWidget::indicator:checked { background: @accent; border-color: @accent; image: url(:/icons/tick-@tick.svg); }
 QCheckBox::indicator:disabled { border-color: @line; background: @window; }
 
 QListWidget { background: @base; color: @text; border: 1px solid @line; border-radius: 8px; padding: 4px; outline: none; }

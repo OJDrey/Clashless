@@ -1,9 +1,24 @@
 #include "addentrydialog.h"
 #include "theme.h"
 #include "lineicon.h"
+#include "scheduleanalysis.h"
 #include <QSet>
+#include <algorithm>
 
 namespace {
+constexpr int StudentsRole = Qt::UserRole + 1;
+constexpr int SubgroupsRole = Qt::UserRole + 2;
+
+QString roomLabel(const ClassroomItem &room) {
+    return QString("Ауд. %1 (місткість: %2)").arg(room.roomNumber, QString::number(room.capacity));
+}
+
+QStringList descriptions(const QList<ScheduleAnalyzer::Conflict> &remarks) {
+    QStringList texts;
+    for (const auto &r : remarks) texts << r.description;
+    return texts;
+}
+
 void selectData(QComboBox *combo, int value) {
     const int index = combo->findData(value);
     if (index >= 0) combo->setCurrentIndex(index);
@@ -14,7 +29,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     : QDialog(parent)
 {
     setWindowTitle(editRecordId > 0 ? "Редагування пари" : "Додати пару у розклад");
-    resize(440, 480);
+    resize(460, 540);
 
     auto &db = DatabaseManager::instance();
 
@@ -33,6 +48,8 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
         const bool isChecked = checked.contains(g.id);
         auto *item = new QListWidgetItem(g.name);
         item->setData(Qt::UserRole, g.id);
+        item->setData(StudentsRole, g.students);
+        item->setData(SubgroupsRole, g.subgroups);
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
         item->setCheckState(isChecked ? Qt::Checked : Qt::Unchecked);
         m_groupList->insertItem(isChecked ? checkedCount++ : m_groupList->count(), item);
@@ -43,6 +60,12 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     m_groupsHint->setTextFormat(Qt::PlainText);
     m_groupsHint->setWordWrap(true);
     ThemeManager::setRole(m_groupsHint, "secondary");
+
+    m_subgroupCombo = new QComboBox(this);
+    for (int s = 0; s <= MaxSubgroup; ++s) {
+        m_subgroupCombo->addItem(subgroupName(s), s);
+    }
+    selectData(m_subgroupCombo, hasExisting ? existing.subgroup : preset.subgroup);
     updateGroupsHint();
 
     m_dayCombo = new QComboBox(this);
@@ -70,7 +93,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
 
     m_roomCombo = new QComboBox(this);
     for (const auto &r : db.getClassrooms()) {
-        m_roomCombo->addItem(QString("Ауд. %1 (місткість: %2)").arg(r.roomNumber).arg(r.capacity), r.id);
+        m_roomCombo->addItem(roomLabel(r), r.id);
     }
 
     if (hasExisting) {
@@ -99,6 +122,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     groupsColumn->addWidget(m_groupList);
     groupsColumn->addWidget(m_groupsHint);
     formLayout->addRow("Групи:", groupsColumn);
+    formLayout->addRow("Підгрупа:", m_subgroupCombo);
     formLayout->addRow("День тижня:", m_dayCombo);
     formLayout->addRow("Номер пари:", m_pairCombo);
     formLayout->addRow("Цикл тижня:", m_weekTypeCombo);
@@ -125,15 +149,14 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
                          && m_groupList->count();
     m_saveBtn->setEnabled(hasData);
 
-    // Позначку перемикає клік по всьому рядку, а не лише по квадратику, який Qt перемикає сам.
-    connect(m_groupList, &QListWidget::itemPressed, this, [this](QListWidgetItem *item) {
-        m_pressedState = item->checkState();
-    });
+    // Позначку перемикає клік по всьому рядку. Квадратик Qt перемикає сам, і тоді itemChanged приходить раніше за itemClicked.
+    connect(m_groupList, &QListWidget::itemPressed, this, [this] { m_rowPressed = true; });
+    connect(m_groupList, &QListWidget::itemChanged, this, [this] { m_rowPressed = false; });
     connect(m_groupList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
-        if (item->checkState() == m_pressedState)
-            item->setCheckState(m_pressedState == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+        if (m_rowPressed) item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
     });
     connect(m_groupList, &QListWidget::itemChanged, this, &AddEntryDialog::updateGroupsHint);
+    connect(m_subgroupCombo, &QComboBox::currentIndexChanged, this, &AddEntryDialog::updateGroupsHint);
     connect(m_saveBtn, &QPushButton::clicked, this, &AddEntryDialog::onSaveClicked);
     connect(m_findRoomBtn, &QPushButton::clicked, this, &AddEntryDialog::onFindRoomClicked);
     connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
@@ -148,14 +171,57 @@ QList<int> AddEntryDialog::checkedGroups() const {
     return ids;
 }
 
+// Групи без указаної кількості студентів не враховано; тоді allKnown = false.
+int AddEntryDialog::plannedStudents(bool *allKnown) const {
+    int total = 0;
+    if (allKnown) *allKnown = true;
+    for (int i = 0; i < m_groupList->count(); ++i) {
+        const auto *item = m_groupList->item(i);
+        if (item->checkState() != Qt::Checked) continue;
+        const int students = studentsOnLesson(item->data(StudentsRole).toInt(), item->data(SubgroupsRole).toInt(),
+                                              m_subgroupCombo->currentData().toInt());
+        if (students == 0 && allKnown) *allKnown = false;
+        total += students;
+    }
+    return total;
+}
+
+// Записи, якими стане пара, з усім потрібним для перевірки місць і побажань викладача.
+QList<ScheduleRecord> AddEntryDialog::plannedRecords(const ScheduleRecord &lesson) const {
+    auto &db = DatabaseManager::instance();
+    ScheduleRecord common = lesson;
+    common.teacherName = m_teacherCombo->currentText();
+    common.teacherUnavailable = containsTime(db.getTeacherBusyTimes(lesson.teacherId), lesson.dayOfWeek, lesson.pairNumber);
+    for (const auto &room : db.getClassrooms()) {
+        if (room.id != lesson.classroomId) continue;
+        common.roomNumber = room.roomNumber;
+        common.roomCapacity = room.capacity;
+    }
+
+    QList<ScheduleRecord> records;
+    for (int i = 0; i < m_groupList->count(); ++i) {
+        const auto *item = m_groupList->item(i);
+        if (item->checkState() != Qt::Checked) continue;
+        ScheduleRecord r = common;
+        r.groupId = item->data(Qt::UserRole).toInt();
+        r.groupName = item->text();
+        r.students = studentsOnLesson(item->data(StudentsRole).toInt(), item->data(SubgroupsRole).toInt(), lesson.subgroup);
+        records.append(r);
+    }
+    return records;
+}
+
 void AddEntryDialog::updateGroupsHint() {
     QStringList names;
     for (int i = 0; i < m_groupList->count(); ++i) {
         const auto *item = m_groupList->item(i);
         if (item->checkState() == Qt::Checked) names << item->text();
     }
-    m_groupsHint->setText(names.size() > 1 ? "Потік: " + names.join(", ")
-                                           : QString("Для потокової пари позначте кілька груп"));
+    bool allKnown = true;
+    const int students = plannedStudents(&allKnown);
+    QString text = names.size() > 1 ? "Потік: " + names.join(", ") : QString("Для потокової пари позначте кілька груп");
+    if (students > 0) text += QString(". Студентів: %1%2").arg(allKnown ? "" : "щонайменше ").arg(students);
+    m_groupsHint->setText(text);
 }
 
 void AddEntryDialog::onSaveClicked() {
@@ -169,6 +235,7 @@ void AddEntryDialog::onSaveClicked() {
     lesson.dayOfWeek = m_dayCombo->currentIndex() + 1;
     lesson.pairNumber = m_pairCombo->currentData().toInt();
     lesson.weekType = m_weekTypeCombo->currentData().toInt();
+    lesson.subgroup = m_subgroupCombo->currentData().toInt();
     lesson.subjectId = m_subjectCombo->currentData().toInt();
     lesson.teacherId = m_teacherCombo->currentData().toInt();
     lesson.classroomId = m_roomCombo->currentData().toInt();
@@ -197,9 +264,16 @@ void AddEntryDialog::onSaveClicked() {
     auto &db = DatabaseManager::instance();
     db.clearReadError();
     QStringList joined;
+    QList<ScheduleRecord> planned = plannedRecords(lesson);
     for (const auto &r : db.getLessonRecords(lesson)) {
-        if (!groupIds.contains(r.groupId) && !replacedIds.contains(r.id)) joined << r.groupName;
+        if (groupIds.contains(r.groupId) || replacedIds.contains(r.id)) continue;
+        joined << r.groupName;
+        planned << r;
     }
+    QStringList groupNames;
+    for (const auto &r : planned) groupNames << r.groupName;
+    sortNames(groupNames);
+    planned.first().groupNames = groupNames;
     if (!db.readError().isEmpty()) {
         Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
         return;
@@ -207,6 +281,18 @@ void AddEntryDialog::onSaveClicked() {
     if (!joined.isEmpty()
         && Messages::question(this, "Потокова пара", "Така сама пара в цей час уже є в розкладі: " + joined.join(", ")
                                                          + ". Об'єднати групи в потік?") != QMessageBox::Yes) {
+        return;
+    }
+
+    // Про зауваження, які ця пара вже мала в той самий час, удруге не питаємо.
+    const QStringList accepted = descriptions(ScheduleAnalyzer::findRemarks(m_records));
+    const bool sameTime = !m_records.isEmpty() && m_records.first().dayOfWeek == lesson.dayOfWeek
+                          && m_records.first().pairNumber == lesson.pairNumber;
+    QStringList remarks = descriptions(ScheduleAnalyzer::findRemarks(planned));
+    if (sameTime) remarks.removeIf([&accepted](const QString &text) { return accepted.contains(text); });
+    if (!remarks.isEmpty()
+        && Messages::choose(this, "Зауваження", remarks.join(kNewLine) + kNewLine + kNewLine + "Зберегти пару попри це?",
+                            {"Зберегти"}) != 0) {
         return;
     }
 
@@ -224,7 +310,7 @@ void AddEntryDialog::onFindRoomClicked() {
     // Власна аудиторія пари вільна для неї самої, хоч її займають записи всіх груп потоку.
     QList<int> ownIds;
     for (const auto &r : m_records) ownIds << r.id;
-    const auto rooms = db.getFreeClassrooms(
+    auto rooms = db.getFreeClassrooms(
         m_dayCombo->currentIndex() + 1, m_pairCombo->currentData().toInt(),
         m_weekTypeCombo->currentData().toInt(), ownIds);
 
@@ -237,14 +323,19 @@ void AddEntryDialog::onFindRoomClicked() {
         return;
     }
 
+    // Спершу аудиторії, де вистачить місць, від найменшої; замалі лишаються в кінці списку.
+    const int students = plannedStudents();
+    std::stable_partition(rooms.begin(), rooms.end(), [students](const ClassroomItem &r) { return r.capacity >= students; });
+
     QStringList labels;
     for (const auto &r : rooms) {
-        labels << QString("Ауд. %1 (місткість: %2)").arg(r.roomNumber).arg(r.capacity);
+        labels << roomLabel(r) + (r.capacity < students ? " - замала" : "");
     }
 
     bool ok = false;
     const QString chosen = QInputDialog::getItem(this, "Вільні аудиторії",
-                                                 "Оберіть аудиторію (від найменшої місткості):", labels, 0, false, &ok);
+                                                 students > 0 ? QString("Оберіть аудиторію (студентів: %1):").arg(students)
+                                                              : QString("Оберіть аудиторію (від найменшої місткості):"), labels, 0, false, &ok);
     if (!ok) return;
 
     selectData(m_roomCombo, rooms.at(qMax(0, labels.indexOf(chosen))).id);

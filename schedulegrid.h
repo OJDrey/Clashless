@@ -1,6 +1,7 @@
 #ifndef SCHEDULEGRID_H
 #define SCHEDULEGRID_H
 
+#include <QHash>
 #include <QTableWidget>
 #include <QSet>
 #include <QStyledItemDelegate>
@@ -14,7 +15,8 @@ class LessonDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
-    QSet<int> windows;
+    QHash<int, QString> windows;  // напис вікна за клітинкою; поруч із парою іншої підгрупи він займає окрему картку
+    QSet<int> unavailable;        // клітинки, у які викладач просив не ставити пар
     int todayColumn = -1;
     int currentRow = -1;
 
@@ -37,7 +39,7 @@ public:
 
     void setBells(const QList<BellItem> &bells);
     void showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
-                     bool showWindows, int weekType);
+                     bool showWindows, int weekType, const BusyTimes &unavailable = {});
     void refreshHighlight();
 
     int windowsCount() const { return m_windowsCount; }

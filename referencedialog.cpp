@@ -42,6 +42,11 @@ ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
     topBtnLayout->addWidget(m_addBtn);
     topBtnLayout->addWidget(m_editBtn);
     topBtnLayout->addWidget(m_deleteBtn);
+    if (m_config.extra) {
+        auto *extraBtn = new QPushButton(LineIcon::get("calendar"), m_config.extraText, this);
+        topBtnLayout->addWidget(extraBtn);
+        connect(extraBtn, &QPushButton::clicked, this, &ReferenceDialog::onExtraClicked);
+    }
     topBtnLayout->addStretch(1);
 
     auto *mainLayout = new QVBoxLayout(this);
@@ -128,8 +133,9 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
 
         if (field.type == ReferenceField::Number) {
             auto *spin = new QSpinBox(&dlg);
-            spin->setRange(1, 500);
-            spin->setValue(value.toInt() > 0 ? value.toInt() : 30);
+            spin->setRange(field.minimum, 500);
+            if (field.minimum == 0) spin->setSpecialValueText("не вказано");
+            spin->setValue(value.toInt() > 0 ? value.toInt() : field.minimum == 0 ? 0 : 30);
             form->addRow(field.label + ":", spin);
             getters.append([spin] { return QString::number(spin->value()); });
         } else if (field.type == ReferenceField::Color) {
@@ -231,6 +237,15 @@ void ReferenceDialog::onDeleteClicked() {
     } else {
         Messages::critical(this, "Помилка", error);
     }
+}
+
+void ReferenceDialog::onExtraClicked() {
+    const int id = currentId();
+    if (id <= 0) {
+        Messages::information(this, "Інформація", "Спершу оберіть запис у таблиці.");
+        return;
+    }
+    m_config.extra(id, currentValues().value(0), this);
 }
 
 void ReferenceDialog::onImportClicked() {

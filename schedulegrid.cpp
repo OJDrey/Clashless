@@ -56,20 +56,17 @@ void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bo
     const int lines = qBound(1, text.height() / lineHeight, 3);
 
     QStringList details;
-    if (lines == 2) details << QStringList{data.value(3), data.value(4)}.join(dot);
-    else if (lines == 3) details << data.value(3) << data.value(4);
-    if (!tag.isEmpty() && !details.isEmpty()) details.last().prepend(tag + dot);
-    QString title = data.value(2);
-    if (lines == 1) {
-        if (!tag.isEmpty()) title.prepend(tag + dot);
-    }
+    if (lines == 2) details << data.value(3) + dot + data.value(4);
+    else if (lines == 3) details << data.value(3) << (tag.isEmpty() ? QString() : tag + dot) + data.value(4);
+    const QString title = (lines == 1 && !tag.isEmpty() ? tag + dot : QString()) + data.value(2);
+    // Праворуч від назви: у картці з одного рядка місце, а з двох - тиждень і підгрупа.
+    const QString corner = lines == 1 ? data.value(5) : lines == 2 ? tag : QString();
 
     QRect line(text.left(), text.top() + (text.height() - lines * lineHeight) / 2, text.width(), lineHeight);
-    if (lines == 1) {
-        const QString place = data.value(5);
+    if (!corner.isEmpty()) {
         painter->setPen(detailColor);
-        painter->drawText(line, Qt::AlignRight | Qt::AlignVCenter, place);
-        line.setWidth(qMax(0, line.width() - QFontMetrics(plain).horizontalAdvance(place) - 8));
+        painter->drawText(line, Qt::AlignRight | Qt::AlignVCenter, corner);
+        line.setWidth(qMax(0, line.width() - QFontMetrics(plain).horizontalAdvance(corner) - 8));
     }
     const auto draw = [&](const QString &value, const QFont &font, const QColor &color) {
         painter->setFont(font);
@@ -78,8 +75,21 @@ void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bo
         line.translate(0, lineHeight);
     };
     draw(title, semibold, titleColor);
+    line.setWidth(text.width());
     for (const QString &detail : details) draw(detail, plain, detailColor);
     painter->setFont(plain);
+}
+}
+
+namespace {
+void paintHatch(QPainter *painter, const QRect &area, const QString &text, const QColor &color) {
+    QColor hatch = color;
+    hatch.setAlpha(70);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(QBrush(hatch, Qt::BDiagPattern));
+    painter->drawRoundedRect(area, 8, 8);
+    painter->setPen(color);
+    painter->drawText(area, Qt::AlignCenter, text);
 }
 }
 
@@ -108,24 +118,18 @@ void LessonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     const QRect area = option.rect.adjusted(CellMargin, CellMargin, -CellMargin - 1, -CellMargin - 1);
     const QVariantList cards = index.data(CardsRole).toList();
     const bool muted = index.data(StateRole).toInt() == FilteredOutCell;
-    const int count = static_cast<int>(cards.size());
+    const int cell = key(index.row(), index.column());
+    const QString window = windows.value(cell);
+    const int count = static_cast<int>(cards.size()) + (window.isEmpty() ? 0 : 1);
     for (int i = 0; i < count; ++i) {
         const int available = area.height() - (count - 1) * CardGap;
         const int top = area.top() + i * available / count + i * CardGap;
         const int bottom = area.top() + (i + 1) * available / count + i * CardGap;
-        paintCard(painter, QRect(area.left(), top, area.width(), bottom - top), cards[i].toStringList(), muted);
+        const QRect card(area.left(), top, area.width(), bottom - top);
+        if (i < cards.size()) paintCard(painter, card, cards[i].toStringList(), muted);
+        else paintHatch(painter, card, window, ThemePalette::errorColor(palette));
     }
-
-    if (windows.contains(key(index.row(), index.column()))) {
-        const QColor color = ThemePalette::errorColor(palette);
-        QColor hatch = color;
-        hatch.setAlpha(70);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(QBrush(hatch, Qt::BDiagPattern));
-        painter->drawRoundedRect(area, 8, 8);
-        painter->setPen(color);
-        painter->drawText(area, Qt::AlignCenter, "вікно");
-    }
+    if (count == 0 && unavailable.contains(cell)) paintHatch(painter, area, "недоступно", palette.color(QPalette::PlaceholderText));
 
     // Вибрану клітинку видно завжди: саме з неї «Видалити пару» бере заняття.
     if (option.state & QStyle::State_Selected) {
@@ -189,9 +193,10 @@ void ScheduleGrid::refreshHighlight() {
 }
 
 void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
-                               bool showWindows, int weekType) {
+                               bool showWindows, int weekType, const BusyTimes &unavailable) {
     clearContents();
     m_delegate->windows.clear();
+    m_delegate->unavailable.clear();
     m_windowsCount = 0;
 
     QMap<QPair<int, int>, QList<ScheduleRecord>> cells;
@@ -216,7 +221,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
             lines << recordText(rec, mode);
             labels << recordTitle(rec) + " — " + recordDetails(rec, mode);
             ids << rec.id;
-            cards << QVariant(QStringList{rec.colorHex, weekTag(rec.weekType), rec.subjectName} + recordPlace(rec, mode) + QStringList{recordShortPlace(rec, mode)});
+            cards << QVariant(QStringList{rec.colorHex, cardTag(rec), rec.subjectName} + recordPlace(rec, mode) + QStringList{recordShortPlace(rec, mode)});
             if (filterActive && filter.matches(rec)) anyMatch = true;
         }
 
@@ -231,15 +236,30 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
         setItem(row, col, item);
     }
 
-    verticalHeader()->setMinimumSectionSize(LessonDelegate::cellHeight(fontMetrics(), mostLessons));
-
     if (showWindows) {
-        const auto windows = ScheduleAnalyzer::findWindows(records, weekType);
+        const auto windows = mode == ViewMode::Group ? ScheduleAnalyzer::findGroupWindows(records, weekType)
+                                                     : ScheduleAnalyzer::findWindows(records, weekType);
         m_windowsCount = windows.size();
+        QMap<int, QStringList> subgroups;
         for (const auto &w : windows) {
-            m_delegate->windows.insert(LessonDelegate::key(w.pair - 1, w.day - 1));
+            const int cell = LessonDelegate::key(w.pair - 1, w.day - 1);
+            if (w.subgroup > 0) subgroups[cell] << QString::number(w.subgroup);
+            else m_delegate->windows.insert(cell, "вікно");
+        }
+        for (auto it = subgroups.constBegin(); it != subgroups.constEnd(); ++it) {
+            m_delegate->windows.insert(it.key(), "вікно: " + it.value().join(", ") + " підгр.");
+        }
+        for (auto it = cells.constBegin(); it != cells.constEnd(); ++it) {
+            if (!m_delegate->windows.contains(LessonDelegate::key(it.key().first, it.key().second))) continue;
+            mostLessons = qMax(mostLessons, static_cast<int>(ScheduleAnalyzer::mergeStreams(it.value()).size()) + 1);
         }
     }
+    for (int row = 0; row < m_bells.size(); ++row) {
+        for (int day = 1; day <= DaysCount; ++day) {
+            if (containsTime(unavailable, day, m_bells[row].pairNumber)) m_delegate->unavailable.insert(LessonDelegate::key(row, day - 1));
+        }
+    }
+    verticalHeader()->setMinimumSectionSize(LessonDelegate::cellHeight(fontMetrics(), mostLessons));
     viewport()->update();
 }
 

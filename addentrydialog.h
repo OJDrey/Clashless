@@ -17,6 +17,7 @@ struct EntryPreset {
     int day = 0;
     int pair = 0;
     int weekType = 0;
+    int subgroup = 0;
     int teacherId = 0;
     int classroomId = 0;
 };
@@ -35,11 +36,14 @@ private slots:
 
 private:
     QList<int> checkedGroups() const;
+    QList<ScheduleRecord> plannedRecords(const ScheduleRecord &lesson) const;
+    int plannedStudents(bool *allKnown = nullptr) const;
 
     QList<ScheduleRecord> m_records;  // наявні записи пари, по одному на групу; порожньо для нової
     QListWidget *m_groupList;
     QLabel *m_groupsHint;
-    Qt::CheckState m_pressedState = Qt::Unchecked;
+    bool m_rowPressed = false;
+    QComboBox *m_subgroupCombo;
     QComboBox *m_dayCombo;
     QComboBox *m_pairCombo;
     QComboBox *m_weekTypeCombo;

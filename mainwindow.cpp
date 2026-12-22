@@ -8,6 +8,7 @@
 #include "importscheduledialog.h"
 #include "conflictreportdialog.h"
 #include "roomloaddialog.h"
+#include "teacherwishesdialog.h"
 #include "workloaddialog.h"
 #include "version.h"
 #include "weekcycle.h"
@@ -46,16 +47,23 @@ ReferenceConfig makeConfig(const QString &title,
 ReferenceConfig groupsConfig()
 {
     return makeConfig("Керування групами",
-        {{"Назва групи", ReferenceField::Text}},
+        {{"Назва групи", ReferenceField::Text}, {"Кількість студентів", ReferenceField::Number, 0}},
         Entity::Group,
         [] {
             QList<ReferenceRow> rows;
             for (const auto &g : DatabaseManager::instance().getGroups())
-                rows.append(ReferenceRow{g.id, {g.name}});
+                rows.append(ReferenceRow{g.id, {g.name, g.students > 0 ? QString::number(g.students) : QString()}});
             return rows;
         },
         [](int id, const QStringList &v, QString &error) {
-            return DatabaseManager::instance().saveGroup(id, v[0], error);
+            const QString count = v[1].trimmed();
+            bool ok = true;
+            const int students = count.isEmpty() ? 0 : count.toInt(&ok);
+            if (!ok || students < 0 || students > 500) {
+                error = QString("Невірна кількість студентів «%1». Вкажіть число до 500 або нічого.").arg(count);
+                return false;
+            }
+            return DatabaseManager::instance().saveGroup(id, v[0], students, error);
         });
 }
 
@@ -77,7 +85,7 @@ ReferenceConfig subjectsConfig()
 
 ReferenceConfig teachersConfig()
 {
-    return makeConfig("Керування викладачами",
+    ReferenceConfig config = makeConfig("Керування викладачами",
         {{"ПІБ викладача", ReferenceField::Text}, {"Кафедра", ReferenceField::Text}},
         Entity::Teacher,
         [] {
@@ -89,6 +97,11 @@ ReferenceConfig teachersConfig()
         [](int id, const QStringList &v, QString &error) {
             return DatabaseManager::instance().saveTeacher(id, v[0], v[1], error);
         });
+    config.extraText = "Побажання...";
+    config.extra = [](int id, const QString &name, QWidget *parent) {
+        TeacherWishesDialog::showFor(id, name, parent);
+    };
+    return config;
 }
 
 ReferenceConfig classroomsConfig()
@@ -387,9 +400,10 @@ void MainWindow::showSchedule() {
 
     m_records = id > 0 ? DatabaseManager::instance().getScheduleForEntity(entityOf(mode), id, week)
                        : QList<ScheduleRecord>();
+    const auto unavailable = id > 0 && mode == ViewMode::Teacher ? DatabaseManager::instance().getTeacherBusyTimes(id) : BusyTimes();
 
     const bool windows = m_windowsCheck->isChecked() && mode != ViewMode::Classroom;
-    m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week);
+    m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week, unavailable);
     m_windowsLabel->setText(windows ? QString("Вікон: %1").arg(m_grid->windowsCount()) : QString());
     updateCurrentWeekInfo();
 
@@ -434,6 +448,14 @@ EntryPreset MainWindow::presetForCell(int row, int column) const {
     QList<ScheduleRecord> inCell;
     for (const auto &r : m_records) {
         if (r.dayOfWeek == preset.day && r.pairNumber == preset.pair) inCell.append(r);
+    }
+    // Поруч із парою підгрупи найчастіше додають паралельну пару іншої.
+    const auto parallel = currentMode() == ViewMode::Group ? ScheduleAnalyzer::suggestedParallel(inCell)
+                                                           : ScheduleAnalyzer::ParallelLesson();
+    if (parallel.subgroup > 0) {
+        preset.weekType = parallel.weekType;
+        preset.subgroup = parallel.subgroup;
+        return preset;
     }
     preset.weekType = ScheduleAnalyzer::suggestedWeek(inCell, m_weekFilterCombo->currentData().toInt(),
                                                       ScheduleAnalyzer::cycleLength(DatabaseManager::instance().maxWeekType()));

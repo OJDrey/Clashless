@@ -31,7 +31,7 @@ ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
     m_createCheck = new QCheckBox("Створювати відсутні групи, предмети, викладачів та аудиторії", this);
     m_createCheck->setChecked(true);
 
-    const QStringList headers = {"Рядок", "Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Статус"};
+    const QStringList headers = {"Рядок", "Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Підгрупа", "Статус"};
     m_tableWidget = new QTableWidget(0, headers.size(), this);
     m_tableWidget->setHorizontalHeaderLabels(headers);
     m_tableWidget->verticalHeader()->hide();
@@ -121,10 +121,12 @@ void ImportScheduleDialog::refreshPreview() {
 
         ok ? ++ready : ++broken;
 
+        // Короткі тиждень і підгрупа, щоб статус рядка лишався на екрані.
+        const QString subgroup = row.record.subgroup > 0 ? QString::number(row.record.subgroup) : QString();
         const QStringList cells = {
             QString::number(row.sourceRow), row.groupName, scheduleDayNames().value(row.record.dayOfWeek - 1),
-            QString::number(row.record.pairNumber), weekTypeName(row.record.weekType),
-            row.subjectName, row.teacherName, row.roomName, status
+            QString::number(row.record.pairNumber), weekTypeName(row.record.weekType).section(" (", 0, 0),
+            row.subjectName, row.teacherName, row.roomName, subgroup, status
         };
         const QColor statusColor = ok ? ThemePalette::successColor(palette()) : ThemePalette::errorColor(palette());
         for (int c = 0; c < cells.size(); ++c) {

@@ -12,6 +12,7 @@ struct ReferenceField {
     enum Type { Text, Number, Color };
     QString label;
     Type type = Text;
+    int minimum = 1;  // для чисел; 0 означає, що значення можна не вказувати
 };
 
 struct ReferenceRow {
@@ -26,6 +27,8 @@ struct ReferenceConfig {
     std::function<bool(int, const QStringList &, QString &)> save;
     std::function<bool(int, QString &)> remove;
     std::function<int(int)> usage;
+    QString extraText;  // додаткова дія з вибраним записом; порожньо, якщо її немає
+    std::function<void(int, const QString &, QWidget *)> extra;
 };
 
 class ReferenceDialog : public QDialog {
@@ -38,6 +41,7 @@ private slots:
     void onAddClicked();
     void onEditClicked();
     void onDeleteClicked();
+    void onExtraClicked();
     void onImportClicked();
     void onExportClicked();
 

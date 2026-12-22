@@ -18,6 +18,7 @@ inline constexpr int MaxPairNumber = 100;
 struct Slot {
     int day = 0;
     int pair = 0;
+    int subgroup = 0;  // чиє це вікно; 0, якщо всієї групи або викладача
 };
 
 struct Load {
@@ -65,6 +66,37 @@ inline int suggestedWeek(const QList<ScheduleRecord> &inCell, int filterWeek, in
     return filterWeek;
 }
 
+inline bool weeksOverlap(const ScheduleRecord &a, const ScheduleRecord &b) {
+    return a.weekType == 0 || b.weekType == 0 || a.weekType == b.weekType;
+}
+
+inline bool subgroupsOverlap(const ScheduleRecord &a, const ScheduleRecord &b) {
+    return a.subgroup == 0 || b.subgroup == 0 || a.subgroup == b.subgroup;
+}
+
+struct ParallelLesson {
+    int weekType = 0;
+    int subgroup = 0;  // 0, якщо доповнювати нічого
+};
+
+// Пара іншої підгрупи поруч із наявною в клітинці групи: на той самий тиждень, для першої вільної підгрупи.
+inline ParallelLesson suggestedParallel(const QList<ScheduleRecord> &inCell) {
+    int parts = 2;
+    for (const auto &r : inCell) parts = qMax(parts, r.subgroup);
+    for (const auto &own : inCell) {
+        if (own.subgroup == 0) continue;
+        for (int subgroup = 1; subgroup <= parts; ++subgroup) {
+            ScheduleRecord other = own;
+            other.subgroup = subgroup;
+            const bool free = std::none_of(inCell.cbegin(), inCell.cend(), [&other](const ScheduleRecord &r) {
+                return weeksOverlap(r, other) && subgroupsOverlap(r, other);
+            });
+            if (free) return {own.weekType, subgroup};
+        }
+    }
+    return {};
+}
+
 inline QList<Slot> findWindows(const QList<ScheduleRecord> &records, int weekType) {
     QMap<int, QSet<int>> pairsByDay;
     for (const auto &r : records) {
@@ -86,6 +118,35 @@ inline QList<Slot> findWindows(const QList<ScheduleRecord> &records, int weekTyp
     return windows;
 }
 
+// Вікна групи. Кожна підгрупа має свій розклад: пари всієї групи та власні, тому шукаємо окремо для кожної.
+// Підгруп щонайменше дві: друга може не мати своїх пар цього тижня, і тоді під час пари першої в неї вікно.
+inline QList<Slot> findGroupWindows(const QList<ScheduleRecord> &records, int weekType) {
+    int subgroups = 0;
+    for (const auto &r : records) {
+        if (r.subgroup > 0) subgroups = qMax(subgroups, qMax(2, r.subgroup));
+    }
+    if (subgroups == 0) return findWindows(records, weekType);
+
+    QMap<QPair<int, int>, QList<int>> missing;
+    for (int subgroup = 1; subgroup <= subgroups; ++subgroup) {
+        QList<ScheduleRecord> own;
+        for (const auto &r : records) {
+            if (r.subgroup == 0 || r.subgroup == subgroup) own.append(r);
+        }
+        for (const Slot &w : findWindows(own, weekType)) missing[qMakePair(w.day, w.pair)].append(subgroup);
+    }
+
+    QList<Slot> windows;
+    for (auto it = missing.constBegin(); it != missing.constEnd(); ++it) {
+        if (it.value().size() == subgroups) {
+            windows.append(Slot{it.key().first, it.key().second});
+            continue;
+        }
+        for (int subgroup : it.value()) windows.append(Slot{it.key().first, it.key().second, subgroup});
+    }
+    return windows;
+}
+
 inline QMap<int, double> pairHours(const QList<BellItem> &bells) {
     QMap<int, double> hours;
     for (const auto &b : bells) {
@@ -102,6 +163,7 @@ struct Conflict {
     int pair = 0;
     QString description;
     int groupId = 0;
+    bool remark = false;  // не помилка: замала аудиторія або незручний для викладача час
 };
 
 struct RoomLoad {
@@ -109,12 +171,43 @@ struct RoomLoad {
     double percent = 0;
 };
 
-inline bool weeksOverlap(const ScheduleRecord &a, const ScheduleRecord &b) {
-    return a.weekType == 0 || b.weekType == 0 || a.weekType == b.weekType;
+inline QString groupsText(const ScheduleRecord &r) {
+    const QString subgroup = r.subgroup > 0 ? QString(" (%1 підгр.)").arg(r.subgroup) : QString();
+    return (isStream(r) ? "потік " : "група ") + lessonGroups(r) + subgroup;
+}
+
+// Зауваження до однієї пари; records - її записи, по одному на групу.
+inline QList<Conflict> findRemarks(const QList<ScheduleRecord> &records) {
+    QList<Conflict> remarks;
+    if (records.isEmpty()) return remarks;
+    const ScheduleRecord &lesson = records.first();
+
+    int students = 0;
+    bool allKnown = true;
+    QSet<int> counted;
+    for (const auto &r : records) {
+        if (counted.contains(r.groupId)) continue;
+        counted.insert(r.groupId);
+        students += r.students;
+        allKnown = allKnown && r.students > 0;
+    }
+    if (lesson.roomCapacity > 0 && students > lesson.roomCapacity) {
+        remarks.append(Conflict{"Місткість", lesson.dayOfWeek, lesson.pairNumber,
+                                QString("Аудиторія %1 замала: місць %2, а студентів %3 (%4).")
+                                    .arg(lesson.roomNumber, QString::number(lesson.roomCapacity),
+                                         (allKnown ? "" : "щонайменше ") + QString::number(students), groupsText(lesson)),
+                                lesson.groupId, true});
+    }
+    if (lesson.teacherUnavailable) {
+        remarks.append(Conflict{"Побажання", lesson.dayOfWeek, lesson.pairNumber,
+                                QString("%1 просить не ставити пари в цей час (%2).").arg(lesson.teacherName, groupsText(lesson)),
+                                lesson.groupId, true});
+    }
+    return remarks;
 }
 
 inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const QList<BellItem> &bells) {
-    QList<Conflict> result;
+    QList<Conflict> result, remarks;
 
     QSet<int> knownPairs;
     for (const auto &b : bells) {
@@ -131,10 +224,6 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
                                    r.groupId});
         }
     }
-
-    const auto groupsText = [](const ScheduleRecord &r) {
-        return (isStream(r) ? "потік " : "група ") + lessonGroups(r);
-    };
 
     for (auto it = bySlot.constBegin(); it != bySlot.constEnd(); ++it) {
         const auto &list = it.value();
@@ -173,16 +262,24 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
                 const auto &a = list[i];
                 const auto &b = list[j];
                 if (!weeksOverlap(a, b)) continue;
-                if (a.groupId == b.groupId) {
+                if (a.groupId == b.groupId && subgroupsOverlap(a, b)) {
                     result.append(Conflict{"Група", day, pair,
                                            QString("Група %1 має дві пари одночасно: «%2» та «%3».%4")
-                                               .arg(a.groupName, a.subjectName, b.subjectName, weekNote(a, b)),
+                                               .arg(groupLabel(a.groupName, qMax(a.subgroup, b.subgroup)), a.subjectName, b.subjectName, weekNote(a, b)),
                                            a.groupId});
                 }
             }
         }
+
+        for (const auto &lesson : lessons) {
+            QList<ScheduleRecord> parts;
+            for (const auto &r : list) {
+                if (sameLesson(r, lesson)) parts.append(r);
+            }
+            remarks += findRemarks(parts);
+        }
     }
-    return result;
+    return result + remarks;
 }
 
 inline RoomLoad computeRoomLoad(const QList<ScheduleRecord> &records, int pairsPerDay, int weekType, int cycle) {

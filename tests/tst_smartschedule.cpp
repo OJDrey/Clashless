@@ -189,13 +189,13 @@ private slots:
         QString err;
         QVERIFY(!db.saveTeacher(0, "Марцюк О. В.", "X", err));
         QVERIFY(err.contains("вже існує"));
-        QVERIFY(!db.saveGroup(0, "КІ-106", err));
+        QVERIFY(!db.saveGroup(0, "КІ-106", 0, err));
         QVERIFY(!db.saveSubject(0, "Бази даних", "#FFFFFF", err));
         QVERIFY(!db.saveClassroom(0, "201", 10, err));
     }
     void T11_emptyAndInvalidInput() {
         QString err;
-        QVERIFY(!db.saveGroup(0, "   ", err));
+        QVERIFY(!db.saveGroup(0, "   ", 0, err));
         QVERIFY(!db.saveTeacher(0, "", "", err));
         QVERIFY(!db.addScheduleRecord(rec(0, 1, 1, 1, 1), err));
         QVERIFY(!db.deleteEntity(Entity::Group, 0, err));
@@ -203,7 +203,7 @@ private slots:
     void T12_sqlInjectionTreatedAsData() {
         QString err;
         const QString evil = "x'); DROP TABLE schedule;--";
-        QVERIFY2(db.saveGroup(0, evil, err), qPrintable(err));
+        QVERIFY2(db.saveGroup(0, evil, 0, err), qPrintable(err));
         QVERIFY(count("SELECT COUNT(*) FROM groups WHERE name = '" + QString(evil).replace("'", "''") + "'") == 1);
         QVERIFY(count("SELECT COUNT(*) FROM schedule") >= 0);
     }
@@ -657,8 +657,8 @@ private slots:
     }
     void T49_exactNameWins() {
         QString err;
-        QVERIFY2(db.saveGroup(0, "КІ-106а", err), qPrintable(err));
-        QVERIFY2(db.saveGroup(0, "КІ-106А", err), qPrintable(err));
+        QVERIFY2(db.saveGroup(0, "КІ-106а", 0, err), qPrintable(err));
+        QVERIFY2(db.saveGroup(0, "КІ-106А", 0, err), qPrintable(err));
         for (const QString name : {"КІ-106а", "КІ-106А"}) {
             auto parsed = ScheduleImporter::parse({{name, "1", "1", "0", "Бази даних", "Марцюк О. В.", "201"}});
             ScheduleImporter::resolveReferences(parsed);
@@ -724,7 +724,7 @@ private slots:
             QVERIFY(!db.transactionActive());
         }
         QSqlDatabase::removeDatabase("reader");
-        QVERIFY2(db.saveGroup(0, "НОВА", err), qPrintable(err));
+        QVERIFY2(db.saveGroup(0, "НОВА", 0, err), qPrintable(err));
         db.closeDatabase();
         QVERIFY(db.connectToDatabase(m_path));
         QCOMPARE(count("SELECT COUNT(*) FROM groups WHERE name='НОВА'"), 1);
@@ -1334,6 +1334,386 @@ private slots:
         QCoreApplication::setApplicationVersion(previousVersion);
     }
 
+    void T85_oldDatabaseIsUpgraded() {
+        // База в тому вигляді, у якому її створювала версія 1.10.0.
+        const QString old = m_dir.filePath("v1100.db");
+        QFile::remove(old);
+        {
+            QSqlDatabase base = QSqlDatabase::addDatabase("QSQLITE", "old");
+            base.setDatabaseName(old);
+            QVERIFY(base.open());
+            QSqlQuery q(base);
+            for (const char *sql : {
+                     "CREATE TABLE groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)",
+                     "CREATE TABLE teachers (id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT NOT NULL, department TEXT)",
+                     "CREATE TABLE classrooms (id INTEGER PRIMARY KEY AUTOINCREMENT, room_number TEXT NOT NULL UNIQUE, "
+                     "capacity INTEGER NOT NULL DEFAULT 30 CHECK(capacity > 0))",
+                     "CREATE TABLE subjects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, color_hex TEXT)",
+                     "CREATE TABLE bells (pair_number INTEGER PRIMARY KEY, start_time TEXT NOT NULL, end_time TEXT NOT NULL)",
+                     "CREATE TABLE schedule (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                     "group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, "
+                     "subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE, "
+                     "teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE, "
+                     "classroom_id INTEGER NOT NULL REFERENCES classrooms(id) ON DELETE CASCADE, "
+                     "day_of_week INTEGER NOT NULL, pair_number INTEGER NOT NULL, week_type INTEGER NOT NULL DEFAULT 0)",
+                     "CREATE UNIQUE INDEX uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type)",
+                     "INSERT INTO groups (name) VALUES ('Стара-1'), ('Стара-2')",
+                     "INSERT INTO teachers (full_name, department) VALUES ('Перший П. П.', 'К1'), ('Другий Д. Д.', 'К2')",
+                     "INSERT INTO classrooms (room_number, capacity) VALUES ('1', 10), ('2', 20)",
+                     "INSERT INTO subjects (name, color_hex) VALUES ('Предмет', '#123456')",
+                     "INSERT INTO bells VALUES (1, '08:30', '09:50'), (2, '10:10', '11:30')",
+                     "INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type) "
+                     "VALUES (1, 1, 1, 1, 1, 1, 0), (2, 1, 2, 2, 3, 2, 1)"})
+                QVERIFY2(q.exec(sql), qPrintable(q.lastError().text()));
+            q.finish();
+            base.close();
+        }
+        QSqlDatabase::removeDatabase("old");
+        const QString backup = m_dir.filePath("v1100-backup.db");
+        QFile::remove(backup);
+        QVERIFY(QFile::copy(old, backup));
+
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(old));
+        const auto check = [this] {
+            const auto records = db.getAllScheduleRecords();
+            QCOMPARE(records.size(), 2);
+            QCOMPARE(records[1].groupName, QString("Стара-2"));
+            QCOMPARE(records[1].teacherName, QString("Другий Д. Д."));
+            QCOMPARE(records[1].weekType, 1);
+            QCOMPARE(records[1].subgroup, 0);
+            QCOMPARE(db.getGroups().first().students, 0);
+            QVERIFY(ScheduleAnalyzer::findConflicts(records, db.getBellSchedule()).isEmpty());
+        };
+        check();
+
+        // Паралельні пари підгруп зберігаються, а однакові записи індекс і далі відхиляє.
+        QString err;
+        ScheduleRecord first = rec(1, 1, 1, 5, 1), second = rec(1, 2, 2, 5, 1);
+        first.subgroup = 1;
+        second.subgroup = 2;
+        QVERIFY2(db.addScheduleRecord(first, err), qPrintable(err));
+        QVERIFY2(db.addScheduleRecord(second, err), qPrintable(err));
+        QSqlQuery q(QSqlDatabase::database());
+        QVERIFY(!q.exec("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup) "
+                        "VALUES (1, 1, 1, 1, 5, 1, 0, 2)"));
+
+        // Версія 1.10.0 створює індекс із тією самою назвою, тому нового не замінить, а її запис стосується всієї групи.
+        QVERIFY(q.exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type)"));
+        QVERIFY(q.exec("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type) "
+                       "VALUES (2, 1, 1, 1, 4, 1, 0)"));
+        QCOMPARE(count("SELECT subgroup FROM schedule WHERE day_of_week = 4"), 0);
+        q.finish();
+
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(old));
+        QCOMPARE(db.getAllScheduleRecords().size(), 5);
+
+        // Стара резервна копія теж підходить.
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        check();
+    }
+    void T86_subgroupConflicts() {
+        const auto part = [this](int group, int teacher, int room, int subgroup, int week = 0) {
+            ScheduleRecord r = rec(group, teacher, room, 1, 1, week);
+            r.subgroup = subgroup;
+            return r;
+        };
+        QString err;
+        QVERIFY(db.saveTeacher(0, "Третій Т. Т.", QString(), err));
+        const int third = count("SELECT id FROM teachers WHERE full_name = 'Третій Т. Т.'");
+
+        QVERIFY(db.addScheduleRecord(part(1, 1, 1, 1), err));
+        QVERIFY(!db.addScheduleRecord(part(1, 2, 2, 1), err));
+        QVERIFY2(err.contains("КІ-106 (1 підгр.)"), qPrintable(err));
+        QVERIFY(!db.addScheduleRecord(part(1, 2, 2, 0), err));
+        QVERIFY(err.contains("група") || err.contains("групи"));
+        // Підгрупи різні, але викладач або аудиторія ті самі.
+        QVERIFY(!db.addScheduleRecord(part(1, 1, 2, 2), err));
+        QVERIFY(err.contains("викладач"));
+        QVERIFY(!db.addScheduleRecord(part(1, 2, 1, 2), err));
+        QVERIFY(err.contains("аудиторія"));
+        QVERIFY(!db.addScheduleRecord(part(1, 1, 1, 2), err));
+        QVERIFY2(db.addScheduleRecord(part(1, 2, 2, 2), err), qPrintable(err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 2);
+
+        // Після двох підгруп уся група зайнята, а третя підгрупа вільна.
+        QVERIFY(!db.addScheduleRecord(part(1, third, 3, 0), err));
+        QVERIFY2(db.addScheduleRecord(part(1, third, 3, 3), err), qPrintable(err));
+        QVERIFY(ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule()).isEmpty());
+
+        // Те саме бачить звіт у базі, зміненій іншою програмою.
+        const auto types = [this](const QList<ScheduleRecord> &records) {
+            QStringList list;
+            for (const auto &c : ScheduleAnalyzer::findConflicts(records, db.getBellSchedule())) list << c.type;
+            return list;
+        };
+        QCOMPARE(types({part(1, 1, 1, 1), part(1, 2, 2, 2)}), QStringList());
+        QCOMPARE(types({part(1, 1, 1, 1), part(1, 2, 2, 1)}), QStringList({"Група"}));
+        QCOMPARE(types({part(1, 1, 1, 0), part(1, 2, 2, 2)}), QStringList({"Група"}));
+        QCOMPARE(types({part(1, 1, 1, 1, 1), part(1, 2, 2, 1, 2)}), QStringList());
+        QCOMPARE(types({part(1, 1, 1, 1), part(1, 1, 2, 2)}), QStringList({"Викладач"}));
+        QCOMPARE(types({part(1, 1, 1, 1), part(1, 2, 1, 2)}), QStringList({"Аудиторія"}));
+
+        // Перша підгрупа однієї групи й уся інша група - різні пари, а не потік.
+        QVERIFY(!sameLesson(part(1, 1, 1, 1), part(2, 1, 1, 0)));
+        QCOMPARE(types({part(1, 1, 1, 1), part(2, 1, 1, 0)}), QStringList({"Викладач", "Аудиторія"}));
+        QCOMPARE(types({part(1, 1, 1, 1), part(2, 1, 1, 1)}), QStringList());
+    }
+    void T87_subgroupLessonIsEditedAndSuggested() {
+        QString err;
+        ScheduleRecord lesson = rec(0, 1, 1, 2, 3);
+        lesson.subgroup = 1;
+        QVERIFY2(db.saveLesson(lesson, {1, 2}, {}, err), qPrintable(err));
+        ScheduleRecord other = rec(1, 2, 2, 2, 3);
+        other.subgroup = 2;
+        QVERIFY2(db.addScheduleRecord(other, err), qPrintable(err));
+
+        const auto cell = db.getScheduleForGroup(1);
+        QCOMPARE(cell.size(), 2);
+        QCOMPARE(cell[0].subgroup, 1);
+        QCOMPARE(cell[0].groupNames, QStringList({"КІ-106", "КН-223"}));
+        QCOMPARE(cell[1].groupNames, QStringList({"КІ-106"}));
+        QCOMPARE(db.countLessons(Entity::Group, 1), 2);
+
+        // Редагування знаходить записи лише своєї підгрупи й не конфліктує із собою.
+        ScheduleRecord loaded;
+        QVERIFY(db.getScheduleRecord(cell[0].id, loaded));
+        QCOMPARE(loaded.subgroup, 1);
+        QList<int> ids;
+        for (const auto &r : db.getLessonRecords(loaded)) ids << r.id;
+        QCOMPARE(ids.size(), 2);
+        loaded.classroomId = 3;
+        QVERIFY2(db.saveLesson(loaded, {1, 2}, ids, err), qPrintable(err));
+        QCOMPARE(db.getScheduleForGroup(1).size(), 2);
+        QCOMPARE(db.getScheduleForGroup(2).first().roomNumber, QString("312"));
+        QCOMPARE(db.getScheduleForGroup(2).first().subgroup, 1);
+
+        // Пару всієї групи можна передати одній підгрупі, а потім іншій.
+        QVERIFY(db.addScheduleRecord(rec(3, 1, 1, 4, 2), err));
+        ScheduleRecord whole = db.getScheduleForGroup(3).first();
+        for (int subgroup : {1, 2, 0}) {
+            whole.subgroup = subgroup;
+            QVERIFY2(db.saveLesson(whole, {3}, {db.getScheduleForGroup(3).first().id}, err), qPrintable(err));
+            QCOMPARE(db.getScheduleForGroup(3).size(), 1);
+            QCOMPARE(db.getScheduleForGroup(3).first().subgroup, subgroup);
+        }
+
+        const auto suggest = [this](const QList<QPair<int, int>> &inCell) {
+            QList<ScheduleRecord> records;
+            for (const auto &p : inCell) {
+                records << rec(1, 1, 1, 1, 1, p.first);
+                records.last().subgroup = p.second;
+            }
+            const auto next = ScheduleAnalyzer::suggestedParallel(records);
+            return qMakePair(next.weekType, next.subgroup);
+        };
+        QCOMPARE(suggest({}), qMakePair(0, 0));
+        QCOMPARE(suggest({{0, 0}}), qMakePair(0, 0));
+        QCOMPARE(suggest({{0, 1}}), qMakePair(0, 2));
+        QCOMPARE(suggest({{2, 2}}), qMakePair(2, 1));
+        QCOMPARE(suggest({{1, 0}, {2, 1}}), qMakePair(2, 2));
+        QCOMPARE(suggest({{0, 1}, {0, 2}}), qMakePair(0, 0));
+        QCOMPARE(suggest({{0, 1}, {0, 3}}), qMakePair(0, 2));
+    }
+    void T88_subgroupExportAndImport() {
+        QString err;
+        ScheduleRecord first = rec(1, 1, 1, 1, 1), second = rec(1, 2, 2, 1, 1);
+        first.subgroup = 1;
+        second.subgroup = 2;
+        QVERIFY(db.addScheduleRecord(first, err));
+        QVERIFY(db.addScheduleRecord(second, err));
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 2, 2), err));
+
+        ImportOptions options;
+        options.replaceGroups = true;
+        const auto exported = ScheduleImporter::toRows(db.getScheduleForGroup(1));
+        for (const QString suffix : {"xlsx", "csv"}) {
+            const QString path = m_dir.filePath("subgroups." + suffix);
+            QVERIFY2(suffix == "csv" ? Csv::write(path, exported, err) : TableFile::writeSheets(path, {{"Дані", exported}}, err), qPrintable(err));
+            auto rows = ScheduleImporter::parse(TableFile::readSheet(path, "Дані", err));
+            QCOMPARE(rows.size(), 3);
+            const auto report = ScheduleImporter::run(rows, options);
+            QVERIFY2(report.errors.isEmpty(), qPrintable(report.errors.join("; ")));
+            const auto records = db.getScheduleForGroup(1);
+            QCOMPARE(records.size(), 3);
+            QCOMPARE(records[0].subgroup, 1);
+            QCOMPARE(records[1].subgroup, 2);
+            QCOMPARE(records[1].teacherName, QString("Геник М. С."));
+            QCOMPARE(records[2].subgroup, 0);
+        }
+
+        const QStringList row = {"КІ-106", "3", "1", "0", "Бази даних", "Марцюк О. В.", "201"};
+        const auto parseOne = [&row](const QStringList &header, const QString &last) {
+            const auto rows = ScheduleImporter::parse(header.isEmpty() ? QList<QStringList>{row + QStringList{last}}
+                                                                       : QList<QStringList>{header, row + QStringList{last}});
+            return rows.first().error.isEmpty() ? rows.first().record.subgroup : -1;
+        };
+        const QStringList header = ScheduleImporter::header();
+        QCOMPARE(parseOne(header, QString()), 0);
+        QCOMPARE(parseOne(header, "Уся група"), 0);
+        QCOMPARE(parseOne(header, "2 підгрупа"), 2);
+        QCOMPARE(parseOne({}, "1"), 1);
+        QCOMPARE(parseOne(header, "5"), -1);
+        QCOMPARE(parseOne(header, "1,2"), -1);
+        QCOMPARE(parseOne(header, "перша"), -1);
+        // У файлі без стовпця підгруп далі можуть стояти власні нотатки.
+        QCOMPARE(parseOne(header.mid(0, 7), "замінити"), 0);
+        QCOMPARE(parseOne(header.mid(0, 7) + QStringList{"Примітка"}, "2"), 0);
+    }
+    void T89_windowsOfSubgroups() {
+        const auto part = [this](int pair, int subgroup, int week = 0) {
+            ScheduleRecord r = rec(1, 1, 1, 1, pair, week);
+            r.subgroup = subgroup;
+            return r;
+        };
+        const auto windows = [](const QList<ScheduleRecord> &records, int week = 0) {
+            QStringList list;
+            for (const auto &w : ScheduleAnalyzer::findGroupWindows(records, week)) list << QString("%1:%2").arg(w.pair).arg(w.subgroup);
+            return list;
+        };
+        // Різні підгрупи приходять на різні пари, і вікон між ними ні в кого немає.
+        QCOMPARE(windows({part(1, 1), part(4, 2)}), QStringList());
+        // Під час лабораторної першої підгрупи друга чекає, навіть якщо своїх пар не має.
+        QCOMPARE(windows({part(1, 0), part(2, 1), part(3, 0)}), QStringList({"2:2"}));
+        QCOMPARE(windows({part(1, 0), part(3, 1)}), QStringList({"2:1"}));
+        const QList<ScheduleRecord> alternating = {part(1, 0), part(2, 1, 1), part(2, 2, 2), part(3, 0)};
+        QCOMPARE(windows(alternating, 1), QStringList({"2:2"}));
+        QCOMPARE(windows(alternating, 2), QStringList({"2:1"}));
+        QCOMPARE(windows({part(1, 0), part(2, 1), part(3, 0), part(5, 2)}), QStringList({"2:2", "4:2"}));
+        // Порожня клітинка: вікно в обох підгруп або лише в однієї.
+        QCOMPARE(windows({part(1, 0), part(3, 1), part(3, 2)}), QStringList({"2:0"}));
+        QCOMPARE(windows({part(1, 0), part(3, 1), part(1, 2)}), QStringList({"2:1"}));
+        QCOMPARE(windows({part(1, 0), part(4, 0)}), QStringList({"2:0", "3:0"}));
+
+        // Викладач веде всі підгрупи, тому для нього це справжнє вікно.
+        const QList<ScheduleRecord> records = {part(1, 1), part(3, 2)};
+        QCOMPARE(ScheduleAnalyzer::findWindows(records, 0).size(), 1);
+        QCOMPARE(ScheduleAnalyzer::computeLoad(records, {}, 0, 1).windows, 1.0);
+        QCOMPARE(ScheduleAnalyzer::computeLoad(records, {}, 0, 1).lessons, 2.0);
+    }
+    void T90_smallRoomIsReported() {
+        QCOMPARE(studentsOnLesson(25, 0, 0), 25);
+        QCOMPARE(studentsOnLesson(25, 0, 1), 13);
+        QCOMPARE(studentsOnLesson(25, 3, 1), 9);
+        QCOMPARE(studentsOnLesson(25, 0, 3), 9);
+        QCOMPARE(studentsOnLesson(0, 2, 1), 0);
+
+        // Аудиторія 201 має 30 місць.
+        QString err;
+        QVERIFY(db.saveGroup(1, "КІ-106", 20, err));
+        QVERIFY(db.saveGroup(2, "КН-223", 15, err));
+        QCOMPARE(count("SELECT student_count FROM groups WHERE id = 1"), 20);
+        const auto remarks = [this] {
+            QStringList list;
+            for (const auto &c : ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule())) {
+                list << (c.remark ? c.type + ": " + c.description : "конфлікт " + c.description);
+            }
+            return list;
+        };
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1), {1}, {}, err));
+        QCOMPARE(remarks(), QStringList());
+
+        // Потік не вміщується. Пару збережено: це зауваження, а не заборона.
+        QVERIFY2(db.saveLesson(rec(0, 1, 1, 1, 2), {1, 2}, {}, err), qPrintable(err));
+        QCOMPARE(remarks(), QStringList({"Місткість: Аудиторія 201 замала: місць 30, а студентів 35 (потік КІ-106, КН-223)."}));
+
+        // Третя група без указаної кількості: відомо лише, що студентів не менше.
+        QVERIFY(db.addScheduleRecord(rec(3, 1, 1, 1, 2), err));
+        QCOMPARE(remarks().size(), 1);
+        QVERIFY(remarks().first().contains("щонайменше 35"));
+
+        // Половини груп уміщуються.
+        QVERIFY(db.deleteScheduleForGroup(1) && db.deleteScheduleForGroup(2) && db.deleteScheduleForGroup(3));
+        ScheduleRecord half = rec(0, 1, 1, 1, 2);
+        half.subgroup = 1;
+        QVERIFY(db.saveLesson(half, {1, 2}, {}, err));
+        QCOMPARE(remarks(), QStringList());
+        QCOMPARE(db.getScheduleForGroup(1).first().students, 10);
+
+        // Без кількості студентів перевіряти нічого.
+        QVERIFY(db.saveGroup(1, "КІ-106", 0, err) && db.saveGroup(2, "КН-223", -5, err));
+        QCOMPARE(count("SELECT SUM(student_count) FROM groups"), 0);
+        QCOMPARE(remarks(), QStringList());
+    }
+    void T91_teacherWishes() {
+        QString err;
+        const BusyTimes times = {{1, 2}, {3, 0}};
+        QVERIFY2(db.saveTeacherBusyTimes(1, times, err), qPrintable(err));
+        QCOMPARE(db.getTeacherBusyTimes(1), times);
+        QVERIFY(db.getTeacherBusyTimes(2).isEmpty());
+        QVERIFY(containsTime(times, 1, 2) && !containsTime(times, 1, 1) && containsTime(times, 3, 5));
+
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
+        QVERIFY(db.addScheduleRecord(rec(1, 2, 1, 1, 2), err));
+        QVERIFY(ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule()).isEmpty());
+        // Окрема пара й цілий день. Потік дає одне зауваження, а не два.
+        QVERIFY2(db.addScheduleRecord(rec(2, 1, 2, 1, 2), err), qPrintable(err));
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 3, 4), {1, 2}, {}, err));
+        const auto found = ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule());
+        QCOMPARE(found.size(), 2);
+        QVERIFY(found[0].remark && found[1].remark);
+        QCOMPARE(found[0].type, QString("Побажання"));
+        QCOMPARE(found[1].description, QString("Марцюк О. В. просить не ставити пари в цей час (потік КІ-106, КН-223)."));
+
+        // Зміна дзвінків побажань не чіпає, а нова пара недоступного дня теж недоступна.
+        auto bells = db.getBellSchedule();
+        bells.append(BellItem{6, "16:40", "18:00"});
+        QVERIFY2(db.updateBellSchedule(bells, err), qPrintable(err));
+        QCOMPARE(db.getTeacherBusyTimes(1), times);
+        QVERIFY(db.addScheduleRecord(rec(3, 1, 3, 3, 6), err));
+        QVERIFY(db.getScheduleForGroup(3).first().teacherUnavailable);
+
+        // Невдалий запис лишає попередні побажання.
+        QVERIFY(!db.saveTeacherBusyTimes(1, {{2, 1}, {9, 1}}, err));
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(db.getTeacherBusyTimes(1), times);
+        QVERIFY(!db.saveTeacherBusyTimes(777, {{2, 1}}, err));
+
+        QVERIFY(db.saveTeacherBusyTimes(1, {}, err));
+        QVERIFY(db.getTeacherBusyTimes(1).isEmpty());
+        QVERIFY(db.saveTeacherBusyTimes(1, times, err));
+        QVERIFY(db.deleteEntity(Entity::Teacher, 1, err));
+        QCOMPARE(count("SELECT COUNT(*) FROM teacher_busy_times"), 0);
+
+        QCOMPARE(count("DROP TABLE teacher_busy_times"), -1);
+        db.clearReadError();
+        db.getTeacherBusyTimes(1);
+        QVERIFY(!db.readError().isEmpty());
+    }
+    void T92_subgroupIsShown() {
+        ScheduleRecord r = rec(1, 1, 1, 1, 1);
+        r.subjectName = "Бази даних";
+        QCOMPARE(recordTitle(r), QString("Бази даних"));
+        QVERIFY(cardTag(r).isEmpty());
+        r.subgroup = 2;
+        QCOMPARE(recordTitle(r), QString("[2 підгр] Бази даних"));
+        QCOMPARE(cardTag(r), QString("2 підгр."));
+        r.weekType = 1;
+        QCOMPARE(recordTitle(r), QString("[1 тижд, 2 підгр] Бази даних"));
+        QCOMPARE(cardTag(r), QString("чис. ") + QChar(0x00B7) + " 2 підгр.");
+        QCOMPARE(groupLabel("КІ-%1", 1), QString("КІ-%1 (1 підгр.)"));
+
+        // Дві підгрупи двох тижнів у кожній клітинці на аркуші A4.
+        QList<BellItem> bells;
+        QList<ScheduleRecord> records;
+        for (int pair = 1; pair <= 5; ++pair) {
+            bells << BellItem{pair, "08:30", "09:50"};
+            for (int day = 1; day <= 5; ++day) {
+                for (int i = 0; i < 4; ++i) {
+                    ScheduleRecord part = rec(1, i + 1, i + 1, day, pair, i / 2 + 1);
+                    part.subgroup = i % 2 + 1;
+                    part.subjectName = "Комп'ютерні мережі"; part.teacherName = "Бондаренко О. І."; part.roomNumber = "305";
+                    part.groupName = "КІ-106"; part.groupNames = QStringList{"КІ-106"}; part.colorHex = "#2196F3";
+                    records << part;
+                }
+            }
+        }
+        QVERIFY(ScheduleAnalyzer::findConflicts(records, bells).isEmpty());
+        const QString html = ScheduleHtml::page("Розклад групи КІ-106", "Усі тижні", bells, records, ViewMode::Group);
+        QCOMPARE(html.count("1 підгр]"), 50);
+        QCOMPARE(pdfPages({html}), 1);
+    }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);

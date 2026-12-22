@@ -24,11 +24,10 @@ int parseDay(const QString &text) {
     return 0;
 }
 
-int parseWeek(const QString &text) {
+// Номер на початку тексту («2-й тиждень», «1 підгрупа»), від 0 до 4. Порожній текст означає 0, хибний -1.
+int parseNumber(const QString &text) {
     const QString t = text.trimmed();
     if (t.isEmpty()) return 0;
-
-    if (normalize(t).startsWith("постійно")) return 0;
 
     int digits = 0;
     while (digits < t.size() && t.at(digits).isDigit()) ++digits;
@@ -39,6 +38,15 @@ int parseWeek(const QString &text) {
     bool ok = false;
     const int number = t.left(digits).toInt(&ok);
     return ok && number <= 4 ? number : -1;
+}
+
+int parseWeek(const QString &text) {
+    return normalize(text).startsWith("постійно") ? 0 : parseNumber(text);
+}
+
+int parseSubgroup(const QString &text) {
+    static_assert(MaxSubgroup == 4, "parseNumber приймає номери до 4");
+    return normalize(text) == normalize(subgroupName(0)) ? 0 : parseNumber(text);
 }
 
 // База розрізняє регістр назв, тому точний збіг має перевагу над нормалізованим.
@@ -58,7 +66,7 @@ struct NameIndex {
 }
 
 QStringList ScheduleImporter::header() {
-    return {"Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія"};
+    return {"Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Підгрупа"};
 }
 
 QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records) {
@@ -66,7 +74,8 @@ QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records
     rows.append(header());
     for (const auto &r : records) {
         rows.append(QStringList{r.groupName, scheduleDayNames().value(r.dayOfWeek - 1), QString::number(r.pairNumber),
-                                weekTypeName(r.weekType), r.subjectName, r.teacherName, r.roomNumber});
+                                weekTypeName(r.weekType), r.subjectName, r.teacherName, r.roomNumber,
+                                r.subgroup > 0 ? QString::number(r.subgroup) : QString()});
     }
     return rows;
 }
@@ -74,13 +83,18 @@ QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records
 QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
     QList<ImportRow> result;
     bool first = true;
+    // У файлах попередніх версій підгруп немає, а у восьмому стовпці можуть бути власні нотатки.
+    bool hasSubgroups = true;
 
     for (int i = 0; i < rows.size(); ++i) {
         const QStringList &cells = rows[i];
         if (cells.isEmpty()) continue;
         const bool isHeader = first && normalize(cells.value(0)) == normalize(header().first());
         first = false;
-        if (isHeader) continue;
+        if (isHeader) {
+            hasSubgroups = normalize(cells.value(7)) == normalize(header().last());
+            continue;
+        }
 
         ImportRow row;
         row.sourceRow = i + 1;
@@ -92,6 +106,7 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
         const int day = parseDay(cells.value(1));
         const int pair = cells.value(2).trimmed().toInt();
         const int week = parseWeek(cells.value(3));
+        const int subgroup = hasSubgroups ? parseSubgroup(cells.value(7)) : 0;
 
         if (row.groupName.isEmpty() || row.subjectName.isEmpty() || row.teacherName.isEmpty() || row.roomName.isEmpty()) {
             row.error = "порожнє поле (група, предмет, викладач або аудиторія)";
@@ -101,11 +116,14 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
             row.error = QString("невірний номер пари «%1»").arg(cells.value(2));
         } else if (week < 0) {
             row.error = QString("невірний тиждень «%1»").arg(cells.value(3));
+        } else if (subgroup < 0) {
+            row.error = QString("невірна підгрупа «%1»").arg(cells.value(7));
         }
 
         row.record.dayOfWeek = day;
         row.record.pairNumber = pair;
         row.record.weekType = week < 0 ? 0 : week;
+        row.record.subgroup = subgroup < 0 ? 0 : subgroup;
         result.append(row);
     }
     return result;
@@ -192,7 +210,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         for (const auto &row : rows) {
             if (!row.error.isEmpty()) continue;
             if (row.record.groupId == 0 && once("g:" + normalize(row.groupName)))
-                note(db.saveGroup(0, row.groupName, error), "групу", row.groupName, error);
+                note(db.saveGroup(0, row.groupName, 0, error), "групу", row.groupName, error);
             if (!lost && row.record.teacherId == 0 && once("t:" + normalize(row.teacherName)))
                 note(db.saveTeacher(0, row.teacherName, QString(), error), "викладача", row.teacherName, error);
             if (!lost && row.record.subjectId == 0 && once("s:" + normalize(row.subjectName)))

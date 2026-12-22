@@ -6,6 +6,7 @@
 #include <QHeaderView>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
     setWindowTitle("Звіт про конфлікти розкладу");
@@ -63,13 +64,17 @@ void ConflictReportDialog::runCheck() {
         }
     }
 
-    ThemeManager::setRole(m_summaryLabel, m_conflicts.isEmpty() && !failed ? "success" : "error");
+    const int remarks = static_cast<int>(std::count_if(m_conflicts.cbegin(), m_conflicts.cend(),
+                                                       [](const ScheduleAnalyzer::Conflict &c) { return c.remark; }));
+    const int conflicts = static_cast<int>(m_conflicts.size()) - remarks;
+    ThemeManager::setRole(m_summaryLabel, conflicts > 0 || failed ? "error" : remarks > 0 ? "strong" : "success");
     if (failed) {
         m_summaryLabel->setText("Перевірку не виконано. " + Messages::readFailure(db.readError()));
-    } else if (m_conflicts.isEmpty()) {
-        m_summaryLabel->setText("Конфліктів не знайдено. Усю базу розкладу перевірено.");
     } else {
-        m_summaryLabel->setText(QString("Знайдено конфліктів: %1").arg(m_conflicts.size()));
+        QString summary = conflicts > 0 ? QString("Знайдено конфліктів: %1.").arg(conflicts)
+                                        : QString("Конфліктів не знайдено. Усю базу розкладу перевірено.");
+        if (remarks > 0) summary += QString(" Зауважень щодо місць і побажань викладачів: %1.").arg(remarks);
+        m_summaryLabel->setText(summary);
     }
 }
 

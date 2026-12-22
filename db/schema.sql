@@ -2,7 +2,8 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE CHECK(length(trim(name)) BETWEEN 1 AND 50)
+    name TEXT NOT NULL UNIQUE CHECK(length(trim(name)) BETWEEN 1 AND 50),
+    student_count INTEGER NOT NULL DEFAULT 0 CHECK(student_count >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS teachers (
@@ -43,15 +44,24 @@ CREATE TABLE IF NOT EXISTS schedule (
     day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
     pair_number INTEGER NOT NULL CHECK(pair_number > 0),
     week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
+    subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
     FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
     FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
     FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS teacher_busy_times (
+    teacher_id INTEGER NOT NULL,
+    day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
+    pair_number INTEGER NOT NULL CHECK(pair_number >= 0),
+    PRIMARY KEY(teacher_id, day_of_week, pair_number),
+    FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teachers_name ON teachers(full_name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_subjects_name ON subjects(name);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type, subgroup);
 CREATE INDEX IF NOT EXISTS idx_schedule_slot ON schedule(day_of_week, pair_number);
 CREATE INDEX IF NOT EXISTS idx_schedule_group ON schedule(group_id);
 CREATE INDEX IF NOT EXISTS idx_schedule_teacher ON schedule(teacher_id);
