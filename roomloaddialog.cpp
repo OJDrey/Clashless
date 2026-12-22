@@ -69,6 +69,7 @@ void RoomLoadDialog::reload() {
     db.clearReadError();
     const auto rooms = db.getClassrooms();
     const int pairsPerDay = db.getBellSchedule().size();
+    const int days = db.studyDays();
 
     QMap<int, QList<ScheduleRecord>> records;
     int cycle = 1;
@@ -92,7 +93,7 @@ void RoomLoadDialog::reload() {
         row.roomId = r.id;
         row.room = r.roomNumber;
         row.capacity = r.capacity;
-        row.load = ScheduleAnalyzer::computeRoomLoad(records[r.id], pairsPerDay, week, cycle);
+        row.load = ScheduleAnalyzer::computeRoomLoad(records[r.id], pairsPerDay, week, cycle, days);
         m_rows.append(row);
     }
 
@@ -124,9 +125,9 @@ void RoomLoadDialog::reload() {
         values << r.load.percent;
     }
 
-    m_infoLabel->setText(QString("Усього слотів на тиждень в одній аудиторії: %1 (5 днів × %2 пар). "
+    m_infoLabel->setText(QString("Усього слотів на тиждень в одній аудиторії: %1 (%2 днів × %3 пар). "
                                  "Завантаженість = зайняті слоти / усі слоти.")
-                             .arg(5 * pairsPerDay).arg(pairsPerDay));
+                             .arg(days * pairsPerDay).arg(days).arg(pairsPerDay));
     m_chart->setData("Завантаженість аудиторій, %", labels, values, "%", 100.0);
 }
 

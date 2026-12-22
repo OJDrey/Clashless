@@ -2,7 +2,9 @@
 #include <QCollator>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QPair>
+#include <QRegularExpression>
 #include <QSqlRecord>
 #include <algorithm>
 
@@ -54,6 +56,37 @@ QString idList(const QList<int> &ids)
     return parts.join(',');
 }
 
+// Таблиці з днем тижня. Опис потрібен двічі: для нової бази й для перебудови тієї, що не приймає суботи.
+struct DayTable {
+    const char *name;
+    const char *columns;
+    const char *definition;
+};
+
+const DayTable dayTables[] = {
+    {"schedule", "id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup", R"((
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            subject_id INTEGER NOT NULL,
+            teacher_id INTEGER NOT NULL,
+            classroom_id INTEGER NOT NULL,
+            day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 6),
+            pair_number INTEGER NOT NULL CHECK(pair_number > 0),
+            week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
+            subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
+            FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
+            FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+            FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+            FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE CASCADE);)"},
+    // Посилання на дзвінки немає навмисно: їхня зміна видаляє й записує всі пари заново.
+    {"teacher_busy_times", "teacher_id, day_of_week, pair_number", R"((
+            teacher_id INTEGER NOT NULL,
+            day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 6),
+            pair_number INTEGER NOT NULL CHECK(pair_number >= 0),
+            PRIMARY KEY(teacher_id, day_of_week, pair_number),
+            FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE);)"}
+};
+
 const char *scheduleColumnOf(Entity entity)
 {
     switch (entity) {
@@ -88,12 +121,9 @@ bool DatabaseManager::connectToDatabase(const QString &dbPath) {
         return false;
     }
 
+    // На час перебудови таблиць зовнішні ключі вимкнено, як радить SQLite, а всередині транзакції цього не зробити.
     QSqlQuery pragma(m_db);
-    if (!pragma.exec("PRAGMA foreign_keys = ON;") || !pragma.exec("PRAGMA foreign_keys;")
-        || !pragma.next() || pragma.value(0).toInt() != 1) {
-        qDebug() << "Не вдалося ввімкнути контроль зовнішніх ключів";
-        return false;
-    }
+    if (!pragma.exec("PRAGMA foreign_keys = OFF;")) return false;
 
     // Одна транзакція: перерваний перший запуск не лишає бази без початкових даних.
     if (!m_db.transaction()) return false;
@@ -102,6 +132,13 @@ bool DatabaseManager::connectToDatabase(const QString &dbPath) {
         m_db.rollback();
         return false;
     }
+
+    if (!pragma.exec("PRAGMA foreign_keys = ON;") || !pragma.exec("PRAGMA foreign_keys;")
+        || !pragma.next() || pragma.value(0).toInt() != 1) {
+        qDebug() << "Не вдалося ввімкнути контроль зовнішніх ключів";
+        return false;
+    }
+    m_undoLog.open(m_db);  // без журналу програма працює, лише скасувати дію не можна
     return true;
 }
 
@@ -116,6 +153,7 @@ int DatabaseManager::countTables() {
 
 void DatabaseManager::closeDatabase() {
     if (!m_db.isValid()) return;
+    m_undoLog.close();
     const QString connection = m_db.connectionName();
     if (m_db.isOpen()) m_db.close();
     m_db = QSqlDatabase();
@@ -123,7 +161,7 @@ void DatabaseManager::closeDatabase() {
 }
 
 bool DatabaseManager::createTables() {
-    const QStringList statements = {
+    QStringList statements = {
         R"(CREATE TABLE IF NOT EXISTS groups (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE CHECK(length(trim(name)) BETWEEN 1 AND 50),
@@ -146,33 +184,28 @@ bool DatabaseManager::createTables() {
             end_time TEXT NOT NULL);)",
         R"(CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
-            value TEXT NOT NULL);)",
-        R"(CREATE TABLE IF NOT EXISTS schedule (
+            value TEXT NOT NULL);)"
+    };
+    // Попередні версії програми цих таблиць не знають і не чіпають.
+    statements << QStringList{
+        R"(CREATE TABLE IF NOT EXISTS plan_items (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_id INTEGER NOT NULL,
             subject_id INTEGER NOT NULL,
             teacher_id INTEGER NOT NULL,
-            classroom_id INTEGER NOT NULL,
-            day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
-            pair_number INTEGER NOT NULL CHECK(pair_number > 0),
-            week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
+            classroom_id INTEGER,
             subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
-            FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
+            pairs_per_two_weeks INTEGER NOT NULL CHECK(pairs_per_two_weeks BETWEEN 1 AND 60),
             FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
-            FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE CASCADE);)",
-        // Посилання на дзвінки немає навмисно: їхня зміна видаляє й записує всі пари заново.
-        R"(CREATE TABLE IF NOT EXISTS teacher_busy_times (
-            teacher_id INTEGER NOT NULL,
-            day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
-            pair_number INTEGER NOT NULL CHECK(pair_number >= 0),
-            PRIMARY KEY(teacher_id, day_of_week, pair_number),
-            FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE);)",
-        "CREATE INDEX IF NOT EXISTS idx_schedule_slot ON schedule(day_of_week, pair_number);",
-        "CREATE INDEX IF NOT EXISTS idx_schedule_group ON schedule(group_id);",
-        "CREATE INDEX IF NOT EXISTS idx_schedule_teacher ON schedule(teacher_id);",
-        "CREATE INDEX IF NOT EXISTS idx_schedule_room ON schedule(classroom_id);"
+            FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE SET NULL);)",
+        R"(CREATE TABLE IF NOT EXISTS plan_groups (
+            plan_id INTEGER NOT NULL,
+            group_id INTEGER NOT NULL,
+            PRIMARY KEY(plan_id, group_id),
+            FOREIGN KEY(plan_id) REFERENCES plan_items(id) ON DELETE CASCADE,
+            FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE);)"
     };
+    for (const DayTable &t : dayTables) statements << QString("CREATE TABLE IF NOT EXISTS %1 ").arg(t.name) + t.definition;
 
     QSqlQuery query(m_db);
     for (const QString &sql : statements) {
@@ -182,7 +215,21 @@ bool DatabaseManager::createTables() {
         }
     }
 
-    if (!upgradeTables()) return false;
+    if (!upgradeTables() || !allowSaturday()) return false;
+
+    // Індекси створюємо після оновлення: разом зі старою таблицею зникають і вони.
+    const QStringList indexes = {
+        "CREATE INDEX IF NOT EXISTS idx_schedule_slot ON schedule(day_of_week, pair_number);",
+        "CREATE INDEX IF NOT EXISTS idx_schedule_group ON schedule(group_id);",
+        "CREATE INDEX IF NOT EXISTS idx_schedule_teacher ON schedule(teacher_id);",
+        "CREATE INDEX IF NOT EXISTS idx_schedule_room ON schedule(classroom_id);"
+    };
+    for (const QString &sql : indexes) {
+        if (!query.exec(sql)) {
+            qDebug() << "Помилка створення індексу:" << query.lastError().text();
+            return false;
+        }
+    }
 
     const QStringList uniqueIndexes = {
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_teachers_name ON teachers(full_name);",
@@ -222,6 +269,33 @@ bool DatabaseManager::upgradeTables() {
     return true;
 }
 
+// База версії 1.11.0 і старіших приймає лише дні 1-5. Змінити CHECK наявної таблиці SQLite не вміє, тому створюємо її заново
+// з тими самими записами й номерами. Попередня версія програми відкриє й таку базу.
+bool DatabaseManager::allowSaturday() {
+    static const QRegularExpression fiveDays("day_of_week\\s+BETWEEN\\s+1\\s+AND\\s+5\\b", QRegularExpression::CaseInsensitiveOption);
+    QSqlQuery query(m_db);
+    for (const DayTable &t : dayTables) {
+        if (!query.exec(QString("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '%1';").arg(t.name))) return false;
+        const bool rebuild = query.next() && query.value(0).toString().contains(fiveDays);
+        query.finish();
+        if (!rebuild) continue;
+
+        const QString copy = QString(t.name) + "_new";
+        const QStringList steps = {
+            "CREATE TABLE " + copy + " " + t.definition,
+            QString("INSERT INTO %1 (%2) SELECT %2 FROM %3;").arg(copy, t.columns, t.name),
+            QString("DROP TABLE %1;").arg(t.name),
+            QString("ALTER TABLE %1 RENAME TO %2;").arg(copy, t.name)
+        };
+        for (const QString &sql : steps) {
+            if (query.exec(sql)) continue;
+            qDebug() << "Не вдалося додати суботу до таблиці" << t.name << query.lastError().text();
+            return false;
+        }
+    }
+    return true;
+}
+
 bool DatabaseManager::seedInitialData(bool withDemoData) {
     QSqlQuery query(m_db);
     if (withDemoData) {
@@ -253,6 +327,29 @@ void DatabaseManager::checkRead(const QSqlQuery &query) {
     if (!query.lastError().isValid()) return;
     qDebug() << "Помилка читання бази:" << query.lastError().text();
     if (m_readError.isEmpty()) m_readError = query.lastError().text();
+}
+
+// Порушене обмеження стосується одного запису, а заповнений диск чи зайнята база - усієї дії. Через тригери журналу
+// SQLite скасовує після такого збою лише один запис, тому транзакцію завершуємо самі: про це каже transactionActive().
+void DatabaseManager::abortAfterFailure(const QSqlError &error) {
+    constexpr int SqliteConstraint = 19;
+    if ((error.nativeErrorCode().toInt() & 0xFF) != SqliteConstraint) m_db.rollback();
+}
+
+// Усі зміни дії або жодної. На відміну від transaction(), працює й усередині транзакції імпорту.
+bool DatabaseManager::runAtomic(const std::function<bool()> &action, QString &outErrorMessage) {
+    QSqlQuery query(m_db);
+    if (!query.exec("SAVEPOINT change;")) {
+        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        return false;
+    }
+    if (action()) {
+        if (query.exec("RELEASE change;")) return true;
+        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+    }
+    query.exec("ROLLBACK TO change;");
+    query.exec("RELEASE change;");
+    return false;
 }
 
 QList<GroupItem> DatabaseManager::getGroups() {
@@ -324,6 +421,7 @@ bool DatabaseManager::runSave(int id, const QString &insertSql, const QString &u
         outErrorMessage = text.contains("UNIQUE", Qt::CaseInsensitive)
                               ? duplicateMessage
                               : "Помилка бази даних: " + text;
+        abortAfterFailure(query.lastError());
         return false;
     }
     return true;
@@ -384,26 +482,146 @@ bool DatabaseManager::deleteEntity(Entity entity, int id, QString &outErrorMessa
         return false;
     }
 
-    QSqlQuery query(m_db);
-    query.prepare(QString("DELETE FROM %1 WHERE id = :id;").arg(tableOf(entity)));
-    query.bindValue(":id", id);
+    return runAtomic([&] {
+        QSqlQuery query(m_db);
+        query.prepare(QString("DELETE FROM %1 WHERE id = :id;").arg(tableOf(entity)));
+        query.bindValue(":id", id);
+        if (!query.exec()) {
+            outErrorMessage = "Помилка видалення: " + query.lastError().text();
+            return false;
+        }
+        if (query.numRowsAffected() <= 0) {
+            outErrorMessage = "Запис не знайдено.";
+            return false;
+        }
+        // Рядок плану без жодної групи нікому не потрібен.
+        if (entity == Entity::Group && !query.exec("DELETE FROM plan_items WHERE id NOT IN (SELECT plan_id FROM plan_groups);")) {
+            outErrorMessage = "Помилка видалення: " + query.lastError().text();
+            return false;
+        }
+        return true;
+    }, outErrorMessage);
+}
 
+QList<PlanItem> DatabaseManager::getPlanItems() {
+    QHash<int, QStringList> names;
+    QHash<int, QHash<QString, int>> ids;
+    QSqlQuery groups("SELECT p.plan_id, g.id, g.name FROM plan_groups p JOIN groups g ON p.group_id = g.id;", m_db);
+    while (groups.next()) {
+        const int plan = groups.value(0).toInt();
+        names[plan] << groups.value(2).toString();
+        ids[plan].insert(groups.value(2).toString(), groups.value(1).toInt());
+    }
+    checkRead(groups);
+
+    QList<PlanItem> list;
+    QSqlQuery query(R"(SELECT p.id, p.subject_id, p.teacher_id, p.classroom_id, p.subgroup, p.pairs_per_two_weeks,
+                              s.name, t.full_name, c.room_number, s.color_hex
+                       FROM plan_items p JOIN subjects s ON p.subject_id = s.id JOIN teachers t ON p.teacher_id = t.id
+                       LEFT JOIN classrooms c ON p.classroom_id = c.id ORDER BY p.id;)", m_db);
+    while (query.next()) {
+        PlanItem item;
+        item.id = query.value(0).toInt();
+        item.subjectId = query.value(1).toInt();
+        item.teacherId = query.value(2).toInt();
+        item.classroomId = query.value(3).toInt();
+        item.subgroup = query.value(4).toInt();
+        item.pairsPerTwoWeeks = query.value(5).toInt();
+        item.subjectName = query.value(6).toString();
+        item.teacherName = query.value(7).toString();
+        item.roomNumber = query.value(8).toString();
+        item.colorHex = query.value(9).toString();
+        item.groupNames = names.value(item.id);
+        sortNames(item.groupNames);
+        for (const QString &name : item.groupNames) item.groupIds << ids[item.id].value(name);
+        if (!item.groupIds.isEmpty()) list.append(item);
+    }
+    checkRead(query);
+    sortByName(list, [](const PlanItem &p) { return p.subjectName; });
+    sortByName(list, [](const PlanItem &p) { return p.groupNames.join(", "); });
+    return list;
+}
+
+bool DatabaseManager::savePlanItem(const PlanItem &item, QString &outErrorMessage) {
+    if (item.groupIds.isEmpty() || item.subjectId <= 0 || item.teacherId <= 0) {
+        outErrorMessage = "Позначте хоча б одну групу, виберіть предмет і викладача.";
+        return false;
+    }
+    QList<int> groupIds = item.groupIds;
+    std::sort(groupIds.begin(), groupIds.end());
+
+    QSqlQuery query(m_db);
+    query.prepare(R"(SELECT 1 FROM plan_items p WHERE p.id != :id AND p.subject_id = :subject AND p.teacher_id = :teacher
+                      AND p.subgroup = :subgroup AND COALESCE(p.classroom_id, 0) = :room
+                      AND (SELECT group_concat(group_id) FROM (SELECT group_id FROM plan_groups WHERE plan_id = p.id ORDER BY group_id)) = :groups;)");
+    query.bindValue(":id", item.id);
+    query.bindValue(":subject", item.subjectId);
+    query.bindValue(":teacher", item.teacherId);
+    query.bindValue(":subgroup", item.subgroup);
+    query.bindValue(":room", item.classroomId);
+    query.bindValue(":groups", idList(groupIds));
     if (!query.exec()) {
-        outErrorMessage = "Помилка видалення: " + query.lastError().text();
+        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
         return false;
     }
-    if (query.numRowsAffected() <= 0) {
-        outErrorMessage = "Запис не знайдено.";
+    if (query.next()) {
+        outErrorMessage = "Такий рядок у плані вже є. Змініть у ньому кількість пар.";
         return false;
     }
-    return true;
+    query.finish();
+
+    return runAtomic([&] {
+        query.prepare(item.id > 0 ? "UPDATE plan_items SET subject_id = :subject, teacher_id = :teacher, classroom_id = :room, "
+                                    "subgroup = :subgroup, pairs_per_two_weeks = :pairs WHERE id = :id;"
+                                  : "INSERT INTO plan_items (subject_id, teacher_id, classroom_id, subgroup, pairs_per_two_weeks) "
+                                    "VALUES (:subject, :teacher, :room, :subgroup, :pairs);");
+        query.bindValue(":subject", item.subjectId);
+        query.bindValue(":teacher", item.teacherId);
+        query.bindValue(":room", item.classroomId > 0 ? QVariant(item.classroomId) : QVariant());
+        query.bindValue(":subgroup", item.subgroup);
+        query.bindValue(":pairs", item.pairsPerTwoWeeks);
+        if (item.id > 0) query.bindValue(":id", item.id);
+        bool ok = query.exec();
+        const int id = item.id > 0 ? item.id : query.lastInsertId().toInt();
+        ok = ok && query.exec(QString("DELETE FROM plan_groups WHERE plan_id = %1;").arg(id));
+        for (int groupId : groupIds) {
+            ok = ok && query.exec(QString("INSERT INTO plan_groups (plan_id, group_id) VALUES (%1, %2);").arg(id).arg(groupId));
+        }
+        if (!ok) {
+            outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+            abortAfterFailure(query.lastError());
+        }
+        return ok;
+    }, outErrorMessage);
+}
+
+bool DatabaseManager::deletePlanItem(int id, QString &outErrorMessage) {
+    QSqlQuery query(m_db);
+    if (query.exec(QString("DELETE FROM plan_items WHERE id = %1;").arg(id)) && query.numRowsAffected() > 0) return true;
+    outErrorMessage = query.lastError().isValid() ? "Помилка бази даних: " + query.lastError().text() : QString("Рядок плану не знайдено.");
+    return false;
+}
+
+int DatabaseManager::countPlanItems(Entity entity, int id) {
+    const QString condition = entity == Entity::Group ? QString("id IN (SELECT plan_id FROM plan_groups WHERE group_id = %1)")
+                                                      : QString(scheduleColumnOf(entity)) + " = %1";
+    QSqlQuery query(m_db);
+    return query.exec("SELECT COUNT(*) FROM plan_items WHERE " + condition.arg(id)) && query.next() ? query.value(0).toInt() : -1;
 }
 
 int DatabaseManager::countLessons(Entity entity, int id) {
+    return countLessonsWhere(scheduleColumnOf(entity), id);
+}
+
+int DatabaseManager::countLessonsOnDay(int day) {
+    return countLessonsWhere("day_of_week", day);
+}
+
+int DatabaseManager::countLessonsWhere(const char *column, int value) {
     QSqlQuery query(m_db);
     query.prepare(QString("SELECT COUNT(*) FROM (SELECT DISTINCT subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup "
-                          "FROM schedule WHERE %1 = :id);").arg(scheduleColumnOf(entity)));
-    query.bindValue(":id", id);
+                          "FROM schedule WHERE %1 = :value);").arg(column));
+    query.bindValue(":value", value);
     return (query.exec() && query.next()) ? query.value(0).toInt() : -1;
 }
 
@@ -483,6 +701,18 @@ int DatabaseManager::maxWeekType() {
     const int type = query.next() ? query.value(0).toInt() : 0;
     checkRead(query);
     return type;
+}
+
+int DatabaseManager::studyDays() {
+    if (setting("saturday") == "1") return MaxWeekDays;
+    QSqlQuery query("SELECT EXISTS (SELECT 1 FROM schedule WHERE day_of_week > 5);", m_db);
+    const bool used = query.next() && query.value(0).toBool();
+    checkRead(query);
+    return used ? MaxWeekDays : WeekDays;
+}
+
+bool DatabaseManager::saveSaturday(bool enabled) {
+    return saveSetting("saturday", enabled ? "1" : "0");
 }
 
 bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage) {
@@ -604,6 +834,7 @@ bool DatabaseManager::addScheduleRecord(const ScheduleRecord &record, QString &o
 
     if (!query.exec()) {
         outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        abortAfterFailure(query.lastError());
         return false;
     }
     return true;
@@ -615,6 +846,15 @@ bool DatabaseManager::saveLesson(const ScheduleRecord &lesson, const QList<int> 
         outErrorMessage = "Позначте хоча б одну групу.";
         return false;
     }
+    QList<ScheduleRecord> records;
+    for (int groupId : groupIds) {
+        records.append(lesson);
+        records.last().groupId = groupId;
+    }
+    return replaceRecords(replacedIds, records, outErrorMessage);
+}
+
+bool DatabaseManager::replaceRecords(const QList<int> &replacedIds, const QList<ScheduleRecord> &records, QString &outErrorMessage) {
     if (!m_db.transaction()) {
         outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
         return false;
@@ -623,11 +863,7 @@ bool DatabaseManager::saveLesson(const ScheduleRecord &lesson, const QList<int> 
     // Старі записи прибираємо до перевірки: інакше пара конфліктувала б сама із собою.
     bool ok = replacedIds.isEmpty() || deleteScheduleRecords(replacedIds);
     if (!ok) outErrorMessage = "Не вдалося замінити пару: її вже видалено або база недоступна.";
-    for (int i = 0; ok && i < groupIds.size(); ++i) {
-        ScheduleRecord record = lesson;
-        record.groupId = groupIds[i];
-        ok = addScheduleRecord(record, outErrorMessage);
-    }
+    for (int i = 0; ok && i < records.size(); ++i) ok = addScheduleRecord(records[i], outErrorMessage);
     if (ok && !m_db.commit()) {
         outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
         ok = false;
@@ -780,7 +1016,7 @@ bool DatabaseManager::beginTransaction() {
     return m_db.transaction();
 }
 
-// Після збою диска SQLite сам скасовує транзакцію, і наступні записи зберігалися б поодинці.
+// Після збою диска транзакцію вже скасовано, і наступні записи зберігалися б поодинці.
 // Вкладений BEGIN вдається лише тоді, коли транзакції вже немає.
 bool DatabaseManager::transactionActive() {
     QSqlQuery query(m_db);

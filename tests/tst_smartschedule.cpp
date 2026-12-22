@@ -1,6 +1,11 @@
 #include <QtTest>
 #include <cmath>
 #include <QSqlQuery>
+#include <QSqlRecord>
+#include <QSignalSpy>
+#include <QElapsedTimer>
+#include <QThread>
+#include <memory>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QDir>
@@ -12,6 +17,9 @@
 #include "databasemanager.h"
 #include "scheduleimporter.h"
 #include "scheduleanalysis.h"
+#include "curriculum.h"
+#include "schedulegenerator.h"
+#include "schedulegrid.h"
 #include "schedulehtml.h"
 #include "tablefile.h"
 #include "weekcycle.h"
@@ -115,6 +123,78 @@ class TstSmartSchedule : public QObject {
         }
         writer.close();
         return replaced ? result : QByteArray();
+    }
+
+    // Увесь вміст бази, крім налаштувань, разом із номерами рядків.
+    QString dump() {
+        QString text;
+        QSqlQuery q(QSqlDatabase::database());
+        QStringList tables = QSqlDatabase::database().tables();
+        tables.sort();
+        for (const QString &table : tables) {
+            if (table == "settings" || table == "undo_log" || table.startsWith("sqlite_")) continue;
+            q.exec("SELECT rowid, * FROM " + table + " ORDER BY rowid");
+            while (q.next()) {
+                text += table;
+                for (int i = 0; i < q.record().count(); ++i) text += "|" + q.value(i).toString();
+                text += QChar(kNewLine);
+            }
+        }
+        return text;
+    }
+
+    static PlanItem planItem(const QList<int> &groups, int subject, int teacher, int pairsPerTwoWeeks, int room = 0, int subgroup = 0) {
+        PlanItem item;
+        item.groupIds = groups; item.subjectId = subject; item.teacherId = teacher;
+        item.pairsPerTwoWeeks = pairsPerTwoWeeks; item.classroomId = room; item.subgroup = subgroup;
+        return item;
+    }
+
+    // Те саме, що збирає для генератора вікно програми.
+    GeneratorInput generatorInput() {
+        GeneratorInput input;
+        input.plan = db.getPlanItems();
+        input.schedule = db.getAllScheduleRecords();
+        input.groups = db.getGroups();
+        input.rooms = db.getClassrooms();
+        for (const auto &bell : db.getBellSchedule()) input.pairs << bell.pairNumber;
+        for (const auto &teacher : db.getTeachers()) input.wishes.insert(teacher.id, db.getTeacherBusyTimes(teacher.id));
+        return input;
+    }
+
+    // Порожньо, якщо в складеному розкладі немає ні накладок, ні зауважень, і день не довший за дозволений.
+    static QString scheduleProblem(const GeneratorInput &input, const GeneratorResult &result) {
+        QList<BellItem> bells;
+        for (int pair : input.pairs) bells << BellItem{pair, "08:00", "09:00"};
+        const auto all = result.kept + result.lessons;
+        for (const auto &conflict : ScheduleAnalyzer::findConflicts(all, bells)) {
+            if (conflict.type != "Побажання" || !input.ignoreWishes) return conflict.description;
+        }
+        // Те, що показує вікно плану після запису, має збігатися зі звітом генератора.
+        double missing = 0, reported = 0;
+        const auto coverage = Curriculum::cover(input.plan, all);
+        for (const auto &item : input.plan) missing += (Curriculum::neededPerFourWeeks(item) - qMin(Curriculum::neededPerFourWeeks(item), coverage.placed.value(item.id))) / 4.0;
+        for (const auto &entry : result.unplaced) reported += entry.pairsPerWeek;
+        if (!qFuzzyCompare(1 + missing, 1 + reported)) return QString("у плані бракує %1, а у звіті %2").arg(missing).arg(reported);
+
+        QMap<QList<int>, int> load;
+        for (const auto &r : all) {
+            if (r.dayOfWeek > input.days) return "зайвий день";
+            for (int week = 1; week <= 4; ++week) {
+                for (int part = 1; part <= MaxSubgroup; ++part) {
+                    if ((r.weekType == 0 || r.weekType == week) && (r.subgroup == 0 || r.subgroup == part)
+                        && ++load[{r.groupId, r.dayOfWeek, week, part}] > input.maxPairsPerDay) return "забагато пар на день: " + r.groupName;
+                }
+            }
+        }
+        return QString();
+    }
+
+    static void sendMouse(QWidget *widget, QEvent::Type type, const QPoint &pos) {
+        const bool move = type == QEvent::MouseMove;
+        QMouseEvent event(type, pos, widget->mapToGlobal(pos), move ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(widget, &event);
     }
 
 private slots:
@@ -260,7 +340,7 @@ private slots:
         QList<QStringList> rows = {
             ScheduleImporter::header(),
             {"КІ-106", "Понеділок", "1", "Постійно", "Бази даних", "Марцюк О. В.", "201"},
-            {"КІ-106", "Субота", "1", "Постійно", "Бази даних", "Марцюк О. В.", "201"},
+            {"КІ-106", "Неділя", "1", "Постійно", "Бази даних", "Марцюк О. В.", "201"},
             {"КІ-106", "2", "x", "Постійно", "Бази даних", "Марцюк О. В.", "201"},
             {"НОВА", "3", "2", "1-й тиждень (Чисельник)", "Новий предмет", "Новий В. В.", "999"}
         };
@@ -1713,6 +1793,709 @@ private slots:
         const QString html = ScheduleHtml::page("Розклад групи КІ-106", "Усі тижні", bells, records, ViewMode::Group);
         QCOMPARE(html.count("1 підгр]"), 50);
         QCOMPARE(pdfPages({html}), 1);
+    }
+    void T93_fiveDayDatabaseAcceptsSaturday() {
+        // Таблиці з днем тижня в тому вигляді, у якому їх створювала версія 1.11.0.
+        const auto downgrade = [] {
+            QSqlQuery q(QSqlDatabase::database());
+            for (const char *sql : {
+                     "PRAGMA foreign_keys = OFF", "DROP TABLE schedule", "DROP TABLE teacher_busy_times",
+                     R"(CREATE TABLE schedule (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, teacher_id INTEGER NOT NULL, classroom_id INTEGER NOT NULL,
+            day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
+            pair_number INTEGER NOT NULL CHECK(pair_number > 0),
+            week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
+            subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
+            FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
+            FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+            FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+            FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE CASCADE))",
+                     R"(CREATE TABLE teacher_busy_times (
+            teacher_id INTEGER NOT NULL,
+            day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
+            pair_number INTEGER NOT NULL CHECK(pair_number >= 0),
+            PRIMARY KEY(teacher_id, day_of_week, pair_number),
+            FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE))",
+                     "CREATE UNIQUE INDEX uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type, subgroup)",
+                     "INSERT INTO schedule VALUES (5, 1, 1, 1, 1, 5, 2, 0, 0), (9, 2, 2, 2, 2, 3, 1, 2, 1)",
+                     // Запис без групи лишився від старої версії: програма його не показує, але відкритися він не заважає.
+                     "INSERT INTO schedule VALUES (11, 777, 2, 2, 2, 4, 1, 0, 0)",
+                     "INSERT INTO teacher_busy_times VALUES (1, 1, 0), (2, 5, 3)"})
+                if (!q.exec(sql)) return q.lastError().text();
+            return QString();
+        };
+        QCOMPARE(downgrade(), QString());
+        QSqlQuery q(QSqlDatabase::database());
+        QVERIFY(!q.exec("INSERT INTO schedule VALUES (20, 1, 1, 1, 1, 6, 1, 0, 0)"));
+        const QString before = dump();
+        QVERIFY(before.contains("schedule|9|9|2|2|2|2|3|1|2|1"));
+        q.finish();
+        QString err;
+        const QString backup = m_dir.filePath("v1110-backup.db");
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+
+        const auto check = [&] {
+            QCOMPARE(dump(), before);
+            QCOMPARE(count("PRAGMA foreign_keys"), 1);
+            QCOMPARE(count("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_schedule_%'"), 4);
+            QCOMPARE(count("SELECT COUNT(*) FROM sqlite_master WHERE name = 'uq_schedule_cell'"), 1);
+            QCOMPARE(count("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%_new'"), 0);
+            QCOMPARE(db.studyDays(), 5);
+            QVERIFY2(db.addScheduleRecord(rec(1, 1, 1, 6, 1), err), qPrintable(err));
+            QCOMPARE(count("SELECT MAX(id) FROM schedule"), 12);
+            QCOMPARE(db.studyDays(), 6);
+            QVERIFY2(db.saveTeacherBusyTimes(1, {{6, 0}}, err), qPrintable(err));
+            QVERIFY(!db.addScheduleRecord(rec(1, 1, 1, 7, 1), err));
+            QVERIFY(!db.addScheduleRecord(rec(2, 1, 2, 6, 1), err));
+            QVERIFY(db.deleteEntity(Entity::Teacher, 1, err));
+            QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 2);
+        };
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_path));
+        check();
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        check();
+    }
+    void T94_saturdayInScheduleAndFiles() {
+        QString err;
+        QCOMPARE(db.studyDays(), 5);
+        QVERIFY(db.saveSaturday(true));
+        QCOMPARE(db.studyDays(), 6);
+        QVERIFY(db.saveSaturday(false));
+        QCOMPARE(db.countLessonsOnDay(6), 0);
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 6, 2), {1, 2}, {}, err));
+        QCOMPARE(db.countLessonsOnDay(6), 1);
+        QCOMPARE(db.studyDays(), 6);
+
+        const auto records = db.getAllScheduleRecords();
+        QCOMPARE(lessonSummary(records.first()), QString("Системне програмування, КІ-106, КН-223, субота, 2 пара"));
+        const auto bells = db.getBellSchedule();
+        const QString html = ScheduleHtml::page("Розклад", "", bells, records, ViewMode::Group, 6);
+        QVERIFY(html.contains("<th>Субота</th>") && html.contains("Системне програмування"));
+        QVERIFY(!ScheduleHtml::page("Розклад", "", bells, {}, ViewMode::Group).contains("Субота"));
+
+        const auto rows = ScheduleImporter::toRows(records);
+        QCOMPARE(rows[1][1], QString("Субота"));
+        auto parsed = ScheduleImporter::parse(rows);
+        QCOMPARE(parsed.first().record.dayOfWeek, 6);
+        ImportOptions options;
+        options.replaceGroups = true;
+        const auto report = ScheduleImporter::run(parsed, options);
+        QCOMPARE(report.imported, 2);
+        QCOMPARE(db.countLessonsOnDay(6), 1);
+        auto byNumber = ScheduleImporter::parse({{"КІ-106", "6", "1", "", "Бази даних", "Геник М. С.", "204"},
+                                                 {"КІ-106", "7", "1", "", "Бази даних", "Геник М. С.", "204"}});
+        QVERIFY(byNumber[0].error.isEmpty());
+        QVERIFY(byNumber[1].error.contains("день"));
+
+        // Одна зайнята пара з 25 або з 30 можливих.
+        const auto room = db.getScheduleForClassroom(1);
+        QCOMPARE(ScheduleAnalyzer::computeRoomLoad(room, 5, 0, 1).percent, 4.0);
+        QCOMPARE(qRound(ScheduleAnalyzer::computeRoomLoad(room, 5, 0, 1, 6).percent * 100), 333);
+
+        // Шість днів щільного розкладу все одно вміщаються на аркуш.
+        QList<ScheduleRecord> full;
+        for (int day = 1; day <= 6; ++day) {
+            for (int pair = 1; pair <= 5; ++pair) {
+                ScheduleRecord r = records.first();
+                r.dayOfWeek = day; r.pairNumber = pair;
+                r.subjectName = "Об'єктно-орієнтоване програмування";
+                full << r;
+            }
+        }
+        QCOMPARE(pdfPages({ScheduleHtml::page("Розклад", "Усі тижні", bells, full, ViewMode::Group, 6)}), 1);
+    }
+    void T95_everyChangeCanBeUndone() {
+        QString err;
+        const QString name = QString("О'Ніл \"Рядок\"; DROP -- ?1 :id") + kNewLine + "друга частина";
+        const QList<std::function<bool()>> actions = {
+            [&] { return db.saveGroup(0, name, 25, err); },
+            [&] { return db.saveGroup(1, "КІ-106/1", 12, err); },
+            [&] { return db.saveSubject(2, "Основи C#", "#112233", err); },
+            [&] { return db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2, 3}, {}, err); },
+            [&] { return db.saveLesson(rec(0, 2, 2, 6, 2, 1), {4}, {}, err); },
+            [&] { const auto old = db.getScheduleForGroup(1); QList<int> ids;
+                  for (const auto &r : db.getLessonRecords(old.first())) ids << r.id;
+                  return db.saveLesson(rec(0, 1, 3, 2, 3), {1, 2, 3}, ids, err); },
+            [&] { return db.saveTeacherBusyTimes(1, {{1, 1}, {2, 0}}, err); },
+            [&] { return db.saveTeacherBusyTimes(1, {{1, 1}, {3, 0}}, err); },
+            [&] { auto bells = db.getBellSchedule(); bells.append(BellItem{6, "16:40", "18:00"}); bells[0].startTime = "08:00";
+                  return db.updateBellSchedule(bells, err); },
+            [&] { return db.deleteEntity(Entity::Teacher, 1, err); },
+            [&] { auto rows = ScheduleImporter::parse({{"КН-223", "Субота", "1", "", "Новий предмет", "Новий Н. Н.", "777", "2"}});
+                  ImportOptions options; options.createMissing = true; options.replaceGroups = true;
+                  return ScheduleImporter::run(rows, options).imported == 1; },
+            [&] { return db.deleteEntity(Entity::Group, 4, err); },
+            [&] { return db.deleteEntity(Entity::Classroom, 2, err); }};
+
+        auto &log = db.undoLog();
+        QVERIFY(log.undoName().isEmpty() && log.redoName().isEmpty());
+        QCOMPARE(log.undo(err), UndoLog::Result::Nothing);
+        QStringList states{dump()};
+        for (int i = 0; i < actions.size(); ++i) {
+            {
+                const UndoStep step(QString("дія %1").arg(i));
+                QVERIFY2(actions[i](), qPrintable(QString("%1: %2").arg(i).arg(err)));
+            }
+            states << dump();
+            QVERIFY(states[i] != states[i + 1]);
+            QCOMPARE(log.undoName(), QString("дія %1").arg(i));
+        }
+        // Двічі туди й назад: повернення теж записує обернені команди.
+        for (int round = 0; round < 2; ++round) {
+            for (int i = static_cast<int>(actions.size()) - 1; i >= 0; --i) {
+                QVERIFY2(log.undo(err) == UndoLog::Result::Done, qPrintable(err));
+                QCOMPARE(dump(), states[i]);
+                QCOMPARE(log.redoName(), QString("дія %1").arg(i));
+            }
+            QVERIFY(log.undoName().isEmpty());
+            for (int i = 0; i < actions.size(); ++i) {
+                QVERIFY2(log.redo(err) == UndoLog::Result::Done, qPrintable(err));
+                QCOMPARE(dump(), states[i + 1]);
+            }
+            QVERIFY(log.redoName().isEmpty());
+        }
+        QCOMPARE(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
+
+        // Після нової дії повертати скасоване вже не можна.
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+        const QString state = dump();
+        { const UndoStep step("нова"); QVERIFY(db.saveGroup(0, "Нова", 0, err)); }
+        QVERIFY(log.redoName().isEmpty());
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), state);
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), states[states.size() - 4]);
+    }
+    void T96_undoHistoryIsSafe() {
+        QString err;
+        auto &log = db.undoLog();
+        // Невдала дія не стає кроком, а вкладені кроки скасовуються разом.
+        { const UndoStep step("дублікат"); QVERIFY(!db.saveGroup(0, "КІ-106", 0, err)); }
+        { const UndoStep step("порожня"); QVERIFY(!db.saveLesson(rec(0, 1, 1, 1, 1), {1, 777}, {}, err)); }
+        QVERIFY(log.undoName().isEmpty());
+        const QString start = dump();
+        {
+            const UndoStep outer("разом");
+            { const UndoStep inner("перша"); QVERIFY(db.saveGroup(0, "А-1", 0, err)); }
+            { const UndoStep inner("друга"); QVERIFY(db.saveGroup(0, "А-2", 0, err)); }
+        }
+        QCOMPARE(log.undoName(), QString("разом"));
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), start);
+
+        // Пам'ятаємо останні сто дій.
+        for (int i = 0; i < 105; ++i) {
+            const UndoStep step(QString::number(i));
+            QVERIFY(db.saveGroup(1, QString("Назва %1").arg(i), i, err));
+        }
+        int undone = 0;
+        while (log.undo(err) == UndoLog::Result::Done) ++undone;
+        QCOMPARE(undone, 100);
+        QCOMPARE(db.getGroups().last().name, QString("Назва 4"));
+
+        // Зміна повз журнал робить попередні кроки непридатними.
+        { const UndoStep step("до"); QVERIFY(db.saveGroup(1, "До", 0, err)); }
+        QVERIFY(db.saveGroup(2, "Без кроку", 0, err));
+        QCOMPARE(log.undo(err), UndoLog::Result::Outdated);
+        QCOMPARE(log.undo(err), UndoLog::Result::Nothing);
+        QCOMPARE(count("SELECT COUNT(*) FROM groups WHERE name IN ('До', 'Без кроку')"), 2);
+
+        // Друга копія програми змінила базу: обернені команди могли б зіпсувати її зміни.
+        { const UndoStep step("видалення"); QVERIFY(db.deleteEntity(Entity::Teacher, 1, err)); }
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "other");
+            other.setDatabaseName(m_path);
+            QVERIFY(other.open());
+            QVERIFY(QSqlQuery(other).exec("INSERT INTO groups (name) VALUES ('Чужа')"));
+            other.close();
+        }
+        QSqlDatabase::removeDatabase("other");
+        QCOMPARE(log.undo(err), UndoLog::Result::Outdated);
+        QVERIFY(log.undoName().isEmpty());
+        { const UndoStep step("далі"); QVERIFY(db.saveGroup(0, "Далі", 0, err)); }
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+
+        // Поки база зайнята, крок не губиться.
+        { const UndoStep step("зайнято"); QVERIFY(db.saveGroup(0, "Зайнято", 0, err)); }
+        {
+            QSqlQuery(QSqlDatabase::database()).exec("PRAGMA busy_timeout = 50");
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "other");
+            other.setDatabaseName(m_path);
+            QVERIFY(other.open());
+            QVERIFY(QSqlQuery(other).exec("BEGIN IMMEDIATE"));
+            QCOMPARE(log.undo(err), UndoLog::Result::Failed);
+            QVERIFY(QSqlQuery(other).exec("ROLLBACK"));
+            other.close();
+        }
+        QSqlDatabase::removeDatabase("other");
+        QCOMPARE(log.undoName(), QString("зайнято"));
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+
+        // У копії бази журналу немає, а після відновлення історія починається заново.
+        { const UndoStep step("перед копією"); QVERIFY(db.saveGroup(0, "Копія", 0, err)); }
+        const QString backup = m_dir.filePath("undo-backup.db");
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+        QVERIFY(!readAll(backup).contains("undo_log"));
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        QVERIFY(log.undoName().isEmpty());
+        { const UndoStep step("після"); QVERIFY(db.saveGroup(0, "Після", 0, err)); }
+        QCOMPARE(log.undo(err), UndoLog::Result::Done);
+    }
+    void T97_freeTimeMatchesDatabase() {
+        QString err;
+        // Потік, пари двох підгруп, чисельник і заняття інших груп із тими самими викладачем та аудиторією.
+        QVERIFY2(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2}, {}, err), qPrintable(err));
+        ScheduleRecord half = rec(0, 2, 2, 1, 2);
+        half.subgroup = 1;
+        QVERIFY2(db.saveLesson(half, {1}, {}, err), qPrintable(err));
+        QVERIFY2(db.saveLesson(rec(0, 1, 3, 2, 1, 1), {3}, {}, err), qPrintable(err));
+        QVERIFY2(db.saveLesson(rec(0, 2, 1, 2, 2, 2), {3}, {}, err), qPrintable(err));
+        QVERIFY2(db.saveLesson(rec(0, 1, 1, 3, 1), {3}, {}, err), qPrintable(err));
+
+        const auto all = db.getAllScheduleRecords();
+        int free = 0, busy = 0;
+        for (const auto &found : all) {
+            const auto lesson = db.getLessonRecords(found);
+            QList<int> ids, groups;
+            for (const auto &r : lesson) { ids << r.id; groups << r.groupId; }
+            auto others = all;
+            others.removeIf([&ids](const ScheduleRecord &r) { return ids.contains(r.id); });
+            for (int day = 1; day <= 6; ++day) {
+                for (int pair = 1; pair <= 3; ++pair) {
+                    const QString reason = ScheduleAnalyzer::busyReason(lesson, others, day, pair);
+                    ScheduleRecord moved = lesson.first();
+                    moved.dayOfWeek = day; moved.pairNumber = pair;
+                    // Пробуємо записати насправді й повертаємо все назад.
+                    bool saved = false;
+                    { const UndoStep step("проба"); saved = db.saveLesson(moved, groups, ids, err); }
+                    QVERIFY2(saved == reason.isEmpty(), qPrintable(QString("%1/%2: %3 | %4").arg(day).arg(pair).arg(reason, err)));
+                    saved ? ++free : ++busy;
+                    if (saved) QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+                }
+            }
+        }
+        QVERIFY(free > 20 && busy > 10);
+        QCOMPARE(ScheduleAnalyzer::busyReason({all.first(), all[1]}, {rec(2, 3, 3, 4, 4)}, 4, 4), QString("зайнята ") + all[1].groupName);
+    }
+    void T98_lessonIsDraggedInGrid() {
+        QString err;
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1, 1), {1}, {}, err));
+        QVERIFY(db.saveLesson(rec(0, 2, 2, 1, 1, 2), {1}, {}, err));
+        const auto records = db.getScheduleForGroup(1);
+
+        ScheduleGrid grid;
+        grid.setAttribute(Qt::WA_DontShowOnScreen);
+        grid.resize(900, 600);
+        grid.setBells(db.getBellSchedule(), 6);
+        grid.showRecords(records, ViewMode::Group, ScheduleFilter(), false, 0);
+        grid.show();
+        QCOMPARE(grid.columnCount(), 6);
+        QSignalSpy picked(&grid, &ScheduleGrid::lessonPicked);
+        QSignalSpy dropped(&grid, &ScheduleGrid::lessonDropped);
+        QWidget *view = grid.viewport();
+        const auto cell = [&grid](int row, int column) { return grid.visualRect(grid.model()->index(row, column)); };
+        const QPoint upper = cell(0, 0).center() - QPoint(0, cell(0, 0).height() / 4);
+        const QPoint lower = cell(0, 0).center() + QPoint(0, cell(0, 0).height() / 4);
+        const auto drag = [&](const QPoint &from, const QPoint &to) {
+            sendMouse(view, QEvent::MouseButtonPress, from);
+            sendMouse(view, QEvent::MouseMove, (from + to) / 2);
+            sendMouse(view, QEvent::MouseMove, to);
+            sendMouse(view, QEvent::MouseButtonRelease, to);
+            QCoreApplication::processEvents();
+        };
+
+        // Без дозволу таблиця лише показує розклад.
+        drag(upper, cell(2, 3).center());
+        QVERIFY(picked.isEmpty() && dropped.isEmpty());
+
+        // Береться саме та картка, на яку натиснули.
+        grid.setMovable(true);
+        drag(upper, cell(2, 3).center());
+        QCOMPARE(picked.size(), 1);
+        QCOMPARE(dropped.size(), 1);
+        QCOMPARE(dropped[0], QVariantList({records[0].id, 4, 3}));
+        drag(lower, cell(4, 5).center());
+        QCOMPARE(dropped[1], QVariantList({records[1].id, 6, 5}));
+
+        // Клік, порожня клітинка, та сама клітинка, місце поза таблицею та Esc нічого не переносять.
+        sendMouse(view, QEvent::MouseButtonPress, upper);
+        sendMouse(view, QEvent::MouseMove, upper + QPoint(2, 1));
+        sendMouse(view, QEvent::MouseButtonRelease, upper + QPoint(2, 1));
+        drag(cell(3, 3).center(), cell(1, 1).center());
+        drag(upper, lower);
+        drag(upper, QPoint(-40, -40));
+        sendMouse(view, QEvent::MouseButtonPress, upper);
+        sendMouse(view, QEvent::MouseMove, cell(2, 2).center());
+        QTest::keyClick(&grid, Qt::Key_Escape);
+        sendMouse(view, QEvent::MouseButtonRelease, cell(2, 2).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(dropped.size(), 2);
+        QCOMPARE(picked.size(), 5);
+    }
+    void T99_planIsStoredAndUndone() {
+        QString err;
+        QVERIFY(db.getPlanItems().isEmpty());
+        const QString empty = dump();
+        {
+            const UndoStep step("план");
+            QVERIFY2(db.savePlanItem(planItem({2, 1}, 1, 1, 3, 2), err), qPrintable(err));
+            QVERIFY2(db.savePlanItem(planItem({1}, 1, 1, 2, 0, 1), err), qPrintable(err));
+            QVERIFY2(db.savePlanItem(planItem({3}, 2, 2, 1), err), qPrintable(err));
+        }
+        auto plan = db.getPlanItems();
+        QCOMPARE(plan.size(), 3);
+        QCOMPARE(plan[0].groupNames, QStringList({"КІ-106"}));
+        QCOMPARE(plan[1].groupNames, QStringList({"КІ-106", "КН-223"}));
+        QCOMPARE(plan[1].groupIds, QList<int>({1, 2}));
+        QCOMPARE(plan[1].roomNumber, QString("204"));
+        QCOMPARE(plan[1].pairsPerTwoWeeks, 3);
+        QCOMPARE(plan[2].classroomId, 0);
+
+        // Той самий рядок удруге не додається, а з іншою аудиторією чи підгрупою - це інший рядок.
+        QVERIFY(!db.savePlanItem(planItem({1, 2}, 1, 1, 4, 2), err));
+        QVERIFY(err.contains("вже є"));
+        QVERIFY(!db.savePlanItem(planItem({}, 1, 1, 4), err));
+        QVERIFY(!db.savePlanItem(planItem({1, 777}, 1, 1, 4), err));
+        QCOMPARE(count("SELECT COUNT(*) FROM plan_items"), 3);
+        const QString filled = dump();
+        {
+            const UndoStep step("зміна");
+            PlanItem changed = plan[1];
+            changed.groupIds = {2, 3};
+            changed.classroomId = 0;
+            QVERIFY2(db.savePlanItem(changed, err), qPrintable(err));
+        }
+        QCOMPARE(db.countPlanItems(Entity::Group, 1), 1);
+        QCOMPARE(db.countPlanItems(Entity::Group, 3), 2);
+        QCOMPARE(db.countPlanItems(Entity::Teacher, 1), 2);
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), filled);
+
+        // Видалена група зникає з потоку, а рядок лише для неї видаляється; аудиторія стає довільною.
+        {
+            const UndoStep step("видалення");
+            QVERIFY(db.deleteEntity(Entity::Group, 1, err));
+            QVERIFY(db.deleteEntity(Entity::Classroom, 2, err));
+        }
+        plan = db.getPlanItems();
+        QCOMPARE(plan.size(), 2);
+        QCOMPARE(plan[0].groupNames, QStringList({"КІ-405"}));
+        QCOMPARE(plan[1].groupNames, QStringList({"КН-223"}));
+        QCOMPARE(plan[1].classroomId, 0);
+        QCOMPARE(count("SELECT COUNT(*) FROM plan_items"), 2);
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), filled);
+        QVERIFY(db.deletePlanItem(plan[0].id, err));
+        QVERIFY(!db.deletePlanItem(plan[0].id, err));
+        QVERIFY(db.undoLog().undo(err) == UndoLog::Result::Outdated);
+        QCOMPARE(count("SELECT COUNT(*) FROM plan_groups"), 3);
+        QVERIFY(empty != filled);
+    }
+    void T100_planIsComparedWithSchedule() {
+        QString err;
+        const auto add = [&](ScheduleRecord lesson, const QList<int> &groups) { QVERIFY2(db.saveLesson(lesson, groups, {}, err), qPrintable(err)); };
+        // Лекція потоку в 204, лабораторна КІ-106 в 312 і пара підгрупи через тиждень.
+        add([this] { auto r = rec(0, 1, 2, 1, 1); return r; }(), {1, 2});
+        add(rec(0, 1, 3, 2, 1), {1});
+        ScheduleRecord half = rec(0, 1, 1, 3, 1, 1);
+        half.subgroup = 1;
+        add(half, {1});
+        const auto records = db.getAllScheduleRecords();
+
+        QList<PlanItem> plan = {planItem({1}, 1, 1, 4), planItem({1}, 1, 1, 2, 3), planItem({1, 2}, 1, 1, 2), planItem({1}, 1, 1, 2, 0, 1), planItem({2}, 1, 1, 2)};
+        for (int i = 0; i < plan.size(); ++i) plan[i].id = i + 1;
+        auto coverage = Curriculum::cover(plan, records);
+        QCOMPARE(coverage.placed.value(1), 0);  // лабораторну вже зараховано рядкові з аудиторією 312
+        QCOMPARE(coverage.placed.value(2), 4);
+        QCOMPARE(coverage.placed.value(3), 4);
+        QCOMPARE(coverage.placed.value(4), 2);
+        QCOMPARE(coverage.placed.value(5), 0);  // лекцію КН-223 уже зараховано потокові
+        QCOMPARE(coverage.recordIds.size(), 4);
+
+        // Без рядка потоку та сама лекція зараховується кожній групі окремо, а перенесена в іншу аудиторію пара не губиться.
+        plan = {planItem({2}, 1, 1, 2), planItem({1}, 1, 1, 4, 1)};
+        plan[0].id = 1; plan[1].id = 2;
+        coverage = Curriculum::cover(plan, records);
+        QCOMPARE(coverage.placed.value(1), 4);
+        QCOMPARE(coverage.placed.value(2), 8);
+
+        const auto taken = Curriculum::fromSchedule({}, records);
+        QCOMPARE(taken.size(), 3);
+        for (const auto &item : taken) QCOMPARE(item.pairsPerTwoWeeks, item.subgroup > 0 ? 1 : 2);
+        for (const auto &item : taken) QVERIFY2(db.savePlanItem(item, err), qPrintable(err));
+        QVERIFY(Curriculum::fromSchedule(db.getPlanItems(), records).isEmpty());
+        coverage = Curriculum::cover(db.getPlanItems(), records);
+        for (const auto &item : db.getPlanItems()) QCOMPARE(coverage.placed.value(item.id), Curriculum::neededPerFourWeeks(item));
+
+        // Коли є пари 3-го тижня, чисельник буває раз на чотири тижні.
+        add(rec(0, 2, 2, 4, 1, 3), {3});
+        coverage = Curriculum::cover(db.getPlanItems(), db.getAllScheduleRecords());
+        int halves = 0;
+        for (const auto &item : db.getPlanItems()) halves += item.subgroup > 0 ? coverage.placed.value(item.id) : 0;
+        QCOMPARE(halves, 1);
+    }
+    void T101_planIsExchangedThroughFiles() {
+        QString err;
+        QVERIFY(db.savePlanItem(planItem({1, 2}, 1, 1, 3, 2), err));
+        QVERIFY(db.savePlanItem(planItem({3}, 2, 2, 2, 0, 1), err));
+        const auto plan = db.getPlanItems();
+        for (const QString &name : {QString("plan.xlsx"), QString("plan.csv")}) {
+            const QString path = m_dir.filePath(name);
+            QVERIFY2(TableFile::write(path, Curriculum::toRows(plan), err), qPrintable(err));
+            QCOMPARE(TableFile::read(path, err), Curriculum::toRows(plan));
+        }
+        QCOMPARE(Curriculum::toRows(plan)[1], QStringList({"КІ-106, КН-223", "", "Системне програмування", "Марцюк О. В.", "1,5", "204"}));
+
+        // Наявний рядок змінюється, новий додається разом із тим, чого немає в довідниках; хибні пропускаються.
+        const QList<QStringList> rows = {
+            Curriculum::header(),
+            {"кн-223; КІ-106", "", "Системне програмування", "Марцюк О. В.", "2.5", "204"},
+            {"КІ-106,НОВА-1 , НОВА-1", "2", "Новий предмет", "Новий Н. Н.", "0,5", ""},
+            {},
+            {"КІ-106", "", "Бази даних", "", "1", ""},
+            {"КІ-106", "", "Бази даних", "Геник М. С.", "0,7", ""},
+            {"КІ-106", "1-3", "Бази даних", "Геник М. С.", "1", ""},
+            {"нова-1", "Уся група", "новий ПРЕДМЕТ", "Новий Н. Н.", "30", "777"}};
+        const auto parsed = Curriculum::parse(rows);
+        QCOMPARE(parsed.size(), 6);
+        QCOMPARE(Curriculum::missingNames(parsed), QStringList({"група «НОВА-1»", "предмет «Новий предмет»", "викладач «Новий Н. Н.»", "аудиторія «777»"}));
+        const QString before = dump();
+        {
+            const UndoStep step("імпорт плану");
+            const auto report = Curriculum::import(parsed);
+            QCOMPARE(report.failure, QString());
+            QCOMPARE(report.saved, 3);
+            QCOMPARE(report.errors.size(), 3);
+            QVERIFY(report.errors[0].startsWith("Рядок 5:"));
+        }
+        const auto changed = db.getPlanItems();
+        QCOMPARE(changed.size(), 4);
+        QCOMPARE(count("SELECT pairs_per_two_weeks FROM plan_items WHERE id = 1"), 5);
+        QCOMPARE(count("SELECT COUNT(*) FROM groups"), 4);
+        QCOMPARE(count("SELECT COUNT(*) FROM subjects"), 4);
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), before);
+
+        // Назва групи з комою не ділиться, а файл із нею читається назад.
+        QVERIFY(db.saveGroup(0, "КІ-1, денна", 0, err));
+        const int comma = count("SELECT MAX(id) FROM groups");
+        QVERIFY(db.savePlanItem(planItem({1, comma}, 3, 2, 2), err));
+        QVERIFY(db.savePlanItem(planItem({comma}, 3, 2, 2), err));
+        const auto again = Curriculum::parse(Curriculum::toRows(db.getPlanItems()));
+        QVERIFY(Curriculum::missingNames(again).isEmpty());
+        QCOMPARE(Curriculum::import(again).saved, 4);
+        QCOMPARE(db.getPlanItems().size(), 4);
+        QCOMPARE(count("SELECT COUNT(*) FROM groups"), 4);
+    }
+    void T102_generatedScheduleHasNoConflicts() {
+        QString err;
+        QVERIFY(db.saveGroup(1, "КІ-106", 24, err) && db.saveGroup(2, "КН-223", 14, err) && db.saveGroup(3, "КІ-405", 20, err));
+        QVERIFY(db.saveTeacher(0, "Третій Т. Т.", "", err));
+        // Викладач 2 просить вільний понеділок і перші пари вівторка.
+        QVERIFY(db.saveTeacherBusyTimes(2, {{1, 0}, {2, 1}}, err));
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 2, 2), {1}, {}, err));  // пара поза планом лишається на місці
+        const QList<PlanItem> plan = {
+            planItem({1, 2}, 1, 1, 4), planItem({1}, 1, 1, 2, 3, 1), planItem({1}, 1, 1, 2, 3, 2), planItem({3}, 1, 1, 3),
+            planItem({1}, 2, 2, 4), planItem({2}, 2, 2, 5), planItem({3}, 2, 2, 4), planItem({1, 2, 3}, 3, 3, 2),
+            planItem({1}, 3, 3, 1, 0, 1), planItem({1}, 3, 3, 1, 0, 2), planItem({2}, 3, 3, 4), planItem({3}, 3, 3, 4)};
+        for (const auto &item : plan) QVERIFY2(db.savePlanItem(item, err), qPrintable(err));
+
+        // На потік із 58 студентів місць немає ніде, і саме про це каже результат.
+        GeneratorInput input = generatorInput();
+        GeneratorResult result = ScheduleGenerator(input).run();
+        QCOMPARE(result.unplaced.size(), 1);
+        QVERIFY2(result.unplaced[0].reason.contains("58"), qPrintable(result.unplaced[0].reason));
+        QVERIFY(db.saveClassroom(0, "Актова зала", 120, err));
+
+        input = generatorInput();
+        for (quint32 seed = 1; seed <= 5; ++seed) {
+            input.seed = seed;
+            result = ScheduleGenerator(input).run();
+            QVERIFY2(result.unplaced.isEmpty(), qPrintable(QString("%1: %2").arg(seed).arg(result.unplaced.value(0).reason)));
+            QCOMPARE(scheduleProblem(input, result), QString());
+            const auto coverage = Curriculum::cover(input.plan, result.kept + result.lessons);
+            for (const auto &item : input.plan) QCOMPARE(coverage.placed.value(item.id), Curriculum::neededPerFourWeeks(item));
+        }
+
+        // Записуємо й переконуємося, що база приймає всі пари, друге складання нічого не додає, а скасування все прибирає.
+        const QString before = dump();
+        {
+            const UndoStep step("складання розкладу");
+            QVERIFY2(db.replaceRecords(result.removedIds, result.lessons, err), qPrintable(err));
+        }
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), static_cast<int>(result.lessons.size()) + 1);
+        const GeneratorResult second = ScheduleGenerator(generatorInput()).run();
+        QVERIFY(second.lessons.isEmpty() && second.unplaced.isEmpty() && second.removedIds.isEmpty());
+
+        // Перескладання замінює пари плану й не чіпає решти.
+        input = generatorInput();
+        input.rebuild = true;
+        input.seed = 77;
+        const GeneratorResult rebuilt = ScheduleGenerator(input).run();
+        QCOMPARE(rebuilt.kept.size(), 1);
+        QCOMPARE(rebuilt.removedIds.size(), result.lessons.size());
+        QVERIFY(rebuilt.unplaced.isEmpty());
+        QCOMPARE(scheduleProblem(input, rebuilt), QString());
+        QVERIFY2(db.replaceRecords(rebuilt.removedIds, rebuilt.lessons, err), qPrintable(err));
+        QVERIFY(ScheduleGenerator(generatorInput()).run().lessons.isEmpty());
+        QVERIFY(before != dump());
+    }
+    void T103_generatorExplainsWhatDoesNotFit() {
+        QString err;
+        const auto reasonOf = [&](GeneratorInput input) {
+            const auto result = ScheduleGenerator(input).run();
+            if (!scheduleProblem(input, result).isEmpty()) return scheduleProblem(input, result);
+            return result.unplaced.isEmpty() ? QString() : QString("%1 | %2").arg(result.unplaced[0].pairsPerWeek).arg(result.unplaced[0].reason);
+        };
+        QVERIFY(db.savePlanItem(planItem({1}, 1, 1, 44), err));  // 22 пари на тиждень, а можна 20
+        GeneratorInput input = generatorInput();
+        QCOMPARE(reasonOf(input), QString("2 | у вільні дні групи вже досягнуто найбільшої кількості пар на день (4)"));
+        input.maxPairsPerDay = 5;
+        QCOMPARE(reasonOf(input), QString());
+        input.days = 6;
+        input.maxPairsPerDay = 4;
+        QCOMPARE(reasonOf(input), QString());
+
+        input = generatorInput();
+        BusyTimes all;
+        for (int day = 1; day <= 5; ++day) all.insert({day, 0});
+        input.wishes[1] = all;
+        QCOMPARE(reasonOf(input), QString("22 | викладач просить не ставити пар у жоден час"));
+        input.maxPairsPerDay = 5;
+        input.ignoreWishes = true;
+        QCOMPARE(reasonOf(input), QString());
+
+        // Один викладач на дві групи: 26 пар на 25 місць.
+        QVERIFY(db.deletePlanItem(1, err));
+        QVERIFY(db.savePlanItem(planItem({1}, 1, 1, 26), err) && db.savePlanItem(planItem({2}, 1, 1, 26), err));
+        QCOMPARE(reasonOf(generatorInput()), QString("1 | у викладача не лишилося вільного часу"));
+
+        // Одна аудиторія на двох викладачів.
+        QVERIFY(db.deletePlanItem(2, err) && db.deletePlanItem(3, err));
+        QVERIFY(db.savePlanItem(planItem({1}, 1, 1, 26, 1), err) && db.savePlanItem(planItem({2}, 2, 2, 26, 1), err));
+        QCOMPARE(reasonOf(generatorInput()), QString("1 | у спільний вільний час немає вільної аудиторії"));
+
+        // Непосильний план: пара потоку важливіша за пару однієї групи.
+        QVERIFY(db.deletePlanItem(4, err) && db.deletePlanItem(5, err));
+        QVERIFY(db.savePlanItem(planItem({1}, 1, 1, 44), err) && db.savePlanItem(planItem({1, 2, 3}, 1, 1, 6), err));
+        for (quint32 seed = 1; seed <= 5; ++seed) {
+            input = generatorInput();
+            input.seed = seed;
+            const auto result = ScheduleGenerator(input).run();
+            QCOMPARE(scheduleProblem(input, result), QString());
+            QCOMPARE(result.unplaced.size(), 1);
+            QCOMPARE(result.unplaced[0].planId, input.plan[input.plan[0].groupIds.size() == 1 ? 0 : 1].id);
+            QCOMPARE(result.unplaced[0].pairsPerWeek, 5.0);
+        }
+
+        input = generatorInput();
+        input.pairs.clear();
+        QVERIFY(reasonOf(input).endsWith("розклад дзвінків порожній"));
+        input = generatorInput();
+        input.plan.clear();
+        QCOMPARE(reasonOf(input), QString());
+    }
+    void T104_generatorSolvesTightPlan() {
+        // Сітка заповнена без жодної вільної пари: три групи, три викладачі, три аудиторії по 25 пар.
+        // Кожна пара має певну аудиторію, тож поставити все можна, лише витісняючи вже поставлене.
+        GeneratorInput input;
+        input.maxPairsPerDay = 5;
+        for (int pair = 1; pair <= 5; ++pair) input.pairs << pair;
+        for (int i = 1; i <= 3; ++i) {
+            input.groups << GroupItem{i, QString("Г%1").arg(i), 20, 0};
+            input.rooms << ClassroomItem{i, QString::number(i), 30};
+        }
+        // Викладач t веде в групи g стільки пар, щоб суми за рядками й стовпцями дорівнювали 25.
+        const int pairs[3][3] = {{10, 8, 7}, {9, 7, 9}, {6, 10, 9}};
+        for (int group = 0; group < 3; ++group) {
+            for (int teacher = 0; teacher < 3; ++teacher) {
+                PlanItem item = planItem({group + 1}, 1, teacher + 1, pairs[group][teacher] * 2, teacher + 1);
+                item.id = static_cast<int>(input.plan.size()) + 1;
+                item.groupNames = QStringList{input.groups[group].name};
+                input.plan << item;
+            }
+        }
+        for (quint32 seed = 1; seed <= 3; ++seed) {
+            input.seed = seed;
+            const auto result = ScheduleGenerator(input).run();
+            QCOMPARE(result.placedPairs, 75.0);
+            QCOMPARE(scheduleProblem(input, result), QString());
+        }
+    }
+    void T105_generatorIsRepeatableAndStops() {
+        QString err;
+        for (int group = 1; group <= 3; ++group) {
+            for (int subject = 1; subject <= 3; ++subject)
+                QVERIFY2(db.savePlanItem(planItem({group}, subject, 1 + (group + subject) % 2, 4 + subject % 2), err), qPrintable(err));
+        }
+        GeneratorInput input = generatorInput();
+        const auto text = [](const GeneratorResult &result) {
+            QStringList lines;
+            for (const auto &row : ScheduleImporter::toRows(result.lessons)) lines << row.join('|');
+            return lines.join(kNewLine);
+        };
+        const QString first = text(ScheduleGenerator(input).run());
+        QCOMPARE(text(ScheduleGenerator(input).run()), first);
+        input.seed = 2;
+        QVERIFY(text(ScheduleGenerator(input).run()) != first);
+
+        // Перестановки прибирають вікна: у вільному розкладі їх бути не повинно.
+        const auto result = ScheduleGenerator(input).run();
+        for (const auto &group : input.groups) {
+            QList<ScheduleRecord> own;
+            for (const auto &r : result.lessons) {
+                if (r.groupId == group.id) own << r;
+            }
+            for (int week = 1; week <= 2; ++week) QCOMPARE(ScheduleAnalyzer::findGroupWindows(own, week).size(), 0);
+        }
+
+        // Зупинений до початку генератор нічого не псує, а зупинений посередині повертає те, що встиг.
+        ScheduleGenerator stopped(input);
+        stopped.stop();
+        QCOMPARE(scheduleProblem(input, stopped.run()), QString());
+        QCOMPARE(stopped.progress(), 100);
+        ScheduleGenerator generator(input);
+        GeneratorResult partial;
+        std::unique_ptr<QThread> thread(QThread::create([&] { partial = generator.run(); }));
+        thread->start();
+        QTRY_VERIFY(generator.progress() > 40);
+        generator.stop();
+        QVERIFY(thread->wait(5000));
+        QCOMPARE(scheduleProblem(input, partial), QString());
+        QVERIFY(partial.unplaced.isEmpty());
+    }
+    void T106_generatorHandlesWholeFaculty() {
+        // 20 груп, 30 викладачів, 25 аудиторій: лекції потоків, лабораторні підгруп і пари через тиждень.
+        GeneratorInput input;
+        for (int pair = 1; pair <= 5; ++pair) input.pairs << pair;
+        for (int i = 1; i <= 20; ++i) input.groups << GroupItem{i, QString("Група %1").arg(i), 18 + i % 10, 0};
+        for (int i = 1; i <= 25; ++i) input.rooms << ClassroomItem{i, QString::number(100 + i), i <= 5 ? 120 : i <= 10 ? 15 : 30};
+        for (int i = 1; i <= 30; ++i) input.wishes.insert(i, {{1 + i % 5, 0}});
+        const auto add = [&input](const QList<int> &groups, int subject, int pairs, int subgroup) {
+            PlanItem item = planItem(groups, subject, 1 + (subject * 7 + groups.first()) % 30, pairs, 0, subgroup);
+            item.id = static_cast<int>(input.plan.size()) + 1;
+            for (int id : groups) item.groupNames << QString("Група %1").arg(id);
+            input.plan << item;
+        };
+        for (int stream = 0; stream < 5; ++stream) {
+            QList<int> groups;
+            for (int i = 1; i <= 4; ++i) groups << stream * 4 + i;
+            for (int subject = 1; subject <= 4; ++subject) add(groups, stream * 10 + subject, subject % 2 + 1, 0);
+            for (int group : groups) {
+                for (int subject = 1; subject <= 4; ++subject) add({group}, stream * 10 + subject, 4, 0);
+                for (int part = 1; part <= 2; ++part) add({group}, stream * 10 + 5, 3, part);
+            }
+        }
+        QElapsedTimer timer;
+        timer.start();
+        const auto result = ScheduleGenerator(input).run();
+        qInfo("%lld мс, пар на тиждень: %g, не поставлено рядків: %d", timer.elapsed(), result.placedPairs, static_cast<int>(result.unplaced.size()));
+        QCOMPARE(scheduleProblem(input, result), QString());
+        QVERIFY2(result.unplaced.isEmpty(), qPrintable(result.unplaced.value(0).reason));
+        QVERIFY(timer.elapsed() < 30000);
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

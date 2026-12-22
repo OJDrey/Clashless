@@ -1,8 +1,11 @@
 #include "theme.h"
 #include "lineicon.h"
+#include <QAbstractItemView>
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QComboBox>
 #include <QEvent>
+#include <QLineEdit>
 #include <QPainter>
 #include <QProxyStyle>
 #include <QPushButton>
@@ -29,6 +32,12 @@ public:
         QProxyStyle::polish(widget);
         // Значок займає 16 пікселів ліворуч, решта ширини є відступом до напису.
         if (auto *button = qobject_cast<QPushButton *>(widget)) button->setIconSize(QSize(20, 16));
+        // Лічильник не передає своїх відступів полю всередині, і текст прилипав би до рамки. Поле з календарем
+        // малюється як список, а в клітинці таблиці рамки немає: там відступ уже є.
+        auto *edit = qobject_cast<QLineEdit *>(widget);
+        auto *box = edit ? qobject_cast<QAbstractSpinBox *>(edit->parentWidget()) : nullptr;
+        if (box && !box->property("calendarPopup").toBool() && !qobject_cast<QAbstractItemView *>(box->parentWidget()->parentWidget()))
+            edit->setTextMargins(10, 0, 0, 0);
         // Типовий список поля вибору не зважає на висоту рядка зі спільного стилю.
         auto *combo = qobject_cast<QComboBox *>(widget);
         if (combo && !combo->property("styledList").toBool()) {
@@ -196,7 +205,6 @@ QListWidget::item:selected { background: @selection; color: @text; }
 
 QTableView QAbstractSpinBox { border: none; border-radius: 0; }
 QTableWidget::item { padding: 0 8px; }
-QSpinBox QLineEdit, QTimeEdit QLineEdit { padding-left: 8px; }
 QTableView { background: @base; border: 1px solid @line; border-radius: 8px; gridline-color: @line; outline: none; selection-background-color: @selection; selection-color: @text; }
 QHeaderView { background: transparent; border: none; }
 QHeaderView::section { background: transparent; color: @secondary; border: none; border-right: 1px solid @line; border-bottom: 1px solid @line; padding: 6px 8px; }

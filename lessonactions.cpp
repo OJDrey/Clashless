@@ -1,0 +1,86 @@
+#include "lessonactions.h"
+#include "messages.h"
+#include "scheduleanalysis.h"
+#include <algorithm>
+
+bool LessonActions::save(QWidget *parent, const QString &action, const ScheduleRecord &lesson, QList<ScheduleRecord> planned,
+                         const QList<ScheduleRecord> &previous, const QList<int> &replacedIds) {
+    auto &db = DatabaseManager::instance();
+    QList<int> groupIds;
+    for (const auto &r : planned) {
+        if (!groupIds.contains(r.groupId)) groupIds << r.groupId;
+    }
+
+    QStringList joined;
+    for (const auto &r : db.getLessonRecords(lesson)) {
+        if (groupIds.contains(r.groupId) || replacedIds.contains(r.id)) continue;
+        joined << r.groupName;
+        planned << r;
+    }
+    QStringList groupNames;
+    for (const auto &r : planned) groupNames << r.groupName;
+    groupNames.removeDuplicates();
+    sortNames(groupNames);
+    planned.first().groupNames = groupNames;
+    if (!db.readError().isEmpty()) {
+        Messages::critical(parent, "Помилка", Messages::readFailure(db.readError()));
+        return false;
+    }
+    if (!joined.isEmpty()
+        && Messages::question(parent, "Потокова пара", "Така сама пара в цей час уже є в розкладі: " + joined.join(", ")
+                                                           + ". Об'єднати групи в потік?") != QMessageBox::Yes) {
+        return false;
+    }
+
+    // Про зауваження, які ця пара вже мала, удруге не питаємо: про ту саму аудиторію ніколи, про час, якщо він той самий.
+    const auto accepted = ScheduleAnalyzer::findRemarks(previous);
+    const bool sameTime = !previous.isEmpty() && previous.first().dayOfWeek == lesson.dayOfWeek
+                          && previous.first().pairNumber == lesson.pairNumber;
+    QStringList remarks;
+    for (const auto &remark : ScheduleAnalyzer::findRemarks(planned)) {
+        const bool known = std::any_of(accepted.cbegin(), accepted.cend(), [&remark, sameTime](const ScheduleAnalyzer::Conflict &old) {
+            return old.description == remark.description && (sameTime || old.type != "Побажання");
+        });
+        if (!known) remarks << remark.description;
+    }
+    if (!remarks.isEmpty()
+        && Messages::choose(parent, "Зауваження", remarks.join(kNewLine) + kNewLine + kNewLine + "Зберегти пару попри це?",
+                            {"Зберегти"}) != 0) {
+        return false;
+    }
+
+    QString error;
+    bool saved = false;
+    {
+        const UndoStep step(action + ": " + lessonSummary(planned.first()));
+        saved = db.saveLesson(lesson, groupIds, replacedIds, error);
+    }
+    if (!saved) Messages::critical(parent, "Пару не збережено", error);
+    return saved;
+}
+
+bool LessonActions::move(QWidget *parent, int recordId, int day, int pair) {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    ScheduleRecord found;
+    const auto previous = db.getScheduleRecord(recordId, found) ? db.getLessonRecords(found) : QList<ScheduleRecord>();
+    if (!db.readError().isEmpty()) {
+        Messages::critical(parent, "Помилка", Messages::readFailure(db.readError()));
+        return false;
+    }
+    if (previous.isEmpty()) {
+        Messages::information(parent, "Перенесення", "Цієї пари вже немає в розкладі.");
+        return false;
+    }
+
+    const bool unavailable = containsTime(db.getTeacherBusyTimes(found.teacherId), day, pair);
+    QList<ScheduleRecord> planned = previous;
+    QList<int> ids;
+    for (auto &r : planned) {
+        ids << r.id;
+        r.dayOfWeek = day;
+        r.pairNumber = pair;
+        r.teacherUnavailable = unavailable;
+    }
+    return save(parent, "перенесення пари", planned.first(), planned, previous, ids);
+}

@@ -74,6 +74,23 @@ inline bool subgroupsOverlap(const ScheduleRecord &a, const ScheduleRecord &b) {
     return a.subgroup == 0 || b.subgroup == 0 || a.subgroup == b.subgroup;
 }
 
+// Чому пару (lesson - її записи, по одному на групу) не можна поставити в цей час; порожньо, якщо можна.
+// others - решта розкладу. Правила ті самі, що й у перевірці перед записом у базу.
+inline QString busyReason(const QList<ScheduleRecord> &lesson, const QList<ScheduleRecord> &others, int day, int pair) {
+    for (ScheduleRecord r : lesson) {
+        r.dayOfWeek = day;
+        r.pairNumber = pair;
+        for (const auto &other : others) {
+            if (other.dayOfWeek != day || other.pairNumber != pair || !weeksOverlap(r, other)) continue;
+            if (other.groupId != r.groupId && sameLesson(other, r)) continue;  // групи об'єднаються в потік
+            if (other.groupId == r.groupId && subgroupsOverlap(other, r)) return lesson.size() > 1 ? "зайнята " + r.groupName : QString("група зайнята");
+            if (other.teacherId == r.teacherId) return "викладач зайнятий";
+            if (other.classroomId == r.classroomId) return "аудиторія зайнята";
+        }
+    }
+    return QString();
+}
+
 struct ParallelLesson {
     int weekType = 0;
     int subgroup = 0;  // 0, якщо доповнювати нічого
@@ -282,7 +299,7 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
     return result + remarks;
 }
 
-inline RoomLoad computeRoomLoad(const QList<ScheduleRecord> &records, int pairsPerDay, int weekType, int cycle) {
+inline RoomLoad computeRoomLoad(const QList<ScheduleRecord> &records, int pairsPerDay, int weekType, int cycle, int days = WeekDays) {
     QList<int> weeks;
     if (weekType == 0) {
         for (int w = 1; w <= cycle; ++w) weeks << w;
@@ -301,7 +318,7 @@ inline RoomLoad computeRoomLoad(const QList<ScheduleRecord> &records, int pairsP
 
     RoomLoad load;
     load.busyPairs = totalSlots / weeks.size();
-    const double capacity = 5.0 * qMax(1, pairsPerDay);
+    const double capacity = static_cast<double>(days) * qMax(1, pairsPerDay);
     load.percent = load.busyPairs / capacity * 100.0;
     return load;
 }

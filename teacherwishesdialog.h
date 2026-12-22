@@ -24,7 +24,7 @@ private:
 
     int m_teacherId;
     QList<BellItem> m_bells;
-    BusyTimes m_hiddenTimes;  // пари, яких зараз немає в розкладі дзвінків
+    BusyTimes m_hiddenTimes;  // час, якого зараз немає в таблиці: субота або пара поза дзвінками
     QTableWidget *m_table;
     QLabel *m_summaryLabel;
     bool m_cellPressed = false;

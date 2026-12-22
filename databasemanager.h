@@ -12,6 +12,8 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDebug>
+#include <functional>
+#include "undolog.h"
 
 inline constexpr QChar kNewLine(QChar::LineFeed);
 
@@ -72,6 +74,25 @@ struct ScheduleRecord {
     bool teacherUnavailable = false;  // викладач просив не ставити пар у цей час
 };
 
+inline constexpr int MaxPlanPairs = 60;
+
+// Рядок навчального плану: скільки пар предмета потрібно групам. Кілька груп означають потокову пару.
+struct PlanItem {
+    int id = 0;
+    QList<int> groupIds;
+    int subjectId = 0;
+    int teacherId = 0;
+    int classroomId = 0;       // 0 - будь-яка, де вистачить місць
+    int subgroup = 0;          // 0 - уся група
+    int pairsPerTwoWeeks = 2;  // 2 - пара щотижня, 1 - через тиждень
+
+    QStringList groupNames;
+    QString subjectName;
+    QString teacherName;
+    QString roomNumber;
+    QString colorHex;
+};
+
 // Потокова пара має окремий запис для кожної групи, а все інше в цих записах однакове.
 inline bool sameLesson(const ScheduleRecord &a, const ScheduleRecord &b)
 {
@@ -109,6 +130,10 @@ inline bool containsTime(const BusyTimes &times, int day, int pair)
 
 enum class Entity { Group, Teacher, Classroom, Subject };
 
+// Навчальний тиждень: п'ять днів або шість, із суботою.
+inline constexpr int WeekDays = 5;
+inline constexpr int MaxWeekDays = 6;
+
 inline QString weekTypeName(int weekType)
 {
     switch (weekType) {
@@ -140,15 +165,25 @@ public:
     bool deleteEntity(Entity entity, int id, QString &outErrorMessage);
     int countLessons(Entity entity, int id);  // потокова пара рахується один раз; -1, якщо запит не вдався
 
+    QList<PlanItem> getPlanItems();
+    bool savePlanItem(const PlanItem &item, QString &outErrorMessage);
+    bool deletePlanItem(int id, QString &outErrorMessage);
+    int countPlanItems(Entity entity, int id);  // -1, якщо запит не вдався
+
     BusyTimes getTeacherBusyTimes(int teacherId);
     bool saveTeacherBusyTimes(int teacherId, const BusyTimes &times, QString &outErrorMessage);
 
     int maxUsedPair();  // -1, якщо запит не вдався
     int maxWeekType();
+    int studyDays();  // 6, якщо суботу ввімкнено або на неї вже є пари
+    bool saveSaturday(bool enabled);
+    int countLessonsOnDay(int day);  // потокова пара рахується один раз; -1, якщо запит не вдався
     bool updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage);
     bool addScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);
     // Замінює записи replacedIds парою lesson для кожної з груп: зберігаються всі зміни або жодна.
     bool saveLesson(const ScheduleRecord &lesson, const QList<int> &groupIds, const QList<int> &replacedIds, QString &outErrorMessage);
+    // Те саме для довільних записів: видаляє replacedIds і додає records.
+    bool replaceRecords(const QList<int> &replacedIds, const QList<ScheduleRecord> &records, QString &outErrorMessage);
     QList<ScheduleRecord> getLessonRecords(const ScheduleRecord &lesson);  // по одному на кожну групу пари
     bool getScheduleRecord(int recordId, ScheduleRecord &outRecord);
     QList<ScheduleRecord> getScheduleForGroup(int groupId, int weekType = 0);
@@ -167,6 +202,8 @@ public:
     QString setting(const QString &key);
     bool saveSetting(const QString &key, const QString &value);
 
+    UndoLog &undoLog() { return m_undoLog; }
+
     bool beginTransaction();
     bool transactionActive();
     bool commitTransaction();
@@ -182,9 +219,13 @@ private:
     DatabaseManager& operator=(const DatabaseManager&) = delete;
 
     void checkRead(const QSqlQuery &query);
+    void abortAfterFailure(const QSqlError &error);
+    bool runAtomic(const std::function<bool()> &action, QString &outErrorMessage);
+    int countLessonsWhere(const char *column, int value);
     int countTables();
     bool createTables();
     bool upgradeTables();
+    bool allowSaturday();
     bool seedInitialData(bool withDemoData);
     bool runSave(int id, const QString &insertSql, const QString &updateSql, const QVariantMap &values,
                  const QString &duplicateMessage, QString &outErrorMessage);
@@ -193,8 +234,18 @@ private:
     QList<ScheduleRecord> loadSchedule(const QString &filterColumn, int filterId, int weekType);
 
     QSqlDatabase m_db;
+    UndoLog m_undoLog;
     QString m_dbPath;
     QString m_readError;
+};
+
+// Дія користувача: усе, що змінено за життя цього об'єкта, скасовується одним Ctrl+Z.
+class UndoStep {
+public:
+    explicit UndoStep(const QString &name) { DatabaseManager::instance().undoLog().beginStep(name); }
+    ~UndoStep() { DatabaseManager::instance().undoLog().endStep(); }
+    UndoStep(const UndoStep&) = delete;
+    UndoStep& operator=(const UndoStep&) = delete;
 };
 
 #endif // DATABASEMANAGER_H

@@ -41,7 +41,7 @@ qreal fitToPage(QTextDocument &doc, const QSizeF &page) {
 
 // Чорний колір задано явно: інакше темна тема програми робить текст на папері майже білим.
 QString ScheduleHtml::page(const QString &title, const QString &subtitle, const QList<BellItem> &bells,
-                           const QList<ScheduleRecord> &records, ViewMode mode) {
+                           const QList<ScheduleRecord> &records, ViewMode mode, int days) {
     QString html = QString("<h2 align='center' style='color: #000000;'>%1</h2>").arg(escape(title));
     if (!subtitle.isEmpty()) {
         html += QString("<p align='center' style='color: #000000;'>%1</p>").arg(escape(subtitle));
@@ -53,7 +53,7 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
     }
 
     html += "<table style='color: #000000;' border='1' cellspacing='0' cellpadding='4' width='100%'><tr><th></th>";
-    for (const auto &day : scheduleDayNames()) {
+    for (const auto &day : scheduleDayNames().mid(0, days)) {
         html += "<th>" + escape(day) + "</th>";
     }
     html += "</tr>";
@@ -61,7 +61,7 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
     for (const auto &bell : bells) {
         html += QString("<tr><td><b>%1 пара</b><br>%2 - %3</td>").arg(bell.pairNumber).arg(bell.startTime, bell.endTime);
 
-        for (int day = 1; day <= 5; ++day) {
+        for (int day = 1; day <= days; ++day) {
             const auto list = ScheduleAnalyzer::mergeStreams(cells.value(qMakePair(bell.pairNumber, day)));
             if (list.isEmpty()) {
                 html += "<td></td>";

@@ -1,0 +1,59 @@
+#ifndef CURRICULUM_H
+#define CURRICULUM_H
+
+#include <QHash>
+#include <QList>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include "databasemanager.h"
+
+// Навчальний план: порівняння з розкладом і обмін файлами.
+namespace Curriculum {
+
+// Скільки разів на чотири тижні відбувається пара. cycle - довжина циклу тижнів, 2 або 4.
+inline int lessonsPerFourWeeks(int weekType, int cycle) { return weekType == 0 ? 4 : 4 / cycle; }
+// Потреба рядка плану в тих самих одиницях.
+inline int neededPerFourWeeks(const PlanItem &item) { return item.pairsPerTwoWeeks * 2; }
+int weekCycle(const QList<ScheduleRecord> &records);
+
+struct Coverage {
+    QHash<int, int> placed;  // за рядком плану: скільки пар на чотири тижні вже є в розкладі
+    QSet<int> recordIds;     // записи розкладу, зараховані до плану
+};
+// Пару зараховуємо один раз: спершу до рядка з тими самими групами й аудиторією, далі до решти.
+Coverage cover(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records);
+
+// Рядки плану для пар розкладу, яких у ньому ще немає.
+QList<PlanItem> fromSchedule(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records);
+
+// «1,5»: пар на тиждень.
+QString pairsText(double pairsPerWeek);
+
+struct FileRow {
+    int sourceRow = 0;
+    QString groups;  // як у файлі; на назви ділимо, коли відомо, які групи вже є
+    QString subject;
+    QString teacher;
+    QString room;    // порожньо - будь-яка
+    int subgroup = 0;
+    int pairsPerTwoWeeks = 0;
+    QString error;
+};
+
+struct ImportReport {
+    int saved = 0;
+    QString failure;  // збій бази: план не змінено
+    QStringList errors;
+};
+
+QStringList header();
+QList<QStringList> toRows(const QList<PlanItem> &plan);
+QList<FileRow> parse(const QList<QStringList> &rows);
+QStringList missingNames(const QList<FileRow> &rows);  // чого немає в довідниках: «група «КІ-101»»
+// Додає рядки плану; для наявного рядка змінює кількість пар. Створює те, чого немає в довідниках.
+ImportReport import(const QList<FileRow> &rows);
+
+}
+
+#endif // CURRICULUM_H

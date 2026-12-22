@@ -138,6 +138,7 @@ void BellsDialog::onSaveClicked() {
     }
 
     QString errorMsg;
+    const UndoStep step("зміна розкладу дзвінків");
     if (!DatabaseManager::instance().updateBellSchedule(bells, errorMsg)) {
         Messages::critical(this, "Помилка", QString("Не вдалося зберегти розклад дзвінків:") + kNewLine + errorMsg);
         return;

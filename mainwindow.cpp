@@ -2,7 +2,9 @@
 #include "tablefile.h"
 #include "theme.h"
 #include "lineicon.h"
+#include "lessonactions.h"
 #include "namecombo.h"
+#include "plandialog.h"
 #include "schedulehtml.h"
 #include "scheduleimporter.h"
 #include "importscheduledialog.h"
@@ -20,10 +22,9 @@
 #include <QFileDialog>
 #include <QPrinter>
 #include <QPrintPreviewDialog>
+#include <QStatusBar>
 
 namespace {
-constexpr int DaysCount = 5;
-
 ReferenceConfig makeConfig(const QString &title,
                            const QList<ReferenceField> &fields,
                            Entity entity,
@@ -40,6 +41,9 @@ ReferenceConfig makeConfig(const QString &title,
     };
     config.usage = [entity](int id) {
         return DatabaseManager::instance().countLessons(entity, id);
+    };
+    config.planUsage = [entity](int id) {
+        return DatabaseManager::instance().countPlanItems(entity, id);
     };
     return config;
 }
@@ -199,6 +203,13 @@ void MainWindow::setupUi() {
 
     m_filterBar = new FilterBar(this);
     m_grid = new ScheduleGrid(this);
+    m_grid->setMovable(true);
+    // Повідомлення про дії на кілька секунд заступають цю підказку.
+    auto *gridHint = new QLabel("Подвійний клік відкриває пару, перетягування мишею переносить її в інший час", this);
+    ThemeManager::setRole(gridHint, "secondary");
+    gridHint->setContentsMargins(4, 0, 0, 0);  // повідомлення починаються з того самого місця
+    statusBar()->addWidget(gridHint);
+    statusBar()->setSizeGripEnabled(false);
 
     mainLayout->addWidget(m_updates->bar());
     mainLayout->addLayout(statusLayout);
@@ -215,6 +226,8 @@ void MainWindow::setupUi() {
     connect(m_addBtn, &QPushButton::clicked, this, &MainWindow::onAddEntryClicked);
     connect(m_deleteBtn, &QPushButton::clicked, this, &MainWindow::onDeleteEntryClicked);
     connect(m_grid, &QTableWidget::cellDoubleClicked, this, &MainWindow::onCellDoubleClicked);
+    connect(m_grid, &ScheduleGrid::lessonPicked, this, &MainWindow::onLessonPicked);
+    connect(m_grid, &ScheduleGrid::lessonDropped, this, &MainWindow::onLessonDropped);
 }
 
 void MainWindow::setupMenus() {
@@ -234,12 +247,19 @@ void MainWindow::setupMenus() {
     fileMenu->addSeparator();
     fileMenu->addAction(LineIcon::get("exit"), "Вийти", this, &QWidget::close);
 
+    QMenu *editMenu = menuBar()->addMenu("Правка");
+    m_undoAction = editMenu->addAction(LineIcon::get("undo"), "Скасувати", this, &MainWindow::onUndo);
+    m_undoAction->setShortcut(QKeySequence::Undo);
+    m_redoAction = editMenu->addAction(LineIcon::get("redo"), "Повернути", this, &MainWindow::onRedo);
+    m_redoAction->setShortcuts({QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")});
+
     QMenu *dataMenu = menuBar()->addMenu("Керування даними");
     addReferenceAction(dataMenu, "group", "Групи...", groupsConfig);
     addReferenceAction(dataMenu, "book", "Предмети...", subjectsConfig);
     addReferenceAction(dataMenu, "teacher", "Викладачі...", teachersConfig);
     addReferenceAction(dataMenu, "room", "Аудиторії...", classroomsConfig);
     dataMenu->addSeparator();
+    dataMenu->addAction(LineIcon::get("plan"), "Навчальний план...", this, &MainWindow::onOpenPlan);
     dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
 
     QMenu *reportsMenu = menuBar()->addMenu("Звіти");
@@ -273,6 +293,9 @@ void MainWindow::setupMenus() {
     }
 
     settingsMenu->addAction(LineIcon::get("calendar"), "Початок семестру...", this, &MainWindow::onSetSemesterStart);
+    m_saturdayAction = settingsMenu->addAction("Навчальна субота");
+    m_saturdayAction->setCheckable(true);
+    connect(m_saturdayAction, &QAction::triggered, this, &MainWindow::onSaturdayToggled);
     settingsMenu->addAction(LineIcon::get("refresh"), "Оновлення...", m_updates, &UpdateManager::openDialog);
     settingsMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
 }
@@ -396,7 +419,9 @@ void MainWindow::showSchedule() {
     const int week = m_weekFilterCombo->currentData().toInt();
 
     m_bells = DatabaseManager::instance().getBellSchedule();
-    m_grid->setBells(m_bells);
+    m_days = DatabaseManager::instance().studyDays();
+    m_grid->setBells(m_bells, m_days);
+    m_saturdayAction->setChecked(m_days == MaxWeekDays);
 
     m_records = id > 0 ? DatabaseManager::instance().getScheduleForEntity(entityOf(mode), id, week)
                        : QList<ScheduleRecord>();
@@ -406,6 +431,7 @@ void MainWindow::showSchedule() {
     m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week, unavailable);
     m_windowsLabel->setText(windows ? QString("Вікон: %1").arg(m_grid->windowsCount()) : QString());
     updateCurrentWeekInfo();
+    updateUndoActions();
 
     const QString error = DatabaseManager::instance().readError();
     m_readErrorLabel->setText(Messages::readFailure(error) + " Показаний розклад може бути неповним.");
@@ -437,6 +463,7 @@ void MainWindow::openEntryDialog(int recordId, const EntryPreset &cell) {
     if (!readSucceeded()) return;
     if (dlg.exec() == QDialog::Accepted) {
         refreshScheduleTable();
+        announceChange();
     }
 }
 
@@ -516,10 +543,105 @@ void MainWindow::onDeleteEntryClicked() {
         if (answer != QMessageBox::Yes) return;
     }
 
-    if (db.deleteScheduleRecords(ids)) {
+    ScheduleRecord deleted = lesson;
+    for (const auto &r : records) {
+        if (r.id == recordId) deleted = r;
+    }
+    if (ids.size() < records.size()) deleted.groupNames = QStringList{deleted.groupName};
+    bool ok = false;
+    {
+        const UndoStep step("видалення пари: " + lessonSummary(deleted));
+        ok = db.deleteScheduleRecords(ids);
+    }
+    if (ok) {
         refreshScheduleTable();
+        announceChange();
     } else {
         Messages::critical(this, "Помилка", "Не вдалося видалити заняття.");
+    }
+}
+
+// Поки пару тримають мишею, показуємо, куди її не можна поставити й чому.
+void MainWindow::onLessonPicked(int recordId) {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    ScheduleRecord found;
+    if (!db.getScheduleRecord(recordId, found)) return;
+    const auto lesson = db.getLessonRecords(found);
+    auto others = db.getAllScheduleRecords();
+    others.removeIf([&lesson](const ScheduleRecord &r) {
+        return std::any_of(lesson.cbegin(), lesson.cend(), [&r](const ScheduleRecord &own) { return own.id == r.id; });
+    });
+
+    QMap<QPair<int, int>, QString> blocked;
+    for (int day = 1; day <= m_days; ++day) {
+        for (const auto &bell : m_bells) {
+            const QString reason = ScheduleAnalyzer::busyReason(lesson, others, day, bell.pairNumber);
+            if (!reason.isEmpty()) blocked.insert(qMakePair(day, bell.pairNumber), reason);
+        }
+    }
+    m_grid->setBlocked(blocked);
+}
+
+void MainWindow::onLessonDropped(int recordId, int day, int pair) {
+    const bool moved = LessonActions::move(this, recordId, day, pair);
+    refreshScheduleTable();
+    if (!moved) return;
+    for (int row = 0; row < m_grid->rowCount(); ++row) {
+        if (m_grid->pairNumberAt(row) == pair) m_grid->setCurrentCell(row, day - 1);
+    }
+    announceChange();
+}
+
+void MainWindow::announceChange() {
+    const QString name = DatabaseManager::instance().undoLog().undoName();
+    if (name.isEmpty()) statusBar()->clearMessage();
+    else statusBar()->showMessage("Готово: " + name + ". Ctrl+Z скасує цю дію.", 10000);
+}
+
+void MainWindow::updateUndoActions() {
+    // Довгий перелік груп не має розтягувати меню.
+    const auto show = [this](QAction *action, const QString &verb, const QString &name) {
+        const QString text = fontMetrics().elidedText(name, Qt::ElideRight, fontMetrics().horizontalAdvance('X') * 45);
+        action->setText(name.isEmpty() ? verb : verb + ": " + QString(text).replace("&", "&&"));
+        action->setEnabled(!name.isEmpty());
+    };
+    const UndoLog &log = DatabaseManager::instance().undoLog();
+    show(m_undoAction, "Скасувати", log.undoName());
+    show(m_redoAction, "Повернути", log.redoName());
+}
+
+void MainWindow::onUndo() {
+    auto &log = DatabaseManager::instance().undoLog();
+    const QString name = log.undoName();
+    QString error;
+    const auto result = log.undo(error);
+    afterUndo(result, "Скасовано: " + name, error);
+}
+
+void MainWindow::onRedo() {
+    auto &log = DatabaseManager::instance().undoLog();
+    const QString name = log.redoName();
+    QString error;
+    const auto result = log.redo(error);
+    afterUndo(result, "Повернуто: " + name, error);
+}
+
+// Дія могла змінити не лише видимий розклад, а й списки груп чи викладачів, тому перечитуємо все.
+void MainWindow::afterUndo(UndoLog::Result result, const QString &message, const QString &error) {
+    loadEntities(currentEntityId());
+    switch (result) {
+    case UndoLog::Result::Done:
+        statusBar()->showMessage(message, 10000);
+        break;
+    case UndoLog::Result::Outdated:
+        Messages::information(this, "Скасування", "Базу змінено в іншому вікні програми, тому попередні дії скасувати вже не можна.");
+        break;
+    case UndoLog::Result::Failed:
+        Messages::critical(this, "Помилка", "Не вдалося виконати дію, базу не змінено: " + error);
+        break;
+    case UndoLog::Result::Nothing:
+        break;
     }
 }
 
@@ -530,6 +652,14 @@ void MainWindow::onOpenBellsDialog() {
     if (dlg.exec() == QDialog::Accepted) {
         refreshScheduleTable();
     }
+}
+
+void MainWindow::onOpenPlan() {
+    DatabaseManager::instance().clearReadError();
+    PlanDialog dlg(this);
+    if (!readSucceeded()) return;
+    dlg.exec();
+    loadEntities(currentEntityId());
 }
 
 void MainWindow::onSetSemesterStart() {
@@ -566,13 +696,26 @@ void MainWindow::onSetSemesterStart() {
     updateCurrentWeekInfo();
 }
 
+void MainWindow::onSaturdayToggled(bool enabled) {
+    auto &db = DatabaseManager::instance();
+    const int lessons = enabled ? 0 : db.countLessonsOnDay(MaxWeekDays);
+    if (lessons > 0) {
+        Messages::information(this, "Навчальна субота",
+                              QString("У суботу вже є пари: %1. Щоб прибрати цей день, спершу перенесіть або видаліть їх.").arg(lessons));
+    } else if (lessons < 0 || !db.saveSaturday(enabled)) {
+        Messages::critical(this, "Помилка", "Не вдалося змінити налаштування в базі даних.");
+    }
+    refreshScheduleTable();
+}
+
 void MainWindow::onOpenAboutDialog() {
     QMessageBox::about(this, "Про програму Clashless",
                        QString("<h2>Clashless v%1</h2>"
                                "<p><b>Автоматизація розкладу занять навчального закладу</b></p>"
                                "<p>Формування та керування розкладом, контроль конфліктів викладачів, аудиторій та груп, "
                                "перегляд розкладу за групою, викладачем чи аудиторією, пошук і фільтри, "
-                               "підбір вільних аудиторій, пошук «вікон», аналіз навантаження викладачів та завантаженості аудиторій, "
+                               "навчальний план і складання розкладу за ним, підбір вільних аудиторій, пошук «вікон», "
+                               "аналіз навантаження викладачів та завантаженості аудиторій, "
                                "звіт про конфлікти, експорт у PDF/Excel/CSV, імпорт розкладу з Excel, "
                                "друк та резервне копіювання бази даних.</p>"
                                "<p><b>Технологічний стек:</b> C++17, Qt 6 (Qt Widgets), SQLite3, QXlsx, CMake</p>")
@@ -586,7 +729,7 @@ QString MainWindow::weekFilterTitle() const {
 
 QString MainWindow::currentHtml() const {
     return ScheduleHtml::page(viewModeTitle(currentMode()) + " " + m_entityCombo->currentText(),
-                              weekFilterTitle(), m_bells, m_records, currentMode());
+                              weekFilterTitle(), m_bells, m_records, currentMode(), m_days);
 }
 
 QStringList MainWindow::allGroupsHtml() const {
@@ -594,11 +737,12 @@ QStringList MainWindow::allGroupsHtml() const {
     db.clearReadError();
     const int week = m_weekFilterCombo->currentData().toInt();
     const auto bells = db.getBellSchedule();
+    const int days = db.studyDays();
 
     QStringList pages;
     for (const auto &g : db.getGroups()) {
         pages << ScheduleHtml::page(viewModeTitle(ViewMode::Group) + " " + g.name, weekFilterTitle(), bells,
-                                    db.getScheduleForGroup(g.id, week), ViewMode::Group);
+                                    db.getScheduleForGroup(g.id, week), ViewMode::Group, days);
     }
     return pages;
 }
@@ -669,6 +813,7 @@ QList<ScheduleRecord> MainWindow::recordsForImport() const {
 
 bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> &dataRows, QString &error) const {
     const ViewMode mode = currentMode();
+    const int days = m_grid->columnCount();
     QXlsx::Document doc;
     const QString defaultSheet = doc.sheetNames().value(0);
     doc.addSheet("Розклад");
@@ -680,7 +825,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> 
 
     const QString title = QString("%1 %2 (%3)").arg(viewModeTitle(mode), m_entityCombo->currentText(), weekFilterTitle());
     TableFile::writeText(doc, 1, 1, title, titleFormat);
-    doc.mergeCells(QXlsx::CellRange(1, 1, 1, DaysCount + 1), titleFormat);
+    doc.mergeCells(QXlsx::CellRange(1, 1, 1, days + 1), titleFormat);
 
     QXlsx::Format headerFormat;
     headerFormat.setFontBold(true);
@@ -692,7 +837,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> 
     headerFormat.setPatternBackgroundColor(QColor("#BBDEFB"));
 
     doc.write(3, 1, QString("Пара / час"), headerFormat);
-    for (int c = 0; c < DaysCount; ++c) {
+    for (int c = 0; c < days; ++c) {
         doc.write(3, c + 2, scheduleDayNames().at(c), headerFormat);
     }
 
@@ -701,7 +846,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> 
         doc.write(excelRow, 1, m_grid->pairHeaderAt(r), headerFormat);
         int lines = 1;
 
-        for (int c = 0; c < DaysCount; ++c) {
+        for (int c = 0; c < days; ++c) {
             QXlsx::Format cellFormat;
             cellFormat.setTextWrap(true);
             cellFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
@@ -727,7 +872,7 @@ bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> 
     }
 
     doc.setColumnWidth(1, 14);
-    doc.setColumnWidth(2, DaysCount + 1, 34);
+    doc.setColumnWidth(2, days + 1, 34);
 
     doc.addSheet("Дані");
     TableFile::writeRows(doc, dataRows);

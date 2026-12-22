@@ -160,6 +160,7 @@ void ImportScheduleDialog::onImportClicked() {
     ImportOptions options;
     options.replaceGroups = m_replaceCheck->isChecked();
     options.createMissing = m_createCheck->isChecked();
+    const UndoStep step("імпорт розкладу");
     const ImportReport report = ScheduleImporter::run(m_rows, options);
 
     QString text = QString("Імпортовано пар: %1 з %2.").arg(report.imported).arg(report.total);

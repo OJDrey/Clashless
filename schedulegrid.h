@@ -2,6 +2,8 @@
 #define SCHEDULEGRID_H
 
 #include <QHash>
+#include <QMap>
+#include <QPixmap>
 #include <QTableWidget>
 #include <QSet>
 #include <QStyledItemDelegate>
@@ -17,11 +19,16 @@ public:
 
     QHash<int, QString> windows;  // напис вікна за клітинкою; поруч із парою іншої підгрупи він займає окрему картку
     QSet<int> unavailable;        // клітинки, у які викладач просив не ставити пар
+    QHash<int, QString> blocked;  // куди не можна перенести пару, яку перетягують, і чому
     int todayColumn = -1;
     int currentRow = -1;
+    int targetCell = -1;          // клітинка, над якою тримають узяту пару
+    int draggedId = 0;            // узята пара: її картка на старому місці бліда
 
     static int key(int row, int column) { return row * 100 + column; }
     static int cellHeight(const QFontMetrics &metrics, int lessons);
+    // Прямокутники карток клітинки, згори донизу; останньою може бути картка з написом вікна.
+    QList<QRect> cardRects(const QRect &cell, const QModelIndex &index) const;
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 };
@@ -37,7 +44,7 @@ class ScheduleGrid : public QTableWidget {
 public:
     explicit ScheduleGrid(QWidget *parent = nullptr);
 
-    void setBells(const QList<BellItem> &bells);
+    void setBells(const QList<BellItem> &bells, int days);
     void showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
                      bool showWindows, int weekType, const BusyTimes &unavailable = {});
     void refreshHighlight();
@@ -49,7 +56,38 @@ public:
     QStringList recordLabelsAt(int row, int column) const;
     CellColors exportColorsAt(int row, int column) const;
 
+    // Дозволяє перетягувати пари мишею.
+    void setMovable(bool movable) { m_movable = movable; }
+    // Час (день і пара), у який узяту пару поставити не можна, з коротким поясненням.
+    void setBlocked(const QMap<QPair<int, int>, QString> &times);
+
+signals:
+    void lessonPicked(int recordId);
+    void lessonDropped(int recordId, int day, int pair);
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+
 private:
+    // Пара під мишею від натискання до відпускання кнопки.
+    struct Drag {
+        int recordId = 0;
+        bool active = false;  // мишу вже посунули достатньо, щоб це не був звичайний клік
+        QPoint start;
+        QPoint position;
+        QRect card;
+        QPixmap picture;
+    };
+    void startDrag();
+    void stopDrag();
+
+    Drag m_drag;
+    bool m_movable = false;
     LessonDelegate *m_delegate;
     QList<BellItem> m_bells;
     QStringList m_pairHeaders;

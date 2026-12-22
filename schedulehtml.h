@@ -12,7 +12,7 @@ class QPagedPaintDevice;
 class ScheduleHtml {
 public:
     static QString page(const QString &title, const QString &subtitle, const QList<BellItem> &bells,
-                        const QList<ScheduleRecord> &records, ViewMode mode);
+                        const QList<ScheduleRecord> &records, ViewMode mode, int days = WeekDays);
     // Кожен розклад починається з нової сторінки й займає одну, якщо його можна прочитати після зменшення.
     static bool savePdf(const QStringList &schedules, const QString &path);
     static bool print(const QStringList &schedules, QPagedPaintDevice *device);

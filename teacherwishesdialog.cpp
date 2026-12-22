@@ -24,7 +24,7 @@ TeacherWishesDialog::TeacherWishesDialog(int teacherId, const QString &name, QWi
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");
 
-    const QStringList days = scheduleDayNames();
+    const QStringList days = scheduleDayNames().mid(0, db.studyDays());
     m_table = new QTableWidget(static_cast<int>(m_bells.size()), static_cast<int>(days.size()), this);
     m_table->setHorizontalHeaderLabels(days);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
@@ -46,9 +46,9 @@ TeacherWishesDialog::TeacherWishesDialog(int teacherId, const QString &name, QWi
     m_table->setVerticalHeaderLabels(pairs);
 
     for (const auto &time : saved) {
-        const bool shown = time.second == 0 || std::any_of(m_bells.cbegin(), m_bells.cend(), [&time](const BellItem &bell) {
+        const bool shown = time.first <= days.size() && (time.second == 0 || std::any_of(m_bells.cbegin(), m_bells.cend(), [&time](const BellItem &bell) {
             return bell.pairNumber == time.second;
-        });
+        }));
         if (!shown) m_hiddenTimes.insert(time);
     }
 
@@ -139,6 +139,7 @@ void TeacherWishesDialog::updateSummary() {
 
 void TeacherWishesDialog::onSaveClicked() {
     QString error;
+    const UndoStep step("зміна побажань викладача");
     if (DatabaseManager::instance().saveTeacherBusyTimes(m_teacherId, checkedTimes(), error)) {
         accept();
     } else {

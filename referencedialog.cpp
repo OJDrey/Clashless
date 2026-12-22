@@ -182,6 +182,7 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
         }
 
         QString error;
+        const UndoStep step(QString(id > 0 ? "зміна «%1»" : "додавання «%1»").arg(values.first().trimmed()));
         if (m_config.save(id, values, error)) {
             dlg.accept();
         } else {
@@ -226,12 +227,15 @@ void ReferenceDialog::onDeleteClicked() {
     } else if (lessons < 0) {
         question += QString(kNewLine) + "Не вдалося перевірити розклад: разом із записом можуть зникнути його заняття.";
     }
+    const int planRows = m_config.planUsage ? m_config.planUsage(id) : 0;
+    if (planRows > 0) question += kNewLine + QString("Зміниться й навчальний план, рядків: %1.").arg(planRows);
 
     if (Messages::question(this, "Підтвердження", question, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
 
     QString error;
+    const UndoStep step(QString("видалення «%1»").arg(name));
     if (m_config.remove(id, error)) {
         reload();
     } else {
@@ -271,6 +275,7 @@ void ReferenceDialog::onImportClicked() {
 
     // Одна транзакція на весь файл: інакше кожен рядок окремо записується на диск.
     auto &db = DatabaseManager::instance();
+    const UndoStep step("імпорт довідника");
     if (!db.beginTransaction()) {
         Messages::critical(this, "Імпорт", "Не вдалося почати запис у базу даних.");
         return;

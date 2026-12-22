@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS schedule (
     subject_id INTEGER NOT NULL,
     teacher_id INTEGER NOT NULL,
     classroom_id INTEGER NOT NULL,
-    day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
+    day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 6),
     pair_number INTEGER NOT NULL CHECK(pair_number > 0),
     week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
     subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
@@ -53,10 +53,32 @@ CREATE TABLE IF NOT EXISTS schedule (
 
 CREATE TABLE IF NOT EXISTS teacher_busy_times (
     teacher_id INTEGER NOT NULL,
-    day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 5),
+    day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 6),
     pair_number INTEGER NOT NULL CHECK(pair_number >= 0),
     PRIMARY KEY(teacher_id, day_of_week, pair_number),
     FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
+);
+
+-- Навчальний план: скільки пар предмета потрібно групам. Кілька груп в одному рядку означають потокову пару,
+-- порожня аудиторія - будь-яку, де вистачить місць.
+CREATE TABLE IF NOT EXISTS plan_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject_id INTEGER NOT NULL,
+    teacher_id INTEGER NOT NULL,
+    classroom_id INTEGER,
+    subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
+    pairs_per_two_weeks INTEGER NOT NULL CHECK(pairs_per_two_weeks BETWEEN 1 AND 60),
+    FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+    FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+    FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS plan_groups (
+    plan_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    PRIMARY KEY(plan_id, group_id),
+    FOREIGN KEY(plan_id) REFERENCES plan_items(id) ON DELETE CASCADE,
+    FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teachers_name ON teachers(full_name);

@@ -41,7 +41,9 @@ qt_add_executable(Clashless
     main.cpp
     mainwindow.h mainwindow.cpp
     databasemanager.h databasemanager.cpp
+    undolog.h undolog.cpp
     addentrydialog.h addentrydialog.cpp
+    lessonactions.h lessonactions.cpp
     bellsdialog.h bellsdialog.cpp
     referencedialog.h referencedialog.cpp
     csvutils.h
@@ -58,6 +60,12 @@ qt_add_executable(Clashless
     filterbar.h filterbar.cpp
     namecombo.h
     schedulehtml.h schedulehtml.cpp
+    namelookup.h
+    groupchecklist.h
+    curriculum.h curriculum.cpp
+    schedulegenerator.h schedulegenerator.cpp
+    plandialog.h plandialog.cpp
+    generatedialog.h generatedialog.cpp
     scheduleimporter.h scheduleimporter.cpp
     importscheduledialog.h importscheduledialog.cpp
     conflictreportdialog.h conflictreportdialog.cpp
@@ -141,9 +149,14 @@ if(SMARTSCHEDULE_BUILD_TESTS)
     qt_add_executable(tst_smartschedule
         tests/tst_smartschedule.cpp
         databasemanager.h databasemanager.cpp
+        undolog.h undolog.cpp
+        namelookup.h
+        curriculum.h curriculum.cpp
+        schedulegenerator.h schedulegenerator.cpp
         scheduleimporter.h scheduleimporter.cpp
         scheduleanalysis.h schedulefilter.h
         schedulehtml.h schedulehtml.cpp
+        schedulegrid.h schedulegrid.cpp
         csvutils.h tablefile.h weekcycle.h themepalette.h
         updatepolicy.h updateshared.h
         updater.h updater.cpp

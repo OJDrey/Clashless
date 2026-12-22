@@ -2,6 +2,8 @@
 #include "themepalette.h"
 #include <QApplication>
 #include <QHeaderView>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QDate>
 #include <QTime>
 #include <QMap>
@@ -15,7 +17,6 @@ constexpr int LabelsRole = Qt::UserRole + 1;
 constexpr int StateRole = Qt::UserRole + 2;
 constexpr int ColorRole = Qt::UserRole + 3;
 constexpr int CardsRole = Qt::UserRole + 4;
-constexpr int DaysCount = 5;
 
 enum CellState { LessonCell, SeveralLessonsCell, FilteredOutCell };
 }
@@ -100,6 +101,19 @@ int LessonDelegate::cellHeight(const QFontMetrics &metrics, int lessons) {
     return lessons * card + (lessons - 1) * CardGap + 2 * CellMargin;
 }
 
+QList<QRect> LessonDelegate::cardRects(const QRect &cell, const QModelIndex &index) const {
+    const QRect area = cell.adjusted(CellMargin, CellMargin, -CellMargin - 1, -CellMargin - 1);
+    const int count = static_cast<int>(index.data(CardsRole).toList().size()) + (windows.contains(key(index.row(), index.column())) ? 1 : 0);
+    const int available = area.height() - (count - 1) * CardGap;
+    QList<QRect> rects;
+    for (int i = 0; i < count; ++i) {
+        const int top = area.top() + i * available / count + i * CardGap;
+        const int bottom = area.top() + (i + 1) * available / count + i * CardGap;
+        rects << QRect(area.left(), top, area.width(), bottom - top);
+    }
+    return rects;
+}
+
 void LessonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const {
     const QPalette palette = QApplication::palette();
     const bool today = index.column() == todayColumn;
@@ -119,20 +133,27 @@ void LessonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     const QVariantList cards = index.data(CardsRole).toList();
     const bool muted = index.data(StateRole).toInt() == FilteredOutCell;
     const int cell = key(index.row(), index.column());
-    const QString window = windows.value(cell);
-    const int count = static_cast<int>(cards.size()) + (window.isEmpty() ? 0 : 1);
-    for (int i = 0; i < count; ++i) {
-        const int available = area.height() - (count - 1) * CardGap;
-        const int top = area.top() + i * available / count + i * CardGap;
-        const int bottom = area.top() + (i + 1) * available / count + i * CardGap;
-        const QRect card(area.left(), top, area.width(), bottom - top);
-        if (i < cards.size()) paintCard(painter, card, cards[i].toStringList(), muted);
-        else paintHatch(painter, card, window, ThemePalette::errorColor(palette));
+    const QString busy = blocked.value(cell);
+    const QVariantList ids = index.data(IdsRole).toList();
+    const auto rects = cardRects(option.rect, index);
+    for (int i = 0; i < rects.size(); ++i) {
+        painter->setOpacity(!busy.isEmpty() || (draggedId > 0 && ids.value(i).toInt() == draggedId) ? 0.35 : 1);
+        if (i < cards.size()) paintCard(painter, rects[i], cards[i].toStringList(), muted);
+        else paintHatch(painter, rects[i], windows.value(cell), ThemePalette::errorColor(palette));
     }
-    if (count == 0 && unavailable.contains(cell)) paintHatch(painter, area, "недоступно", palette.color(QPalette::PlaceholderText));
+    painter->setOpacity(1);
+    if (rects.isEmpty() && !busy.isEmpty()) paintHatch(painter, area, busy, ThemePalette::errorColor(palette));
+    else if (rects.isEmpty() && unavailable.contains(cell)) paintHatch(painter, area, "недоступно", palette.color(QPalette::PlaceholderText));
+
+    if (cell == targetCell) {
+        const QColor frame = busy.isEmpty() ? ThemePalette::successColor(palette) : ThemePalette::errorColor(palette);
+        painter->setPen(QPen(frame, 3));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(QRectF(option.rect).adjusted(2, 2, -3, -3), 9, 9);
+    }
 
     // Вибрану клітинку видно завжди: саме з неї «Видалити пару» бере заняття.
-    if (option.state & QStyle::State_Selected) {
+    if (option.state & QStyle::State_Selected && draggedId == 0) {
         painter->setPen(QPen(palette.color(QPalette::Highlight), 2));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(QRectF(option.rect).adjusted(2, 2, -3, -3), 9, 9);
@@ -140,7 +161,7 @@ void LessonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     painter->restore();
 }
 
-ScheduleGrid::ScheduleGrid(QWidget *parent) : QTableWidget(0, DaysCount, parent) {
+ScheduleGrid::ScheduleGrid(QWidget *parent) : QTableWidget(0, WeekDays, parent) {
     horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     verticalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -148,12 +169,13 @@ ScheduleGrid::ScheduleGrid(QWidget *parent) : QTableWidget(0, DaysCount, parent)
 
     m_delegate = new LessonDelegate(this);
     setItemDelegate(m_delegate);
-    setHorizontalHeaderLabels(scheduleDayNames());
+    refreshHighlight();
 }
 
-void ScheduleGrid::setBells(const QList<BellItem> &bells) {
+void ScheduleGrid::setBells(const QList<BellItem> &bells, int days) {
     m_bells = bells;
     setRowCount(m_bells.size());
+    setColumnCount(days);
 
     m_pairHeaders.clear();
     for (const auto &b : m_bells) {
@@ -164,7 +186,7 @@ void ScheduleGrid::setBells(const QList<BellItem> &bells) {
 
 void ScheduleGrid::refreshHighlight() {
     const int dayOfWeek = QDate::currentDate().dayOfWeek();
-    const int todayColumn = dayOfWeek <= DaysCount ? dayOfWeek - 1 : -1;
+    const int todayColumn = dayOfWeek <= columnCount() ? dayOfWeek - 1 : -1;
 
     int currentRow = -1;
     if (todayColumn >= 0) {
@@ -179,7 +201,7 @@ void ScheduleGrid::refreshHighlight() {
         }
     }
 
-    QStringList days = scheduleDayNames();
+    QStringList days = scheduleDayNames().mid(0, columnCount());
     if (todayColumn >= 0) days[todayColumn] += " (сьогодні)";
     setHorizontalHeaderLabels(days);
 
@@ -194,6 +216,7 @@ void ScheduleGrid::refreshHighlight() {
 
 void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
                                bool showWindows, int weekType, const BusyTimes &unavailable) {
+    stopDrag();
     clearContents();
     m_delegate->windows.clear();
     m_delegate->unavailable.clear();
@@ -212,7 +235,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
         const int row = it.key().first;
         const int col = it.key().second;
         const auto list = ScheduleAnalyzer::mergeStreams(it.value());
-        if (row < 0 || row >= m_bells.size() || col < 0 || col >= DaysCount) continue;
+        if (row < 0 || row >= m_bells.size() || col < 0 || col >= columnCount()) continue;
 
         QStringList lines, labels;
         QVariantList ids, cards;
@@ -255,7 +278,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
         }
     }
     for (int row = 0; row < m_bells.size(); ++row) {
-        for (int day = 1; day <= DaysCount; ++day) {
+        for (int day = 1; day <= columnCount(); ++day) {
             if (containsTime(unavailable, day, m_bells[row].pairNumber)) m_delegate->unavailable.insert(LessonDelegate::key(row, day - 1));
         }
     }
@@ -293,4 +316,110 @@ QVariantList ScheduleGrid::recordIdsAt(int row, int column) const {
 QStringList ScheduleGrid::recordLabelsAt(int row, int column) const {
     const auto *cell = item(row, column);
     return cell ? cell->data(LabelsRole).toStringList() : QStringList();
+}
+
+void ScheduleGrid::setBlocked(const QMap<QPair<int, int>, QString> &times) {
+    m_delegate->blocked.clear();
+    for (int row = 0; row < m_bells.size(); ++row) {
+        for (int column = 0; column < columnCount(); ++column) {
+            const QString reason = times.value(qMakePair(column + 1, m_bells[row].pairNumber));
+            if (!reason.isEmpty()) m_delegate->blocked.insert(LessonDelegate::key(row, column), reason);
+        }
+    }
+    viewport()->update();
+}
+
+void ScheduleGrid::mousePressEvent(QMouseEvent *event) {
+    stopDrag();
+    QTableWidget::mousePressEvent(event);
+    if (!m_movable || event->button() != Qt::LeftButton) return;
+
+    m_drag.start = event->position().toPoint();
+    const QModelIndex index = indexAt(m_drag.start);
+    const QVariantList ids = index.data(IdsRole).toList();
+    const auto rects = m_delegate->cardRects(visualRect(index), index);
+    for (int i = 0; i < ids.size() && i < rects.size(); ++i) {
+        if (!rects[i].contains(m_drag.start)) continue;
+        m_drag.recordId = ids[i].toInt();
+        m_drag.card = rects[i];
+    }
+}
+
+void ScheduleGrid::mouseMoveEvent(QMouseEvent *event) {
+    if (m_drag.recordId <= 0) {
+        QTableWidget::mouseMoveEvent(event);
+        return;
+    }
+    m_drag.position = event->position().toPoint();
+    if (!m_drag.active) {
+        if ((m_drag.position - m_drag.start).manhattanLength() < QApplication::startDragDistance()) return;
+        startDrag();
+    }
+    const QModelIndex target = indexAt(m_drag.position);
+    m_delegate->targetCell = target.isValid() ? LessonDelegate::key(target.row(), target.column()) : -1;
+    viewport()->update();
+}
+
+void ScheduleGrid::mouseReleaseEvent(QMouseEvent *event) {
+    const Drag drag = m_drag;
+    stopDrag();
+    QTableWidget::mouseReleaseEvent(event);
+    if (!drag.active || event->button() != Qt::LeftButton) return;
+
+    const QModelIndex target = indexAt(event->position().toPoint());
+    if (!target.isValid() || target == indexAt(drag.start)) return;
+    // Далі можуть бути питання у вікнах, тому спершу завершуємо обробку миші.
+    QMetaObject::invokeMethod(this, [this, id = drag.recordId, day = target.column() + 1, pair = pairNumberAt(target.row())] {
+        emit lessonDropped(id, day, pair);
+    }, Qt::QueuedConnection);
+}
+
+void ScheduleGrid::keyPressEvent(QKeyEvent *event) {
+    if (m_drag.active) {
+        if (event->key() == Qt::Key_Escape) stopDrag();
+        return;
+    }
+    QTableWidget::keyPressEvent(event);
+}
+
+void ScheduleGrid::focusOutEvent(QFocusEvent *event) {
+    stopDrag();
+    QTableWidget::focusOutEvent(event);
+}
+
+void ScheduleGrid::startDrag() {
+    // Картку малюємо окремо, щоб вона рухалася за мишею поверх таблиці.
+    const qreal ratio = devicePixelRatioF();
+    m_drag.picture = QPixmap((QSizeF(m_drag.card.size()) * ratio).toSize());
+    m_drag.picture.setDevicePixelRatio(ratio);
+    m_drag.picture.fill(Qt::transparent);
+    const QModelIndex index = indexAt(m_drag.start);
+    const qsizetype card = index.data(IdsRole).toList().indexOf(QVariant(m_drag.recordId));
+    QPainter painter(&m_drag.picture);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setFont(font());
+    paintCard(&painter, QRect(QPoint(), m_drag.card.size()), index.data(CardsRole).toList().value(card).toStringList(), false);
+
+    m_drag.active = true;
+    m_delegate->draggedId = m_drag.recordId;
+    viewport()->setCursor(Qt::ClosedHandCursor);
+    emit lessonPicked(m_drag.recordId);
+}
+
+void ScheduleGrid::stopDrag() {
+    const bool active = m_drag.active;
+    m_drag = Drag();
+    if (!active) return;
+    m_delegate->draggedId = 0;
+    m_delegate->targetCell = -1;
+    m_delegate->blocked.clear();
+    viewport()->unsetCursor();
+    viewport()->update();
+}
+
+void ScheduleGrid::paintEvent(QPaintEvent *event) {
+    QTableWidget::paintEvent(event);
+    if (!m_drag.active) return;
+    QPainter painter(viewport());
+    painter.drawPixmap(m_drag.card.topLeft() + m_drag.position - m_drag.start, m_drag.picture);
 }

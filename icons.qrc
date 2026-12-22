@@ -17,9 +17,11 @@
         <file>icons/info.svg</file>
         <file>icons/palette.svg</file>
         <file>icons/pencil.svg</file>
+        <file>icons/plan.svg</file>
         <file>icons/plus.svg</file>
         <file>icons/printer.svg</file>
         <file>icons/question.svg</file>
+        <file>icons/redo.svg</file>
         <file>icons/refresh.svg</file>
         <file>icons/restore.svg</file>
         <file>icons/right-dark.svg</file>
@@ -32,6 +34,7 @@
         <file>icons/tick-dark.svg</file>
         <file>icons/tick-light.svg</file>
         <file>icons/trash.svg</file>
+        <file>icons/undo.svg</file>
         <file>icons/up-dark.svg</file>
         <file>icons/up-light.svg</file>
         <file>icons/warning.svg</file>

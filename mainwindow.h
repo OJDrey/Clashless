@@ -37,8 +37,14 @@ private slots:
     void onAddEntryClicked();
     void onDeleteEntryClicked();
     void onCellDoubleClicked(int row, int column);
+    void onLessonPicked(int recordId);
+    void onLessonDropped(int recordId, int day, int pair);
+    void onUndo();
+    void onRedo();
     void onOpenBellsDialog();
+    void onOpenPlan();
     void onSetSemesterStart();
+    void onSaturdayToggled(bool enabled);
     void onOpenAboutDialog();
     void onExportPdf();
     void onExportAllGroupsPdf();
@@ -68,6 +74,9 @@ private:
     void openEntryDialog(int recordId, const EntryPreset &preset);
     EntryPreset presetForCell(int row, int column) const;
     void showGroup(int groupId);
+    void afterUndo(UndoLog::Result result, const QString &message, const QString &error);
+    void updateUndoActions();
+    void announceChange();
     QString weekFilterTitle() const;
     QString currentHtml() const;
     QStringList allGroupsHtml() const;
@@ -77,6 +86,9 @@ private:
     void addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig);
 
     UpdateManager *m_updates;
+    QAction *m_saturdayAction;
+    QAction *m_undoAction;
+    QAction *m_redoAction;
     QLabel *m_dateLabel;
     QLabel *m_weekLabels[4];
     QLabel *m_readErrorLabel;
@@ -92,6 +104,7 @@ private:
     ScheduleGrid *m_grid;
 
     QList<BellItem> m_bells;
+    int m_days = WeekDays;
     QList<ScheduleRecord> m_records;
     int m_lastIds[3] = {0, 0, 0};
     int m_previousMode = 0;

@@ -24,7 +24,7 @@ inline QString viewModeTitle(ViewMode mode) {
 }
 
 inline const QStringList &scheduleDayNames() {
-    static const QStringList names = {"Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця"};
+    static const QStringList names = {"Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота"};
     return names;
 }
 
@@ -65,6 +65,12 @@ inline QString recordTitle(const ScheduleRecord &r) {
     if (r.weekType > 0) tags << QString("%1 тижд").arg(r.weekType);
     if (r.subgroup > 0) tags << QString("%1 підгр").arg(r.subgroup);
     return (tags.isEmpty() ? QString() : "[" + tags.join(", ") + "] ") + r.subjectName;
+}
+
+// Пара одним рядком для назви дії: «Бази даних, КІ-106, вівторок, 2 пара».
+inline QString lessonSummary(const ScheduleRecord &r) {
+    return QString("%1, %2, %3, %4 пара").arg(r.subjectName, groupLabel(lessonGroups(r), r.subgroup),
+                                              scheduleDayNames().value(r.dayOfWeek - 1).toLower(), QString::number(r.pairNumber));
 }
 
 inline QString recordDetails(const ScheduleRecord &r, ViewMode mode) {

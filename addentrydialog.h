@@ -4,7 +4,6 @@
 #include <QDialog>
 #include <QComboBox>
 #include <QLabel>
-#include <QListWidget>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -12,6 +11,7 @@
 #include "messages.h"
 #include <QInputDialog>
 #include "databasemanager.h"
+#include "groupchecklist.h"
 
 struct EntryPreset {
     int day = 0;
@@ -35,14 +35,12 @@ private slots:
     void updateGroupsHint();
 
 private:
-    QList<int> checkedGroups() const;
     QList<ScheduleRecord> plannedRecords(const ScheduleRecord &lesson) const;
     int plannedStudents(bool *allKnown = nullptr) const;
 
     QList<ScheduleRecord> m_records;  // наявні записи пари, по одному на групу; порожньо для нової
-    QListWidget *m_groupList;
+    GroupChecklist *m_groupList;
     QLabel *m_groupsHint;
-    bool m_rowPressed = false;
     QComboBox *m_subgroupCombo;
     QComboBox *m_dayCombo;
     QComboBox *m_pairCombo;
