@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "databasemanager.h"
 #include "theme.h"
+#include "updateshared.h"
 #include "version.h"
 #include "weekcycle.h"
 #include <QApplication>
@@ -22,6 +23,15 @@ int main(int argc, char *argv[])
 
     ThemeManager::apply(ThemeManager::saved());
 
+#ifdef Q_OS_WIN
+    if (isMutexHeld(kUpdatingMutex)) {
+        Messages::information(nullptr, "Оновлення", "Зараз встановлюється нова версія Clashless. Відкрийте програму за хвилину.");
+        return 0;
+    }
+    // Існує, доки працює хоч одне вікно програми: за ним інсталятор бачить, що її файли зайняті.
+    CreateMutexW(nullptr, FALSE, kRunningMutex);
+#endif
+
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dataDir);
 
@@ -36,6 +46,9 @@ int main(int argc, char *argv[])
     w.setWindowTitle(APP_NAME " - Автоматизація розкладу занять");
     w.resize(1080, 720);
     w.show();
+    w.updates()->start();
 
-    return a.exec();
+    const int result = a.exec();
+    w.updates()->installOnExit();
+    return result;
 }

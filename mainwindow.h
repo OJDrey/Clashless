@@ -23,12 +23,14 @@
 #include "referencedialog.h"
 #include "schedulegrid.h"
 #include "filterbar.h"
+#include "updatemanager.h"
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    UpdateManager *updates() const { return m_updates; }
 
 private slots:
     void onModeChanged();
@@ -74,6 +76,7 @@ private:
     bool saveScheduleXlsx(const QString &path, const QList<QStringList> &dataRows, QString &error) const;
     void addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig);
 
+    UpdateManager *m_updates;
     QLabel *m_dateLabel;
     QLabel *m_weekLabels[4];
     QLabel *m_readErrorLabel;

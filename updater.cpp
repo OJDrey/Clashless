@@ -1,0 +1,183 @@
+#include "updater.h"
+#include "updateshared.h"
+#include <QCoreApplication>
+#include <QProcess>
+#include <QSettings>
+
+namespace {
+const char *const kHelperName = "ClashlessUpdate.exe";
+
+QString networkMessage(QNetworkReply *reply) {
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status == 403 || status == 429) return "GitHub тимчасово обмежив кількість перевірок. Спробуйте за годину.";
+    if (status >= 400) return QString("GitHub відповів помилкою %1. Спробуйте пізніше.").arg(status);
+    return "Не вдалося отримати дані з GitHub. Перевірте інтернет і спробуйте ще раз.";
+}
+
+QByteArray fileHash(const QString &path) {
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return QByteArray();
+    return hash.result().toHex();
+}
+}
+
+// Номер репозиторію, а не назва: він не зміниться після перейменування.
+Updater::Source Updater::gitHub() {
+    return {QUrl("https://api.github.com/repositories/1426199042/releases/latest"), "https://github.com/"};
+}
+
+Updater::Updater(const Source &source, const QString &cacheDir, QObject *parent)
+    : QObject(parent), m_source(source), m_cacheDir(cacheDir) {}
+
+void Updater::setState(State state, const QString &error) {
+    m_state = state;
+    m_error = error;
+    emit changed();
+}
+
+QNetworkReply *Updater::get(const QUrl &url, int timeout) {
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Clashless/" + QCoreApplication::applicationVersion());
+    request.setTransferTimeout(timeout);
+    return m_network.get(request);
+}
+
+void Updater::check() {
+    if (m_state == State::Checking || m_state == State::Downloading) return;
+    QNetworkReply *reply = get(m_source.latestRelease, 15000);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] { onChecked(reply); });
+    setState(State::Checking);
+}
+
+void Updater::onChecked(QNetworkReply *reply) {
+    reply->deleteLater();
+    if (reply->error() != QNetworkReply::NoError) {
+        setState(State::Idle, networkMessage(reply));
+        return;
+    }
+
+    m_release = ReleaseInfo();
+    switch (UpdatePolicy::parseRelease(reply->readAll(), QVersionNumber::fromString(QCoreApplication::applicationVersion()),
+                                       m_source.downloadRoot, m_release)) {
+    case UpdatePolicy::Answer::Invalid:
+        setState(State::Idle, "GitHub надіслав неповні дані про нову версію. Спробуйте пізніше.");
+        break;
+    case UpdatePolicy::Answer::Latest:
+        // Завантажене раніше вже встановлено.
+        QDir(m_cacheDir).removeRecursively();
+        setState(State::Latest);
+        break;
+    case UpdatePolicy::Answer::Newer:
+        setState(State::Available);
+        break;
+    }
+}
+
+QString Updater::installerPath() const {
+    return m_cacheDir + QString("/Clashless-%1-Windows.exe").arg(m_release.version.toString());
+}
+
+QString Updater::attemptPath() const {
+    return m_cacheDir + "/attempt-" + m_release.version.toString();
+}
+
+bool Updater::wasAttempted() const {
+    return QFile::exists(attemptPath());
+}
+
+void Updater::download() {
+    if (m_state != State::Available) return;
+    if (QFileInfo(installerPath()).size() == m_release.size && fileHash(installerPath()) == m_release.sha256) {
+        setState(State::Ready);
+        return;
+    }
+
+    QFile::remove(installerPath());
+    m_file.setFileName(installerPath() + ".part");
+    if (!QDir().mkpath(m_cacheDir) || !m_file.open(QIODevice::WriteOnly)) {
+        setState(State::Available, "Не вдалося зберегти оновлення: " + m_file.errorString());
+        return;
+    }
+    m_hash.reset();
+
+    QNetworkReply *reply = get(m_release.installer, 30000);
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
+        const QByteArray data = reply->readAll();
+        m_hash.addData(data);
+        // Зайві байти або повний диск: далі завантажувати немає сенсу.
+        if (m_file.write(data) != data.size() || m_file.size() > m_release.size) {
+            reply->abort();
+            return;
+        }
+        emit progress(m_file.size(), m_release.size);
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply] { onDownloaded(reply); });
+    m_download = reply;
+    setState(State::Downloading);
+}
+
+void Updater::onDownloaded(QNetworkReply *reply) {
+    reply->deleteLater();
+    m_download = nullptr;
+
+    const bool written = m_file.flush() && m_file.error() == QFileDevice::NoError;
+    const QString fileError = m_file.errorString();
+    const qint64 size = m_file.size();
+    m_file.close();
+
+    QString error;
+    if (!written) error = "Не вдалося зберегти оновлення: " + fileError;
+    else if (reply->error() != QNetworkReply::NoError && size <= m_release.size) error = networkMessage(reply);
+    else if (size != m_release.size || m_hash.result().toHex() != m_release.sha256)
+        error = "Завантажений файл не збігається з опублікованим, тому його видалено. Спробуйте ще раз.";
+    else if (!m_file.rename(installerPath())) error = "Не вдалося зберегти оновлення: " + m_file.errorString();
+
+    if (error.isEmpty()) {
+        setState(State::Ready);
+        return;
+    }
+    m_file.remove();
+    setState(State::Available, error);
+}
+
+void Updater::cancelDownload() {
+    if (!m_download) return;
+    m_download->abort();
+    setState(State::Available);
+}
+
+bool Updater::startInstaller(const QString &installDir, bool restart, QString &error) {
+    // Помічник із теки програми заважав би інсталятору замінити файли, тому запускаємо його копію.
+    const QString helper = m_cacheDir + "/" + kHelperName;
+    QFile::remove(helper);
+    if (m_state != State::Ready || !QFile::copy(QCoreApplication::applicationDirPath() + "/" + kHelperName, helper)) {
+        error = "Не вдалося підготувати встановлення оновлення.";
+        return false;
+    }
+
+    const QStringList arguments = {QString::number(QCoreApplication::applicationPid()),
+                                   QDir::toNativeSeparators(installerPath()),
+                                   QString::fromLatin1(m_release.sha256),
+                                   QDir::toNativeSeparators(installDir),
+                                   QDir::toNativeSeparators(attemptPath()),
+                                   m_release.version.toString(),
+                                   restart ? "restart" : "quiet"};
+    if (!QProcess::startDetached(helper, arguments, m_cacheDir)) {
+        error = "Не вдалося запустити встановлення оновлення.";
+        return false;
+    }
+    return true;
+}
+
+QString Updater::installDir() {
+#ifdef Q_OS_WIN
+    // Інсталятор 32-розрядний, тому його запис лежить у 32-розрядній частині реєстру.
+    for (const auto format : {QSettings::Registry32Format, QSettings::Registry64Format}) {
+        const QSettings settings("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SmartSchedule", format);
+        const QString dir = UpdatePolicy::installDir(settings.value("UninstallString").toString(), QCoreApplication::applicationDirPath());
+        if (!dir.isEmpty()) return dir;
+    }
+#endif
+    return QString();
+}

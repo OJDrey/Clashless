@@ -224,6 +224,10 @@ QScrollBar::handle:hover { background: @muted; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
+QFrame[role="notice"] { background: @selection; border: 1px solid @line; border-radius: 8px; }
+QProgressBar { background: @base; border: 1px solid @line; border-radius: 4px; max-height: 6px; }
+QProgressBar::chunk { background: @accent; border-radius: 3px; }
+
 QLabel[role="title"] { font-size: 15pt; font-weight: 500; }
 QLabel[role="strong"] { font-weight: 600; }
 QLabel[role="secondary"] { color: @secondary; }

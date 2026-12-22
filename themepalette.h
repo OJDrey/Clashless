@@ -120,7 +120,8 @@ inline QPalette make(const ThemeColors &c) {
     p.setColor(QPalette::Button, button);
     p.setColor(QPalette::ButtonText, text);
     p.setColor(QPalette::BrightText, Qt::red);
-    p.setColor(QPalette::Link, accent);
+    // Сам акцент у темних темах надто темний для тексту посилання.
+    p.setColor(QPalette::Link, mix(accent, text, 0.4));
     p.setColor(QPalette::Highlight, accent);
     p.setColor(QPalette::HighlightedText, onAccent);
     p.setColor(QPalette::PlaceholderText, muted);

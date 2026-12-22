@@ -129,6 +129,7 @@ void MainWindow::setupUi() {
     setCentralWidget(centralWidget);
     auto *mainLayout = new QVBoxLayout(centralWidget);
 
+    m_updates = new UpdateManager(Updater::gitHub(), this);
     setupMenus();
 
     m_dateLabel = new QLabel(this);
@@ -186,6 +187,7 @@ void MainWindow::setupUi() {
     m_filterBar = new FilterBar(this);
     m_grid = new ScheduleGrid(this);
 
+    mainLayout->addWidget(m_updates->bar());
     mainLayout->addLayout(statusLayout);
     mainLayout->addLayout(topLayout);
     mainLayout->addWidget(m_filterBar);
@@ -258,6 +260,7 @@ void MainWindow::setupMenus() {
     }
 
     settingsMenu->addAction(LineIcon::get("calendar"), "Початок семестру...", this, &MainWindow::onSetSemesterStart);
+    settingsMenu->addAction(LineIcon::get("refresh"), "Оновлення...", m_updates, &UpdateManager::openDialog);
     settingsMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
 }
 

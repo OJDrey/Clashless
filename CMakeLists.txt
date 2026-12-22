@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Sql PrintSupport Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Sql PrintSupport Svg)
 if(Qt6Gui_VERSION VERSION_GREATER_EQUAL "6.10.0")
     find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 endif()
@@ -64,6 +64,10 @@ qt_add_executable(Clashless
     entityscheduledialog.h entityscheduledialog.cpp
     workloaddialog.h workloaddialog.cpp
     roomloaddialog.h roomloaddialog.cpp
+    updatepolicy.h updateshared.h
+    updater.h updater.cpp
+    updatedialog.h updatedialog.cpp
+    updatemanager.h updatemanager.cpp
     ${QXLSX_SOURCES}
     ${QXLSX_HEADERS}
 )
@@ -83,14 +87,33 @@ target_link_libraries(Clashless
         Qt6::Core
         Qt6::Gui
         Qt6::Widgets
+        Qt6::Network
         Qt6::Sql
         Qt6::PrintSupport
         Qt6::Svg
         Qt6::GuiPrivate
 )
 
+# Qt Creator пропонує запускати лише позначені так програми, тож помічник оновлення не потрапляє до списку.
+set_target_properties(Clashless PROPERTIES FOLDER qtc_runnable)
+
 if(WIN32)
     target_link_libraries(Clashless PRIVATE dwmapi)
+
+    # Помічник оновлення працює, коли файли програми замінюються, тому не залежить від її бібліотек.
+    configure_file(updatehelper.rc.in updatehelper.rc @ONLY)
+    add_executable(ClashlessUpdate WIN32 updatehelper.cpp updateshared.h ${CMAKE_CURRENT_BINARY_DIR}/updatehelper.rc)
+    set_target_properties(ClashlessUpdate PROPERTIES AUTOMOC OFF AUTORCC OFF)
+    target_compile_definitions(ClashlessUpdate PRIVATE UNICODE _UNICODE)
+    target_link_libraries(ClashlessUpdate PRIVATE bcrypt comctl32 ole32 shell32)
+    if(MINGW)
+        target_link_options(ClashlessUpdate PRIVATE -static)
+    elseif(MSVC)
+        target_compile_options(ClashlessUpdate PRIVATE /utf-8)
+        target_link_options(ClashlessUpdate PRIVATE /MANIFEST:NO)
+    endif()
+    add_dependencies(Clashless ClashlessUpdate)
+    install(TARGETS ClashlessUpdate RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 install(TARGETS Clashless
@@ -121,11 +144,14 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         scheduleanalysis.h schedulefilter.h
         schedulehtml.h schedulehtml.cpp
         csvutils.h tablefile.h weekcycle.h themepalette.h
+        updatepolicy.h updateshared.h
+        updater.h updater.cpp
         ${QXLSX_SOURCES}
         ${QXLSX_HEADERS}
     )
     target_include_directories(tst_smartschedule PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${QXLSX_DIR}/header)
-    target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Sql Qt6::GuiPrivate Qt6::Test)
+    target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::GuiPrivate Qt6::Test)
+    set_target_properties(tst_smartschedule PROPERTIES FOLDER qtc_runnable)
     add_test(NAME tst_smartschedule COMMAND tst_smartschedule)
     if(UNIX AND NOT APPLE)
         # Тести не відкривають вікон, тому працюють і на сервері без графічного середовища.

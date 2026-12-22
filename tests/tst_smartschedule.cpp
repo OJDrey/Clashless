@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QDir>
 #include <QBuffer>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <private/qzipreader_p.h>
 #include <private/qzipwriter_p.h>
 #include "databasemanager.h"
@@ -14,6 +16,7 @@
 #include "tablefile.h"
 #include "weekcycle.h"
 #include "themepalette.h"
+#include "updater.h"
 
 class TstSmartSchedule : public QObject {
     Q_OBJECT
@@ -64,6 +67,16 @@ class TstSmartSchedule : public QObject {
         if (!ScheduleHtml::savePdf(schedules, path) || !file.open(QIODevice::ReadOnly)) return -1;
         static const QRegularExpression pageObject("/Type\\s*/Page\\b");
         return static_cast<int>(QString::fromLatin1(file.readAll()).count(pageObject));
+    }
+
+    // Відповідь GitHub про випуск із єдиним файлом - інсталятором.
+    static QByteArray releaseJson(const QString &version, const QString &root, const QByteArray &installer) {
+        const QString name = "Clashless-" + version + "-Windows.exe";
+        const QString digest = QCryptographicHash::hash(installer, QCryptographicHash::Sha256).toHex();
+        const QJsonObject asset{{"name", name}, {"size", installer.size()}, {"digest", "sha256:" + digest},
+                                {"browser_download_url", root + name}};
+        return QJsonDocument(QJsonObject{{"tag_name", "v" + version}, {"draft", false}, {"prerelease", false},
+                                         {"assets", QJsonArray{asset}}}).toJson(QJsonDocument::Compact);
     }
 
     // Контраст двох кольорів за WCAG: від 1 до 21.
@@ -892,6 +905,7 @@ private slots:
             const QColor base = p.color(QPalette::Base);
             check(text, base, 4.5, "текст таблиці");
             check(p.color(QPalette::WindowText), p.color(QPalette::Window), 4.5, "текст вікна");
+            check(p.color(QPalette::Link), p.color(QPalette::Window), 4.5, "посилання");
             check(p.color(QPalette::ButtonText), p.color(QPalette::Button), 4.5, "текст кнопки");
             check(p.color(QPalette::HighlightedText), p.color(QPalette::Highlight), 4.5, "текст на акценті");
             check(text, ThemePalette::surfaceStep(p, 0.14), 4.5, "клітинка з кількома парами");
@@ -1169,6 +1183,157 @@ private slots:
         // Якщо для однієї сторінки шрифт став би нечитабельним, решта йде на наступну, а не зникає.
         QVERIFY(pdfPages({fullPage(10, {1, 2, 3, 4})}) > 1);
     }
+
+    void T81_updateIsOfferedOnlyWithTrustedInstaller() {
+        const QString root = "https://github.com/";
+        const auto parse = [&](const QByteArray &json, const char *current, ReleaseInfo &release) {
+            return UpdatePolicy::parseRelease(json, QVersionNumber::fromString(QLatin1String(current)), root, release);
+        };
+        const QByteArray good = releaseJson("1.10.0", root, "installer");
+
+        // 1.10 новіша за 1.9, хоча за абеткою стоїть раніше.
+        ReleaseInfo release;
+        QCOMPARE(parse(good, "1.9.1", release), UpdatePolicy::Answer::Newer);
+        QCOMPARE(release.version.toString(), QString("1.10.0"));
+        QCOMPARE(release.size, 9);
+        QCOMPARE(release.sha256, QCryptographicHash::hash("installer", QCryptographicHash::Sha256).toHex());
+        QCOMPARE(parse(good, "1.10.0", release), UpdatePolicy::Answer::Latest);
+        QCOMPARE(parse(good, "1.11.0", release), UpdatePolicy::Answer::Latest);
+
+        const auto changed = [&](const QByteArray &from, const QByteArray &to) {
+            QByteArray json = good;
+            json.replace(from, to);
+            return json;
+        };
+        QCOMPARE(parse(changed("\"draft\":false", "\"draft\":true"), "1.9.1", release), UpdatePolicy::Answer::Latest);
+        QCOMPARE(parse(changed("\"prerelease\":false", "\"prerelease\":true"), "1.9.1", release), UpdatePolicy::Answer::Latest);
+
+        ReleaseInfo untouched;
+        for (const QByteArray &json : {changed("sha256:", "md5:"), changed("sha256:", "sha256:zz"), changed("https://", "http://"),
+                                       changed("github.com", "example.com"), changed("\"size\":9", "\"size\":0"),
+                                       changed("-Windows.exe", "-Windows.zip"), changed("v1.10.0", "next"), QByteArray("{}"), QByteArray()}) {
+            QCOMPARE(parse(json, "1.9.1", untouched), UpdatePolicy::Answer::Invalid);
+            QVERIFY(!untouched.isValid());
+        }
+    }
+
+    void T82_updateSettingsAndReminders() {
+        const QDate today(2026, 12, 22);
+        const QDateTime now(today, QTime(12, 0));
+        using UpdatePolicy::StartAction;
+
+        // Без збережених налаштувань програма оновлюється сама, а після вимкнення нагадує раз на тиждень.
+        QSettings store(m_dir.filePath("update.ini"), QSettings::IniFormat);
+        UpdateSettings settings = UpdateSettings::load(store);
+        QVERIFY(settings.automatic);
+        QCOMPARE(settings.remindDays, 7);
+        QCOMPARE(UpdatePolicy::startAction(settings, true, now), StartAction::Download);
+        QCOMPARE(UpdatePolicy::startAction(settings, false, now), StartAction::Remind);
+
+        settings.automatic = false;
+        settings.postponedOn = today;
+        for (const auto &choice : UpdatePolicy::reminderChoices()) {
+            settings.remindDays = choice.first;
+            settings.save(store);
+            const UpdateSettings saved = UpdateSettings::load(store);
+            QVERIFY(!saved.automatic);
+            QCOMPARE(saved.remindDays, choice.first);
+            QCOMPARE(saved.postponedOn, today);
+
+            const auto after = [&](int days) { return UpdatePolicy::startAction(saved, true, now.addDays(days)); };
+            if (choice.first == UpdatePolicy::kNeverRemind) {
+                QCOMPARE(after(3650), StartAction::Nothing);
+                continue;
+            }
+            if (choice.first > 0) QCOMPARE(after(choice.first - 1), StartAction::Nothing);
+            QCOMPARE(after(choice.first), StartAction::Remind);
+        }
+
+        // Щойно GitHub відповів, що версія остання, тож удруге поспіль не питаємо. Переведений назад годинник не заважає.
+        settings = UpdateSettings();
+        settings.latestAt = now;
+        QCOMPARE(UpdatePolicy::startAction(settings, true, now.addSecs(3600)), StartAction::Nothing);
+        QCOMPARE(UpdatePolicy::startAction(settings, true, now.addDays(1)), StartAction::Download);
+        QCOMPARE(UpdatePolicy::startAction(settings, true, now.addDays(-1)), StartAction::Download);
+        QVERIFY(UpdatePolicy::reminderDue(7, today.addDays(30), today));
+    }
+
+    void T83_onlyInstalledCopyUpdatesItself() {
+        const QString installed = m_dir.filePath("Program Files/Clashless");
+        const QString portable = m_dir.filePath("Portable");
+        QVERIFY(QDir().mkpath(installed + "/bin"));
+        QVERIFY(QDir().mkpath(portable + "/bin"));
+
+        const QString quoted = "\"" + QDir::toNativeSeparators(installed + "/Uninstall.exe") + "\"";
+        QCOMPARE(UpdatePolicy::installDir(quoted, installed + "/bin"), QDir::cleanPath(installed));
+        QCOMPARE(UpdatePolicy::installDir(installed + "/Uninstall.exe", installed + "/bin"), QDir::cleanPath(installed));
+        QCOMPARE(UpdatePolicy::installDir(quoted, portable + "/bin"), QString());
+        QCOMPARE(UpdatePolicy::installDir(QString(), portable + "/bin"), QString());
+        QCOMPARE(UpdatePolicy::installDir("C:/Missing/Uninstall.exe", "C:/Missing/bin"), QString());
+    }
+
+    void T84_downloadedInstallerIsVerified() {
+        const QByteArray installer(300000, 'x');
+        QByteArray served = installer;
+        int downloads = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString root = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const bool latest = socket->readAll().startsWith("GET /latest");
+                if (!latest) ++downloads;
+                const QByteArray body = latest ? releaseJson("1.10.0", root, installer) : served;
+                socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+
+        const QString previousVersion = QCoreApplication::applicationVersion();
+        QCoreApplication::setApplicationVersion("1.9.1");
+        const QString cache = m_dir.filePath("update");
+        const QString file = cache + "/Clashless-1.10.0-Windows.exe";
+        const auto run = [&](Updater &updater) {
+            updater.check();
+            QTRY_COMPARE(updater.state(), Updater::State::Available);
+            updater.download();
+            QTRY_VERIFY(updater.state() != Updater::State::Downloading);
+        };
+
+        // Підмінений, обрізаний і задовгий файли не лишаються на диску.
+        QByteArray damaged = installer;
+        damaged[5] = 'y';
+        for (const QByteArray &body : {damaged, installer.left(1000), installer + "z"}) {
+            served = body;
+            Updater updater({QUrl(root + "latest"), root}, cache);
+            run(updater);
+            QCOMPARE(updater.state(), Updater::State::Available);
+            QVERIFY(!updater.error().isEmpty());
+            QVERIFY(QDir(cache).entryList(QDir::Files).isEmpty());
+        }
+
+        served = installer;
+        downloads = 0;
+        for (int i = 0; i < 2; ++i) {
+            Updater updater({QUrl(root + "latest"), root}, cache);
+            run(updater);
+            QCOMPARE(updater.state(), Updater::State::Ready);
+            QVERIFY(updater.error().isEmpty());
+            QCOMPARE(QFileInfo(file).size(), installer.size());
+        }
+        // Другого разу взято вже завантажений файл.
+        QCOMPARE(downloads, 1);
+
+        // Після оновлення завантажене прибирається.
+        QCoreApplication::setApplicationVersion("1.10.0");
+        Updater updater({QUrl(root + "latest"), root}, cache);
+        updater.check();
+        QTRY_COMPARE(updater.state(), Updater::State::Latest);
+        QVERIFY(!QDir(cache).exists());
+        QCoreApplication::setApplicationVersion(previousVersion);
+    }
+
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);
