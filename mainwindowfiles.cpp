@@ -4,12 +4,12 @@
 #include "calendarexportdialog.h"
 #include "filedialogs.h"
 #include "tablefile.h"
+#include "reportoutput.h"
 #include "schedulehtml.h"
+#include "schedulesitedialog.h"
 #include "scheduleimporter.h"
 #include "importscheduledialog.h"
 #include <QDir>
-#include <QPrinter>
-#include <QPrintPreviewDialog>
 #include <QStatusBar>
 
 QString MainWindow::weekFilterTitle() const {
@@ -36,19 +36,6 @@ QStringList MainWindow::allGroupsHtml() const {
                                     db.getScheduleForGroup(g.id, week), ViewMode::Group, days, saturdays);
     }
     return pages;
-}
-
-void MainWindow::showPrintPreview(const QStringList &schedules) {
-    QPrinter printer(QPrinter::HighResolution);
-    printer.setPageOrientation(QPageLayout::Landscape);
-    printer.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout::Millimeter);
-
-    QPrintPreviewDialog preview(&printer, this);
-    preview.resize(1000, 700);
-    connect(&preview, &QPrintPreviewDialog::paintRequested, this, [&schedules](QPrinter *p) {
-        ScheduleHtml::print(schedules, p);
-    });
-    preview.exec();
 }
 
 void MainWindow::onExportPdf() {
@@ -89,9 +76,16 @@ void MainWindow::onExportCalendar() {
     dlg.exec();
 }
 
+void MainWindow::onExportSite() {
+    DatabaseManager::instance().clearReadError();
+    ScheduleSiteDialog dlg(this);
+    if (!readSucceeded()) return;
+    dlg.exec();
+}
+
 void MainWindow::onPrint() {
     if (!ensureEntitySelected()) return;
-    showPrintPreview({currentHtml()});
+    ReportOutput::preview(this, {currentHtml()});
 }
 
 void MainWindow::onPrintAllGroups() {
@@ -101,7 +95,7 @@ void MainWindow::onPrintAllGroups() {
         Messages::information(this, "Друк", "Немає жодної групи для друку.");
         return;
     }
-    showPrintPreview(schedules);
+    ReportOutput::preview(this, schedules);
 }
 
 // Імпорт із заміною видаляє всі пари групи, тому для групи зберігаємо повний розклад, а не лише обраний тиждень.

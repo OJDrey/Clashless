@@ -22,7 +22,9 @@
 #include "curriculum.h"
 #include "schedulegenerator.h"
 #include "schedulegrid.h"
+#include "report.h"
 #include "schedulehtml.h"
+#include "schedulesite.h"
 #include "icalendar.h"
 #include "studycalendar.h"
 #include "subjectcombo.h"
@@ -73,11 +75,11 @@ class TstSmartSchedule : public QObject {
     }
 
     // Кількість сторінок у збереженому PDF, -1, якщо файл не створено.
-    int pdfPages(const QStringList &schedules) {
+    int pdfPages(const QStringList &schedules, qreal minScale = ScheduleHtml::MinScale) {
         const QString path = m_dir.filePath("pages.pdf");
         QFile::remove(path);
         QFile file(path);
-        if (!ScheduleHtml::savePdf(schedules, path) || !file.open(QIODevice::ReadOnly)) return -1;
+        if (!ScheduleHtml::savePdf(schedules, path, minScale) || !file.open(QIODevice::ReadOnly)) return -1;
         static const QRegularExpression pageObject("/Type\\s*/Page\\b");
         return static_cast<int>(QString::fromLatin1(file.readAll()).count(pageObject));
     }
@@ -3393,6 +3395,140 @@ private slots:
             store.setValue("autoBackup/keep", saved);
             QCOMPARE(AutoBackup::Settings::load(store).keep, expected);
         }
+    }
+    void T127_reportTableAndFiles() {
+        QString err;
+        Report report;
+        report.title = "Звіт <script>";
+        report.subtitle = "A & B";
+        report.headers = QStringList{"Назва", "Години", "Пара"};
+        report.rows = {{"<img src=x>", "12.5", "2"}, {"=1+1", "4.0", "10"}};
+        report.centered = {1};
+        report.decimals = {1};
+        report.note = "Примітка";
+        const QString html = report.html();
+        QVERIFY(!html.contains("<script>") && !html.contains("<img") && html.contains("A &amp; B"));
+        QVERIFY(html.contains("<td align='center'>12.5</td>") && html.contains("Примітка"));
+
+        // В Excel дробові числа лишаються числами, а в CSV мають кому: 12.5 український Excel читає як дату.
+        const QString xlsx = m_dir.filePath("report.xlsx"), csv = m_dir.filePath("report.csv"), pdf = m_dir.filePath("report.PDF");
+        QVERIFY2(report.save(xlsx, err), qPrintable(err));
+        QXlsx::Document doc(xlsx);
+        QVERIFY(doc.load());
+        QCOMPARE(doc.read(2, 2).typeId(), int(QMetaType::Double));
+        QCOMPARE(doc.read(2, 2).toDouble(), 12.5);
+        QCOMPARE(doc.read(3, 1).toString(), QString("=1+1"));
+        QVERIFY2(report.save(csv, err), qPrintable(err));
+        QCOMPARE(Csv::read(csv, err), (QList<QStringList>{report.headers, {"<img src=x>", "12,5", "2"}, {"=1+1", "4,0", "10"}}));
+        QVERIFY2(report.save(pdf, err), qPrintable(err));
+        QVERIFY(readAll(pdf).startsWith("%PDF"));
+        for (const char *suffix : {".pdf", ".xlsx", ".csv"}) {
+            err.clear();
+            QVERIFY(!report.save(m_dir.filePath(QString("немає/звіт") + suffix), err));
+            QVERIFY(!err.isEmpty());
+        }
+
+        // Формат, вибраний у вікні, важливіший за розширення запропонованої назви, але не за введене вручну.
+        const QString filters = "PDF (*.pdf);;Excel (*.xlsx);;CSV (*.csv)";
+        const auto suffix = [&filters](const QString &path, const QString &chosen) { return FileDialogs::withChosenSuffix(path, "Звіт.pdf", filters, chosen); };
+        QCOMPARE(suffix("C:/a.b/Звіт.pdf", "Excel (*.xlsx)"), QString("C:/a.b/Звіт.xlsx"));
+        QCOMPARE(suffix("C:/Звіт.PDF", "PDF (*.pdf)"), QString("C:/Звіт.PDF"));
+        QCOMPARE(suffix("C:/Звіт.csv", "PDF (*.pdf)"), QString("C:/Звіт.csv"));
+        QCOMPARE(suffix("C:/a.b/Звіт 23.12", "CSV (*.csv)"), QString("C:/a.b/Звіт 23.12.csv"));
+
+        // Довгий звіт переходить на наступні сторінки, а не зменшується, доки його можна прочитати.
+        QCOMPARE(pdfPages({report.html()}, report.minScale()), 1);
+        for (int i = 0; i < 120; ++i) report.rows << QStringList{QString("Викладач %1").arg(i), "1.0", "1"};
+        QCOMPARE(report.minScale(), 1.0);
+        const int full = pdfPages({report.html()}, report.minScale());
+        QVERIFY2(full > pdfPages({report.html()}), qPrintable(QString::number(full)));
+        report.fontSize = 14;
+        QVERIFY(report.minScale() < 0.72 && report.minScale() > 0.71);
+    }
+    void T128_substitutionSheet() {
+        const auto lesson = [this](int group, const QString &name, const QStringList &names, int teacher, int day, int pair, int week = 0) {
+            ScheduleRecord r = rec(group, teacher, 1, day, pair, week);
+            r.groupName = name; r.groupNames = names; r.subjectName = "Бази даних"; r.roomNumber = "201";
+            r.teacherName = QString("Викладач %1").arg(teacher);
+            return r;
+        };
+        const QStringList stream{"КІ-106", "КІ-107"};
+        QList<ScheduleRecord> schedule = {lesson(1, "КІ-106", stream, 1, 1, 2), lesson(2, "КІ-107", stream, 1, 1, 2),
+                                          lesson(1, "КІ-106", {"КІ-106"}, 1, 1, 1, 2), lesson(3, "КІ-108", {"КІ-108"}, 3, 5, 1)};
+        schedule[2].subgroup = 1;
+        const QDate start(2026, 9, 7), monday(2026, 9, 14), friday(2026, 9, 18), holiday(2026, 9, 21);  // monday - 2-й тиждень
+        const QList<Substitution> list = {{monday, 1, 1, 2, "Викладач 1", "Викладач 2"}, {monday, 2, 1, 2, "Викладач 1", "Викладач 2"},
+                                          {monday, 4, 1, 2, "Викладач 1", "Викладач 2"}, {holiday, 2, 1, 2, "Викладач 1", "Викладач 2"}};
+        const StudyBreaks breaks{QDate(), {{holiday, holiday, "Свято"}}};
+        const StudyCalendar calendar(start, {}, schedule, list, breaks);
+        BellItem bell;
+        bell.pairNumber = 2; bell.startTime = "10:10"; bell.endTime = "11:30";
+
+        // Потік - один рядок; заміна без пари в розкладі на аркуш не потрапляє.
+        const Report sheet = SubstitutionReport::forDay(calendar, {bell}, monday);
+        QCOMPARE(sheet.title, QString("Заміни на 14.09.2026"));
+        QCOMPARE(sheet.subtitle, QString("Понеділок, 2-й тиждень (Знаменник)"));
+        QCOMPARE(sheet.rows, (QList<QStringList>{{"1", "КІ-106 (1 підгр.)", "Бази даних", "201", "Викладач 1", "Викладач 2"},
+                                                 {"2 (10:10 - 11:30)", "КІ-106, КІ-107", "Бази даних", "201", "Викладач 1", "Викладач 2"}}));
+        for (const auto &row : sheet.rows) QCOMPARE(row.size(), sheet.headers.size());
+        QCOMPARE(pdfPages({sheet.html()}, sheet.minScale()), 1);
+        QVERIFY(SubstitutionReport::forDay(calendar, {bell}, holiday).rows.isEmpty());
+        QVERIFY(SubstitutionReport::forDay(calendar, {bell}, friday).rows.isEmpty());
+
+        // У списку є всі, а причина розбіжності - в окремому стовпці.
+        const Report all = SubstitutionReport::forList(calendar, {bell}, list);
+        QCOMPARE(all.rows.size(), 4);
+        QCOMPARE(all.subtitle, QString("14.09.2026 - 21.09.2026"));
+        QCOMPARE(all.headers.last(), QString("Зауваження"));
+        for (const auto &row : all.rows) QCOMPARE(row.size(), all.headers.size());
+        QVERIFY(all.rows[0].last().isEmpty() && all.rows[2].last().contains("немає") && all.rows[3].last().contains("Свято"));
+        QCOMPARE(SubstitutionReport::forList(calendar, {bell}, list.mid(0, 2)).headers.size(), 7);
+        QVERIFY(SubstitutionReport::forList(calendar, {bell}, {}).rows.isEmpty());
+
+        // Аркуш потрібен на найближчий день із замінами: після вихідних це понеділок, а не субота.
+        QCOMPARE(SubstitutionReport::suggestedDay(calendar, monday.addDays(-3)), monday);
+        QCOMPARE(SubstitutionReport::suggestedDay(calendar, monday), monday.addDays(1));
+    }
+    void T129_sitePage() {
+        QString err;
+        ScheduleRecord every = rec(1, 1, 1, 1, 1), second = rec(1, 1, 1, 3, 2, 2), late = rec(1, 1, 1, 5, 9);
+        for (auto *r : {&every, &second, &late}) {
+            r->subjectName = "Бази <b>&даних"; r->teacherName = "О'Ніл \"Т\""; r->roomNumber = "201"; r->groupName = "КІ-106";
+            r->groupNames = QStringList{"КІ-106"}; r->colorHex = "red;}</style><script>alert(1)</script>";
+        }
+        ScheduleSite::Page page;
+        page.title = "Розклад </title><script>";
+        page.created = QDate(2026, 12, 23);
+        page.bells = db.getBellSchedule();
+        page.days = 5;
+        GroupItem first, empty;
+        first.id = 1; first.name = "КІ-106";
+        empty.id = 7; empty.name = "\"><img src=x>";
+        page.groups = {{first, {every, second, late}}, {empty, {}}};
+        const StudyCalendar calendar(QDate(2026, 9, 9), {}, {every, second, late}, {}, {QDate(2027, 1, 24), {}});
+        const QString html = ScheduleSite::html(page, calendar);
+
+        // Назви з бази не стають розміткою, а сторінка не звертається до мережі.
+        QCOMPARE(html.count("<script"), 1);
+        QCOMPARE(html.count("</style>"), 1);
+        QVERIFY(!html.contains("<img") && !html.contains("alert(1)"));
+        QVERIFY(!html.contains("http:") && !html.contains("https:") && !html.contains("src=\"") && !html.contains("url("));
+        QVERIFY(html.contains("Content-Security-Policy"));
+
+        QCOMPARE(html.count("<section id="), 2);
+        QCOMPARE(html.count("<option"), 2);
+        QVERIFY(html.contains("<section id=\"g1\">") && html.contains("<option value=\"g7\">"));
+        QCOMPARE(html.count("class=\"lesson\""), 3);  // разом із парою, для якої немає дзвінка
+        QCOMPARE(html.count("class=\"tag\""), 1);
+        QVERIFY(html.contains("знам.") && html.contains("9 пара") && html.contains("Пар у розкладі ще немає."));
+        // Відлік іде від понеділка першого тижня.
+        QVERIFY(html.contains("data-monday=\"2026-09-07\"") && html.contains("data-end=\"2027-01-24\"") && html.contains("23.12.2026"));
+
+        const QString path = m_dir.filePath("site.html");
+        QVERIFY2(ScheduleSite::save(path, html, err), qPrintable(err));
+        QCOMPARE(QString::fromUtf8(readAll(path)), html);
+        QVERIFY(!ScheduleSite::save(m_dir.filePath("немає/site.html"), html, err));
+        QVERIFY(!err.isEmpty());
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

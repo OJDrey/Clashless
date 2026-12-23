@@ -7,6 +7,7 @@
 #include <QColor>
 #include <QBuffer>
 #include <QSaveFile>
+#include <QSet>
 #include "csvutils.h"
 #include "xlsxdocument.h"
 #include "xlsxformat.h"
@@ -20,6 +21,7 @@ namespace TableFile {
 struct Sheet {
     QString name;
     QList<QStringList> rows;
+    QSet<int> decimals = {};  // стовпці з дробовими числами; перший рядок - заголовки
 };
 
 inline bool isXlsx(const QString &path) {
@@ -137,7 +139,7 @@ inline void writeText(QXlsx::Document &doc, int row, int column, const QString &
     if (auto *sheet = doc.currentWorksheet()) sheet->writeString(row, column, text, format);
 }
 
-inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows) {
+inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows, const QSet<int> &decimals = {}) {
     QXlsx::Format headerFormat;
     headerFormat.setFontBold(true);
     headerFormat.setBorderStyle(QXlsx::Format::BorderThin);
@@ -153,7 +155,12 @@ inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows) {
             const int number = text.toInt(&isNumber);
             const QXlsx::Format format = r == 0 ? headerFormat : QXlsx::Format();
 
-            if (isNumber && QString::number(number) == text) {
+            bool isDecimal = false;
+            const double decimal = r > 0 && decimals.contains(c) ? text.toDouble(&isDecimal) : 0;
+
+            if (isDecimal) {
+                doc.write(r + 1, c + 1, decimal, format);
+            } else if (isNumber && QString::number(number) == text) {
                 doc.write(r + 1, c + 1, number, format);
             } else {
                 // Назву, що вже починається з такого апострофа, подвоюємо, щоб під час читання він не зник.
@@ -176,13 +183,22 @@ inline bool writeSheets(const QString &path, const QList<Sheet> &sheets, QString
         error = "Немає даних для запису.";
         return false;
     }
-    if (!isXlsx(path)) return Csv::write(path, sheets.first().rows, error);
+    if (!isXlsx(path)) {
+        // Excel з українськими налаштуваннями читає 12.5 як дату, а 12,5 - як число.
+        auto rows = sheets.first().rows;
+        for (qsizetype r = 1; r < rows.size(); ++r) {
+            for (const int c : sheets.first().decimals) {
+                if (c < rows[r].size()) rows[r][c].replace(QChar('.'), QChar(','));
+            }
+        }
+        return Csv::write(path, rows, error);
+    }
 
     QXlsx::Document doc;
     const QString defaultSheet = doc.sheetNames().value(0);
     for (const auto &sheet : sheets) {
         doc.addSheet(sheet.name);
-        writeRows(doc, sheet.rows);
+        writeRows(doc, sheet.rows, sheet.decimals);
     }
     doc.deleteSheet(defaultSheet);
     doc.selectSheet(sheets.first().name);

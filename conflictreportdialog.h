@@ -4,6 +4,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QTableWidget>
+#include "reportoutput.h"
 #include "scheduleanalysis.h"
 
 class ConflictReportDialog : public QDialog {
@@ -20,7 +21,10 @@ private slots:
     void onRowActivated(int row);
 
 private:
+    Report report() const;
+
     QLabel *m_summaryLabel;
+    ReportButtons *m_reportButtons;
     QTableWidget *m_tableWidget;
     QList<ScheduleAnalyzer::Conflict> m_conflicts;
 };

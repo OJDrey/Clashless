@@ -67,6 +67,7 @@ private slots:
     void onAddClicked();
     void onEditClicked();
     void onDeleteClicked();
+    void onPrintClicked();
 
 private:
     QList<Substitution> selected() const;
@@ -78,6 +79,7 @@ private:
     QLabel *m_summaryLabel;
     QPushButton *m_editBtn;
     QPushButton *m_deleteBtn;
+    QPushButton *m_printBtn;
 };
 
 #endif // SUBSTITUTIONSDIALOG_H
