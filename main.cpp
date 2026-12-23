@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "autobackupdialog.h"
 #include "databasemanager.h"
 #include "theme.h"
 #include "updateshared.h"
@@ -35,7 +36,7 @@ int main(int argc, char *argv[])
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dataDir);
 
-    if (!DatabaseManager::instance().connectToDatabase(dataDir + "/schedule.db")) {
+    if (!DatabaseManager::instance().connectToDatabase(dataDir + "/schedule.db") && !AutoBackupDialog::offerRestore()) {
         Messages::critical(nullptr, "Помилка", "Не вдалося відкрити базу даних. Програма завершується.");
         return -1;
     }
@@ -46,6 +47,7 @@ int main(int argc, char *argv[])
     w.setWindowTitle(APP_NAME " - Автоматизація розкладу занять");
     w.resize(1080, 720);
     w.show();
+    w.makeDailyCopy();
     w.updates()->start();
 
     const int result = a.exec();

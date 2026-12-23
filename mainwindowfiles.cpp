@@ -1,5 +1,6 @@
 // Файл головного вікна з усім, що є в меню «Файл»: експорт, імпорт, друк і копії бази.
 #include "mainwindow.h"
+#include "autobackupdialog.h"
 #include "calendarexportdialog.h"
 #include "filedialogs.h"
 #include "tablefile.h"
@@ -9,6 +10,7 @@
 #include <QDir>
 #include <QPrinter>
 #include <QPrintPreviewDialog>
+#include <QStatusBar>
 
 QString MainWindow::weekFilterTitle() const {
     const int week = m_weekFilterCombo->currentData().toInt();
@@ -251,8 +253,27 @@ void MainWindow::onBackupDatabase() {
 
 void MainWindow::onRestoreDatabase() {
     const QString path = FileDialogs::openFile(this, "Відновлення з копії", "База Clashless (*.db *.sqlite)");
-    if (path.isEmpty()) return;
+    if (!path.isEmpty()) restoreDatabase(path);
+}
 
+void MainWindow::onOpenAutoBackups() {
+    AutoBackupDialog dlg(m_copyError, this);
+    dlg.exec();
+    if (dlg.restorePath().isEmpty()) makeDailyCopy();  // копії могли щойно ввімкнути
+    else restoreDatabase(dlg.restorePath());
+}
+
+void MainWindow::makeDailyCopy() {
+    m_copyDay = QDate::currentDate();
+    m_copyError.clear();
+    const auto settings = AutoBackup::Settings::load(QSettings("SmartSchedule", "SmartSchedule"));
+    if (!settings.enabled) return;
+    if (AutoBackup::run(AutoBackup::folder(), settings.keep, m_copyDay, m_copyError) == AutoBackup::Result::Failed) {
+        statusBar()->showMessage("Автоматичну копію бази не створено. Причина: Файл → Автоматичні копії.");
+    }
+}
+
+void MainWindow::restoreDatabase(const QString &path) {
     const QString warning = QString("Усі поточні дані буде замінено даними з копії.") + kNewLine
                             + "Поточну базу буде збережено поруч в окремому файлі."
                             + kNewLine + kNewLine + "Продовжити?";

@@ -47,6 +47,7 @@ set(DATABASE_SOURCES
     databasesubstitutions.cpp
     databasebackup.cpp
     undolog.h undolog.cpp
+    autobackup.h autobackup.cpp
 )
 
 qt_add_executable(Clashless
@@ -95,6 +96,7 @@ qt_add_executable(Clashless
     teacherwishesdialog.h teacherwishesdialog.cpp
     saturdaydialog.h saturdaydialog.cpp
     daysoffdialog.h daysoffdialog.cpp
+    autobackupdialog.h autobackupdialog.cpp
     updatepolicy.h updateshared.h
     updater.h updater.cpp
     updatedialog.h updatedialog.cpp

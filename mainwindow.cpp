@@ -36,6 +36,8 @@ MainWindow::MainWindow(QWidget *parent)
         DatabaseManager::instance().clearReadError();
         updateCurrentWeekInfo();
         m_grid->refreshHighlight();
+        // Програму можуть не закривати кілька днів.
+        if (m_copyDay.isValid() && m_copyDay != QDate::currentDate()) makeDailyCopy();
     });
     timer->start(60 * 1000);
 }
@@ -153,6 +155,7 @@ void MainWindow::setupMenus() {
     fileMenu->addSeparator();
     fileMenu->addAction(LineIcon::get("save"), "Резервна копія бази даних...", this, &MainWindow::onBackupDatabase);
     fileMenu->addAction(LineIcon::get("restore"), "Відновити базу з копії...", this, &MainWindow::onRestoreDatabase);
+    fileMenu->addAction(LineIcon::get("archive"), "Автоматичні копії...", this, &MainWindow::onOpenAutoBackups);
     fileMenu->addSeparator();
     fileMenu->addAction(LineIcon::get("exit"), "Вийти", this, &QWidget::close);
 
