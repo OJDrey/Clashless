@@ -85,7 +85,7 @@ SubstitutionEditor::SubstitutionEditor(const QDate &date, int teacherId, QWidget
     topLayout->addWidget(new QLabel("Викладач за розкладом:", this));
     topLayout->addWidget(m_teacherCombo);
 
-    m_table = makeTable({"Пара", "Предмет", "Групи", "Аудиторія", "Хто веде цього дня"}, {1, 2}, this);
+    m_table = makeTable({"Пара", "Предмет", "Групи", "Аудиторія", "Хто веде цього дня"}, {1, 2, 4}, this);
     m_table->setSelectionMode(QAbstractItemView::NoSelection);
     m_table->setFocusPolicy(Qt::NoFocus);
 
@@ -124,7 +124,7 @@ bool SubstitutionEditor::showFor(const QDate &date, int teacherId, QWidget *pare
 }
 
 // Спершу вільні, хто вже веде цей предмет, далі решта вільних. Зайнятих видно разом із причиною, але вибрати їх не можна.
-NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson) {
+NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidget *parent) {
     const QDate date = m_dateEdit->date();
     const int pair = lesson.record.pairNumber;
     struct Option {
@@ -146,7 +146,7 @@ NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson) {
     }
     std::stable_sort(options.begin(), options.end(), [](const Option &a, const Option &b) { return a.rank < b.rank; });
 
-    auto *combo = new NameCombo(m_table);
+    auto *combo = new NameCombo(parent);
     combo->addItem("Без заміни", 0);
     auto *model = qobject_cast<QStandardItemModel *>(combo->model());
     for (const auto &option : options) {
@@ -184,9 +184,13 @@ void SubstitutionEditor::showLessons() {
         setText(m_table, row, 1, r.subjectName);
         setText(m_table, row, 2, joinedGroups(r));
         setText(m_table, row, 3, r.roomNumber);
-        auto *combo = substituteCombo(own[row]);
-        m_table->setCellWidget(row, 4, combo);
-        m_table->setRowHeight(row, qMax(m_table->rowHeight(row), combo->sizeHint().height() + 4));
+        // Поле в клітинці має відступи: без них воно закриває її межі.
+        auto *cell = new QWidget(m_table);
+        auto *cellLayout = new QHBoxLayout(cell);
+        cellLayout->setContentsMargins(4, 2, 4, 2);
+        cellLayout->addWidget(substituteCombo(own[row], cell));
+        m_table->setCellWidget(row, 4, cell);
+        m_table->setRowHeight(row, qMax(m_table->rowHeight(row), cell->sizeHint().height()));
     }
     updateState();
 }
@@ -309,6 +313,7 @@ void SubstitutionsDialog::showSubstitutions() {
     const int current = m_table->currentRow();
     int problems = 0;
     m_table->setRowCount(0);
+    m_table->clearSpans();
     m_table->setRowCount(static_cast<int>(m_shown.size()));
     for (int row = 0; row < m_shown.size(); ++row) {
         const auto &s = m_shown[row];
@@ -323,6 +328,7 @@ void SubstitutionsDialog::showSubstitutions() {
         setText(m_table, row, 6, lessons.isEmpty() ? QString() : lessons.first().record.roomNumber);
         if (problem.isEmpty()) continue;
         ++problems;
+        if (lessons.isEmpty()) m_table->setSpan(row, 4, 1, 3);
         auto *item = m_table->item(row, lessons.isEmpty() ? 4 : 3);
         item->setIcon(LineIcon::get("warning"));
         item->setToolTip("<p style='white-space:pre-wrap'>" + problem.toHtmlEscaped() + "</p>");

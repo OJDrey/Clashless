@@ -26,7 +26,7 @@ private:
     ViewMode mode() const { return static_cast<ViewMode>(m_modeCombo->currentData().toInt()); }
     QList<ICalendar::Owner> owners() const;
     ICalendar::Result build(const ICalendar::Owner &owner) const;
-    bool saveAll(const QList<ICalendar::Owner> &list);
+    bool saveAll(const QList<ICalendar::Owner> &list, const QString &folder);
 
     StudyCalendar m_calendar;
     QList<BellItem> m_bells;

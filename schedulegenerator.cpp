@@ -32,12 +32,17 @@ GeneratorResult ScheduleGenerator::run() {
 }
 
 void ScheduleGenerator::prepare() {
-    const Curriculum::Coverage coverage = Curriculum::cover(m_input.plan, m_input.schedule);
+    const Curriculum::Coverage coverage = Curriculum::cover(m_input.plan, m_input.schedule, 0, m_input.rebuild);
     for (const auto &r : m_input.schedule) {
         if (m_input.rebuild && !r.pinned && coverage.recordIds.contains(r.id)) m_removedIds << r.id;
         else m_kept << r;
     }
     m_cycle = Curriculum::weekCycle(m_kept);
+    // Під час складання заново в плані вже виконано лише закріплене. Його частку рахуємо за новим циклом: разом
+    // із прибраними парами розклад міг перестати бути чотиритижневим.
+    auto fixed = m_kept;
+    fixed.removeIf([](const ScheduleRecord &r) { return !r.pinned; });
+    const auto placed = m_input.rebuild ? Curriculum::cover(m_input.plan, fixed, m_cycle).placed : coverage.placed;
     // Пари в днях зберігаємо бітами 64-розрядного числа; більше пар на день не буває.
     m_pairs = qMin(static_cast<int>(m_input.pairs.size()), 60);
     m_times = m_input.days * m_pairs;
@@ -123,14 +128,7 @@ void ScheduleGenerator::prepare() {
         }
         m_items.push_back(item);
 
-        // Прибрані пари складаємо заново, тому тоді від потреби віднімаємо лише закріплені. Їхню частку рахуємо
-        // за новим циклом: разом із прибраними парами розклад міг перестати бути чотиритижневим.
-        int rest = Curriculum::neededPerFourWeeks(source);
-        if (m_input.rebuild) {
-            for (int week : coverage.pinnedWeeks.value(source.id)) rest -= Curriculum::lessonsPerFourWeeks(week, m_cycle);
-        } else {
-            rest -= coverage.placed.value(source.id);
-        }
+        int rest = Curriculum::neededPerFourWeeks(source) - placed.value(source.id);
         const int single = Curriculum::lessonsPerFourWeeks(1, m_cycle);
         for (; rest >= 4; rest -= 4) m_units.push_back(Unit{i, true});
         for (; rest > 0; rest -= single) m_units.push_back(Unit{i, false});

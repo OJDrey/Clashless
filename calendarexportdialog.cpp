@@ -164,7 +164,8 @@ void CalendarExportDialog::updateState() {
 void CalendarExportDialog::onSaveClicked() {
     const auto list = owners();
     if (list.size() > 1) {
-        if (saveAll(list)) accept();
+        const QString folder = QFileDialog::getExistingDirectory(this, "Тека для файлів календаря");
+        if (!folder.isEmpty() && saveAll(list, folder)) accept();
         return;
     }
     const auto &owner = list.first();
@@ -181,10 +182,7 @@ void CalendarExportDialog::onSaveClicked() {
     accept();
 }
 
-bool CalendarExportDialog::saveAll(const QList<ICalendar::Owner> &list) {
-    const QString folder = QFileDialog::getExistingDirectory(this, "Тека для файлів календаря");
-    if (folder.isEmpty()) return false;
-
+bool CalendarExportDialog::saveAll(const QList<ICalendar::Owner> &list, const QString &folder) {
     // Різні назви можуть дати однакове ім'я файлу: «КІ/106» і «КІ:106».
     struct File {
         QString name;

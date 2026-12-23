@@ -44,10 +44,10 @@ int Curriculum::weekCycle(const QList<ScheduleRecord> &records) {
     return qMax(2, ScheduleAnalyzer::cycleLength(records));
 }
 
-Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records) {
+Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records, int cycle, bool pinnedFirst) {
     Coverage result;
     QList<Lesson> lessons = lessonsOf(records);
-    const int cycle = weekCycle(records);
+    if (cycle <= 0) cycle = weekCycle(records);
 
     // Рядок із довільною аудиторією обирає першим: рядкові з певною аудиторією її пари вже зараховано в першому проході.
     QList<const PlanItem *> items;
@@ -55,7 +55,7 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
     std::stable_partition(items.begin(), items.end(), [](const PlanItem *item) { return item->classroomId == 0; });
 
     enum Pass { SameRoom, SameGroups, WiderStream };
-    for (const Pass pass : {SameRoom, SameGroups, WiderStream}) {
+    const auto run = [&](Pass pass, bool onlyPinned) {
         for (const PlanItem *item : items) {
             const QSet<int> groups = groupSet(*item);
             int &placed = result.placed[item->id];
@@ -65,29 +65,31 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
                 int bestSize = 0;
                 for (Lesson &lesson : lessons) {
                     const ScheduleRecord &r = lesson.record;
+                    if (onlyPinned && !lesson.pinned) continue;
                     if (r.subjectId != item->subjectId || r.teacherId != item->teacherId || r.subgroup != item->subgroup) continue;
                     if (pass == SameRoom && r.classroomId != item->classroomId) continue;
                     if (pass != WiderStream && lesson.groups != groups) continue;
                     const bool available = std::all_of(groups.cbegin(), groups.cend(), [&lesson](int id) { return lesson.free.contains(id); });
                     if (!available) continue;
 
-                    // Найбільша з тих, що не перевищують потреби; інакше найменша. Серед однакових спершу закріплена:
-                    // вона лишиться на місці, тож складати замість неї іншу не треба.
+                    // Найбільша з тих, що не перевищують потреби; інакше найменша.
                     const int size = lessonsPerFourWeeks(r.weekType, cycle);
-                    const bool better = !best || (size <= rest ? bestSize > rest || size > bestSize : size < bestSize)
-                                        || (size == bestSize && lesson.pinned && !best->pinned);
+                    const bool better = !best || (size <= rest ? bestSize > rest || size > bestSize : size < bestSize);
                     if (!better) continue;
                     best = &lesson;
                     bestSize = size;
                 }
                 if (!best) break;
                 placed += bestSize;
-                if (best->pinned) result.pinnedWeeks[item->id] << best->record.weekType;
                 for (int id : groups) {
                     for (int recordId : best->free.take(id)) result.recordIds.insert(recordId);
                 }
             }
         }
+    };
+    for (const bool onlyPinned : {true, false}) {
+        if (onlyPinned && !pinnedFirst) continue;
+        for (const Pass pass : {SameRoom, SameGroups, WiderStream}) run(pass, onlyPinned);
     }
     return result;
 }

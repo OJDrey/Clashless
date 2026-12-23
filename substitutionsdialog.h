@@ -35,7 +35,7 @@ private:
     };
 
     int teacherId() const { return m_teacherCombo->currentData().toInt(); }
-    NameCombo *substituteCombo(const DatedLesson &lesson);
+    NameCombo *substituteCombo(const DatedLesson &lesson, QWidget *parent);
     void choose(int pair, int substituteId, const QString &name);
     Changes changes() const;
     void updateState();

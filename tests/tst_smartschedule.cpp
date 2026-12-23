@@ -2892,14 +2892,55 @@ private slots:
         QCOMPARE(result.lessons.first().subjectId, 2);
         QVERIFY(ScheduleAnalyzer::cycleChange(input.schedule, result.kept + result.lessons).contains("двотижневим"));
 
-        // Серед однакових пар до плану зараховується закріплена, тому рядок плану не складається вдруге.
+        // Серед однакових пар до плану зараховується закріплена, тому рядок плану не складається вдруге, а зайва лишається.
         QVERIFY(db.deleteScheduleForGroup(1));
         QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1, 1), err));
         numerator.dayOfWeek = 3;
         QVERIFY(db.addScheduleRecord(numerator, err));
-        const auto coverage = Curriculum::cover(input.plan, db.getAllScheduleRecords());
+        const auto coverage = Curriculum::cover(input.plan, db.getAllScheduleRecords(), 0, true);
         QCOMPARE(coverage.recordIds.size(), 1);
-        for (const auto &item : input.plan) QCOMPARE(coverage.pinnedWeeks.value(item.id), item.subjectId == 1 ? QList<int>{1} : QList<int>());
+        for (const auto &r : db.getAllScheduleRecords()) QCOMPARE(coverage.recordIds.contains(r.id), r.pinned);
+
+        // Поруч зі щотижневою парою закріплено ще й чисельник: після складання разом їх рівно стільки, скільки в плані.
+        QVERIFY(db.deleteScheduleForGroup(1));
+        QVERIFY(db.savePlanItem(planItem({1}, 3, 2, 2), err));
+        ScheduleRecord weekly = rec(1, 2, 2, 1, 1);
+        weekly.subjectId = 3;
+        numerator = rec(1, 2, 2, 2, 2, 1);
+        numerator.subjectId = 3;
+        numerator.pinned = true;
+        QVERIFY(db.addScheduleRecord(weekly, err));
+        QVERIFY(db.addScheduleRecord(numerator, err));
+        input = generatorInput();
+        input.rebuild = true;
+        const auto exact = ScheduleGenerator(input).run();
+        QCOMPARE(scheduleProblem(input, exact), QString());
+        QCOMPARE(exact.kept.size(), 1);
+        int halves = 0;
+        for (const auto &r : exact.lessons) {
+            if (r.subjectId != 3) continue;
+            QVERIFY(r.weekType != 0);
+            ++halves;
+        }
+        QCOMPARE(halves, 1);
+
+        // Закріплена пара не в тій аудиторії, що в плані, теж його виконує: інша, зайва, лишається на місці.
+        QVERIFY(db.deleteScheduleForGroup(1));
+        for (const auto &item : db.getPlanItems()) QVERIFY(db.deletePlanItem(item.id, err));
+        PlanItem inRoom = planItem({1}, 3, 2, 2);
+        inRoom.classroomId = 2;
+        QVERIFY2(db.savePlanItem(inRoom, err), qPrintable(err));
+        ScheduleRecord elsewhere = weekly;
+        elsewhere.classroomId = 1;
+        elsewhere.dayOfWeek = 4;
+        elsewhere.pinned = true;
+        QVERIFY(db.addScheduleRecord(weekly, err));
+        QVERIFY(db.addScheduleRecord(elsewhere, err));
+        input = generatorInput();
+        input.rebuild = true;
+        const auto kept = ScheduleGenerator(input).run();
+        QVERIFY(kept.removedIds.isEmpty() && kept.lessons.isEmpty() && kept.unplaced.isEmpty());
+        QCOMPARE(kept.kept.size(), 2);
     }
     void T118_substitutionsAreStoredAndUndone() {
         QString err;

@@ -20,10 +20,10 @@ int weekCycle(const QList<ScheduleRecord> &records);
 struct Coverage {
     QHash<int, int> placed;  // за рядком плану: скільки пар на чотири тижні вже є в розкладі
     QSet<int> recordIds;     // записи розкладу, зараховані до плану
-    QHash<int, QList<int>> pinnedWeeks;  // за рядком плану: типи тижня зарахованих закріплених пар
 };
 // Пару зараховуємо один раз: спершу до рядка з тими самими групами й аудиторією, далі до решти.
-Coverage cover(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records);
+// cycle 0 - цикл самих records. pinnedFirst - спершу зарахувати закріплені пари, а решту лише там, де їх бракує.
+Coverage cover(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records, int cycle = 0, bool pinnedFirst = false);
 
 // Рядки плану для пар розкладу, яких у ньому ще немає.
 QList<PlanItem> fromSchedule(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records);
