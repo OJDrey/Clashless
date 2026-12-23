@@ -191,6 +191,7 @@ QAbstractSpinBox::down-button { subcontrol-origin: border; subcontrol-position: 
 QComboBox QAbstractItemView { background: @base; color: @text; border: 1px solid @line; padding: 4px; outline: none; selection-background-color: @selection; selection-color: @text; }
 QComboBox QAbstractItemView::item { min-height: 28px; padding: 0 8px; border-radius: 6px; }
 QComboBox QAbstractItemView::item:selected { background: @selection; color: @text; }
+QComboBox QAbstractItemView::item:disabled { color: @muted; }
 
 QCheckBox { spacing: 8px; }
 QCheckBox::indicator, QListWidget::indicator, QTableWidget::indicator { width: 16px; height: 16px; border: 1px solid @muted; border-radius: 4px; background: @base; }

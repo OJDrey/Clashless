@@ -8,6 +8,7 @@
 #include "schedulehtml.h"
 #include "scheduleimporter.h"
 #include "generatedialog.h"
+#include "groupsubjectsdialog.h"
 #include "importscheduledialog.h"
 #include "conflictreportdialog.h"
 #include "roomloaddialog.h"
@@ -52,7 +53,7 @@ ReferenceConfig makeConfig(const QString &title,
 
 ReferenceConfig groupsConfig()
 {
-    return makeConfig("Керування групами",
+    ReferenceConfig config = makeConfig("Керування групами",
         {{"Назва групи", ReferenceField::Text}, {"Кількість студентів", ReferenceField::Number, 0}},
         Entity::Group,
         [] {
@@ -71,6 +72,10 @@ ReferenceConfig groupsConfig()
             }
             return DatabaseManager::instance().saveGroup(id, v[0], students, error);
         });
+    config.extraText = "Предмети...";
+    config.extraIcon = "subjects";
+    config.extra = [](int id, const QString &, QWidget *parent) { GroupSubjectsDialog::showFor(id, parent); };
+    return config;
 }
 
 ReferenceConfig subjectsConfig()
@@ -104,6 +109,7 @@ ReferenceConfig teachersConfig()
             return DatabaseManager::instance().saveTeacher(id, v[0], v[1], error);
         });
     config.extraText = "Побажання...";
+    config.extraIcon = "calendar";
     config.extra = [](int id, const QString &name, QWidget *parent) {
         TeacherWishesDialog::showFor(id, name, parent);
     };
@@ -261,6 +267,7 @@ void MainWindow::setupMenus() {
     addReferenceAction(dataMenu, "teacher", "Викладачі...", teachersConfig);
     addReferenceAction(dataMenu, "room", "Аудиторії...", classroomsConfig);
     dataMenu->addSeparator();
+    dataMenu->addAction(LineIcon::get("subjects"), "Предмети груп...", this, &MainWindow::onOpenGroupSubjects);
     dataMenu->addAction(LineIcon::get("plan"), "Навчальний план...", this, &MainWindow::onOpenPlan);
     dataMenu->addAction(LineIcon::get("generate"), "Скласти розклад...", this, &MainWindow::onGenerateSchedule);
     dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
@@ -653,6 +660,12 @@ void MainWindow::onOpenBellsDialog() {
     if (dlg.exec() == QDialog::Accepted) {
         refreshScheduleTable();
     }
+}
+
+void MainWindow::onOpenGroupSubjects() {
+    if (!GroupSubjectsDialog::showFor(currentMode() == ViewMode::Group ? currentEntityId() : 0, this)) return;
+    refreshScheduleTable();
+    announceChange();
 }
 
 void MainWindow::onOpenPlan() {

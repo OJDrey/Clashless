@@ -4,6 +4,7 @@
 #include "groupchecklist.h"
 #include "lineicon.h"
 #include "messages.h"
+#include "subjectcombo.h"
 #include "tablefile.h"
 #include "theme.h"
 #include <QComboBox>
@@ -43,8 +44,15 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
 
     auto *subgroupCombo = new QComboBox(&dlg);
     for (int s = 0; s <= MaxSubgroup; ++s) subgroupCombo->addItem(subgroupName(s), s);
-    auto *subjectCombo = new QComboBox(&dlg);
-    for (const auto &s : db.getSubjects()) subjectCombo->addItem(s.name, s.id);
+    auto *subjectCombo = new SubjectCombo(&dlg);
+    subjectCombo->setSubjects(db.getSubjects(), Curriculum::subjectsWithPlan(db.getGroupSubjects(), db.getPlanItems()));
+    const auto updateSubjects = [groupList, subjectCombo] {
+        QList<int> ids;
+        for (const auto &g : groupList->checkedGroups()) ids << g.id;
+        subjectCombo->setGroups(ids);
+    };
+    updateSubjects();
+    QObject::connect(groupList, &QListWidget::itemChanged, subjectCombo, updateSubjects);
     auto *teacherCombo = new QComboBox(&dlg);
     for (const auto &t : db.getTeachers()) teacherCombo->addItem(t.name, t.id);
     auto *roomCombo = new QComboBox(&dlg);
@@ -61,7 +69,7 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
         return false;
     }
     selectData(subgroupCombo, initial.subgroup);
-    selectData(subjectCombo, initial.subjectId);
+    subjectCombo->choose(initial.subjectId);
     selectData(teacherCombo, initial.teacherId);
     selectData(roomCombo, initial.classroomId);
     pairsSpin->setValue(initial.pairsPerTwoWeeks / 2.0);
@@ -143,6 +151,9 @@ PlanDialog::PlanDialog(QWidget *parent) : QDialog(parent) {
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setTextFormat(Qt::PlainText);
     m_summaryLabel->setWordWrap(true);
+    m_missingLabel = new QLabel(this);
+    m_missingLabel->setTextFormat(Qt::PlainText);
+    m_missingLabel->setWordWrap(true);
 
     auto *importBtn = new QPushButton(LineIcon::get("import"), "Імпорт (Excel/CSV)", this);
     auto *exportBtn = new QPushButton(LineIcon::get("export"), "Експорт (Excel/CSV)", this);
@@ -160,6 +171,7 @@ PlanDialog::PlanDialog(QWidget *parent) : QDialog(parent) {
     mainLayout->addLayout(topLayout);
     mainLayout->addWidget(m_tableWidget);
     mainLayout->addWidget(m_summaryLabel);
+    mainLayout->addWidget(m_missingLabel);
     mainLayout->addLayout(bottomLayout);
 
     connect(addBtn, &QPushButton::clicked, this, &PlanDialog::onAddClicked);
@@ -182,6 +194,8 @@ void PlanDialog::reload() {
     const auto plan = db.getPlanItems();
     const auto placed = Curriculum::cover(plan, db.getAllScheduleRecords()).placed;
     const auto groups = db.getGroups();
+    const auto subjects = db.getSubjects();
+    const auto missing = Curriculum::missingInPlan(db.getGroupSubjects(), plan);
     if (!db.readError().isEmpty()) {
         // Поки вікно ще не показано, про збій повідомляє той, хто його відкриває.
         if (isVisible()) Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
@@ -199,6 +213,8 @@ void PlanDialog::reload() {
     }
     m_plan = plan;
     m_placed = placed;
+    m_subjects = subjects;
+    m_missing = missing;
 
     {
         const QSignalBlocker blocker(m_groupCombo);
@@ -257,6 +273,17 @@ void PlanDialog::showPlan() {
     m_summaryLabel->setText(empty ? QString("План порожній. Додайте рядки, імпортуйте файл або візьміть пари, які вже є в розкладі.")
                                   : QString("Пар на тиждень за планом: %1 | у розкладі: %2 | лишилося поставити: %3")
                                         .arg(Curriculum::pairsText(needed / 4.0), Curriculum::pairsText(ready / 4.0), Curriculum::pairsText((needed - ready) / 4.0)));
+
+    QStringList missing;
+    for (const auto &s : std::as_const(m_subjects)) {
+        if (m_missing.value(groupId).contains(s.id)) missing << s.name;
+    }
+    for (int i = 1; groupId == 0 && i < m_groupCombo->count(); ++i) {
+        const auto count = m_missing.value(m_groupCombo->itemData(i).toInt()).size();
+        if (count > 0) missing << QString("%1 (%2)").arg(m_groupCombo->itemText(i)).arg(count);
+    }
+    m_missingLabel->setText((groupId > 0 ? "Предмети групи, яких ще немає в плані: " : "У плані ще немає частини предметів груп: ") + missing.join(", "));
+    m_missingLabel->setVisible(!missing.isEmpty());
 }
 
 const PlanItem *PlanDialog::currentItem() const {
@@ -266,11 +293,27 @@ const PlanItem *PlanDialog::currentItem() const {
     return it != m_plan.cend() ? &*it : nullptr;
 }
 
+// Перший предмет, якого немає в плані жодної з груп, хоча він позначений для кожної.
+int PlanDialog::missingSubject(const QList<int> &groupIds) const {
+    for (const auto &s : m_subjects) {
+        const bool missing = std::all_of(groupIds.cbegin(), groupIds.cend(), [&](int id) { return m_missing.value(id).contains(s.id); });
+        if (missing && !groupIds.isEmpty()) return s.id;
+    }
+    return 0;
+}
+
 void PlanDialog::onAddClicked() {
     PlanItem item;
     // Предмети однієї групи зазвичай додають підряд, тому група та сама, що й у вибраному рядку чи фільтрі.
     if (const PlanItem *current = currentItem()) item.groupIds = current->groupIds;
     else if (m_groupCombo->currentData().toInt() > 0) item.groupIds << m_groupCombo->currentData().toInt();
+    item.subjectId = missingSubject(item.groupIds);
+    // Потоку, до якого належить вибраний рядок, усього вистачає, а групі з фільтра ще ні.
+    const int groupId = m_groupCombo->currentData().toInt();
+    if (item.subjectId == 0 && missingSubject({groupId}) > 0) {
+        item.groupIds = {groupId};
+        item.subjectId = missingSubject({groupId});
+    }
     if (editPlanItem(this, item)) reload();
 }
 

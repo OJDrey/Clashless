@@ -21,6 +21,7 @@
 #include "schedulegenerator.h"
 #include "schedulegrid.h"
 #include "schedulehtml.h"
+#include "subjectcombo.h"
 #include "tablefile.h"
 #include "weekcycle.h"
 #include "themepalette.h"
@@ -2577,6 +2578,100 @@ private slots:
         }
         const SaturdayPeriod winter{QDate(2026, 12, 5), QDate(2027, 1, 16)};
         QCOMPARE(pdfPages({ScheduleHtml::page("Розклад", "Усі тижні", bells, full, ViewMode::Group, 6, winter)}), 1);
+    }
+    void T109_groupSubjectsAreStoredAndUndone() {
+        QString err;
+        QVERIFY(db.getGroupSubjects().isEmpty());
+        const QString empty = dump();
+        {
+            const UndoStep step("предмети");
+            QVERIFY2(db.saveGroupSubjects({{1, {1, 2}}, {2, {3}}}, err), qPrintable(err));
+        }
+        const GroupSubjects saved = {{1, {1, 2}}, {2, {3}}};
+        QCOMPARE(db.getGroupSubjects(), saved);
+        const QString filled = dump();
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), empty);
+        QCOMPARE(db.undoLog().redo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), filled);
+
+        // Змінюються списки лише названих груп; невідомий предмет не дає зберегти нічого.
+        QVERIFY(db.saveGroupSubjects({{1, {2, 3}}}, err));
+        QCOMPARE(db.getGroupSubjects(), (GroupSubjects{{1, {2, 3}}, {2, {3}}}));
+        QVERIFY(!db.saveGroupSubjects({{1, {1}}, {2, {777}}}, err));
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(db.getGroupSubjects(), (GroupSubjects{{1, {2, 3}}, {2, {3}}}));
+        QVERIFY(db.saveGroupSubjects({{2, {}}}, err));
+        QCOMPARE(db.getGroupSubjects(), (GroupSubjects{{1, {2, 3}}}));
+
+        // Разом із групою чи предметом зникають і позначки, а скасування їх повертає.
+        const QString before = dump();
+        {
+            const UndoStep step("видалення");
+            QVERIFY(db.deleteEntity(Entity::Subject, 3, err));
+        }
+        QCOMPARE(db.getGroupSubjects(), (GroupSubjects{{1, {2}}}));
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), before);
+        QVERIFY(db.deleteEntity(Entity::Group, 1, err));
+        QVERIFY(db.getGroupSubjects().isEmpty());
+
+        // Копія бази версії 1.13.0, де цієї таблиці ще немає.
+        const QString backup = m_dir.filePath("subjects-backup.db");
+        QCOMPARE(count("SELECT COUNT(*) FROM groups"), 2);
+        QSqlQuery query(QSqlDatabase::database());
+        QVERIFY(query.exec("DROP TABLE group_subjects"));
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        QVERIFY(db.saveGroupSubjects({{2, {1}}}, err));
+        QCOMPARE(db.getGroupSubjects(), (GroupSubjects{{2, {1}}}));
+        QCOMPARE(count("SELECT COUNT(*) FROM groups"), 2);
+    }
+    void T110_groupSubjectsAndPlan() {
+        const GroupSubjects marked = {{1, {1, 2}}, {2, {2, 3}}};
+        const QList<PlanItem> plan = {planItem({1, 3}, 1, 1, 2), planItem({2}, 2, 1, 2), planItem({2}, 3, 1, 2)};
+
+        const GroupSubjects all = Curriculum::subjectsWithPlan(marked, plan);
+        QCOMPARE(all, (GroupSubjects{{1, {1, 2}}, {2, {2, 3}}, {3, {1}}}));
+        QCOMPARE(Curriculum::commonSubjects(all, {1}), QSet<int>({1, 2}));
+        QCOMPARE(Curriculum::commonSubjects(all, {1, 2}), QSet<int>({2}));
+        QCOMPARE(Curriculum::commonSubjects(all, {1, 777}), QSet<int>({1, 2}));  // для другої групи нічого не вказано
+        QVERIFY(Curriculum::commonSubjects(all, {2, 3}).isEmpty());
+        QVERIFY(Curriculum::commonSubjects(all, {}).isEmpty());
+
+        QCOMPARE(Curriculum::missingInPlan(marked, plan), (GroupSubjects{{1, {2}}}));
+        QCOMPARE(Curriculum::missingInPlan(marked, {}), marked);
+        QVERIFY(Curriculum::missingInPlan({}, plan).isEmpty());
+    }
+    void T111_groupSubjectsComeFirst() {
+        const QList<SubjectItem> subjects = {{1, "Алгебра", ""}, {2, "Бази даних", ""}, {3, "Фізика", ""}};
+        const auto names = [](const QComboBox &combo) {
+            QStringList list;
+            for (int i = 0; i < combo.count(); ++i) list << (combo.itemData(i).isValid() ? combo.itemText(i) : QString("-"));
+            return list.join(",");
+        };
+        SubjectCombo combo;
+        combo.setSubjects(subjects, {{1, {3}}, {2, {2, 3}}, {4, {1, 2, 3}}});
+        QCOMPARE(names(combo), QString("Алгебра,Бази даних,Фізика"));
+        combo.setGroups({1});
+        QCOMPARE(names(combo), QString("Фізика,-,Алгебра,Бази даних"));
+        QCOMPARE(combo.currentData().toInt(), 3);
+        combo.setGroups({2});
+        QCOMPARE(names(combo), QString("Бази даних,Фізика,-,Алгебра"));
+        QCOMPARE(combo.currentData().toInt(), 2);
+        combo.setGroups({4});  // усі предмети належать групі, тому ділити нічого
+        QCOMPARE(names(combo), QString("Алгебра,Бази даних,Фізика"));
+
+        // Вибраний предмет лишається, навіть якщо він не з переліку групи.
+        combo.choose(1);
+        combo.setGroups({1, 2});
+        QCOMPARE(names(combo), QString("Фізика,-,Алгебра,Бази даних"));
+        QCOMPARE(combo.currentData().toInt(), 1);
+        combo.setGroups({777});
+        QCOMPARE(names(combo), QString("Алгебра,Бази даних,Фізика"));
+        QCOMPARE(combo.currentData().toInt(), 1);
+        combo.choose(777);
+        QCOMPARE(combo.currentData().toInt(), 1);
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

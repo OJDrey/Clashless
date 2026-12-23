@@ -62,6 +62,8 @@ qt_add_executable(Clashless
     schedulehtml.h schedulehtml.cpp
     namelookup.h
     groupchecklist.h
+    groupsubjectsdialog.h groupsubjectsdialog.cpp
+    subjectcombo.h
     curriculum.h curriculum.cpp
     schedulegenerator.h schedulegenerator.cpp
     plandialog.h plandialog.cpp
@@ -151,7 +153,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         tests/tst_smartschedule.cpp
         databasemanager.h databasemanager.cpp
         undolog.h undolog.cpp
-        namelookup.h
+        namelookup.h subjectcombo.h
         curriculum.h curriculum.cpp
         schedulegenerator.h schedulegenerator.cpp
         scheduleimporter.h scheduleimporter.cpp

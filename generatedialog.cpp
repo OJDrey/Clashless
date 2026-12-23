@@ -27,6 +27,9 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     if (saturday && saturdays.isLimited()) {
         text += QString(" Суботи навчальні лише %1, а решту семестру пар, поставлених на суботу, не буде.").arg(saturdays.text());
     }
+    qsizetype missing = 0;
+    for (const auto &subjects : Curriculum::missingInPlan(db.getGroupSubjects(), db.getPlanItems())) missing += subjects.size();
+    if (missing > 0) text += QString(" Для частини предметів груп у плані ще немає рядків (%1), тому їхніх пар програма не поставить.").arg(missing);
     auto *hint = new QLabel(text, this);
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");

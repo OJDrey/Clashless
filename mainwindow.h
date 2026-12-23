@@ -42,6 +42,7 @@ private slots:
     void onUndo();
     void onRedo();
     void onOpenBellsDialog();
+    void onOpenGroupSubjects();
     void onOpenPlan();
     void onGenerateSchedule();
     void onSetSemesterStart();

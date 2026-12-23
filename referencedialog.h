@@ -29,6 +29,7 @@ struct ReferenceConfig {
     std::function<int(int)> usage;
     std::function<int(int)> planUsage;  // скільки рядків навчального плану зачепить видалення
     QString extraText;  // додаткова дія з вибраним записом; порожньо, якщо її немає
+    QString extraIcon;
     std::function<void(int, const QString &, QWidget *)> extra;
 };
 

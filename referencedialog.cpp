@@ -43,7 +43,7 @@ ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
     topBtnLayout->addWidget(m_editBtn);
     topBtnLayout->addWidget(m_deleteBtn);
     if (m_config.extra) {
-        auto *extraBtn = new QPushButton(LineIcon::get("calendar"), m_config.extraText, this);
+        auto *extraBtn = new QPushButton(LineIcon::get(m_config.extraIcon), m_config.extraText, this);
         topBtnLayout->addWidget(extraBtn);
         connect(extraBtn, &QPushButton::clicked, this, &ReferenceDialog::onExtraClicked);
     }

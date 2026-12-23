@@ -87,6 +87,36 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
     return result;
 }
 
+GroupSubjects Curriculum::subjectsWithPlan(const GroupSubjects &marked, const QList<PlanItem> &plan) {
+    GroupSubjects result = marked;
+    for (const auto &item : plan) {
+        for (int groupId : item.groupIds) result[groupId].insert(item.subjectId);
+    }
+    return result;
+}
+
+QSet<int> Curriculum::commonSubjects(const GroupSubjects &subjects, const QList<int> &groupIds) {
+    QSet<int> common;
+    bool first = true;
+    for (int groupId : groupIds) {
+        const QSet<int> own = subjects.value(groupId);
+        if (own.isEmpty()) continue;
+        common = first ? own : common & own;
+        first = false;
+    }
+    return common;
+}
+
+GroupSubjects Curriculum::missingInPlan(const GroupSubjects &marked, const QList<PlanItem> &plan) {
+    const GroupSubjects planned = subjectsWithPlan({}, plan);
+    GroupSubjects result;
+    for (auto it = marked.cbegin(); it != marked.cend(); ++it) {
+        const QSet<int> missing = it.value() - planned.value(it.key());
+        if (!missing.isEmpty()) result.insert(it.key(), missing);
+    }
+    return result;
+}
+
 QList<PlanItem> Curriculum::fromSchedule(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records) {
     using Key = QPair<QList<int>, QList<int>>;
     const auto keyOf = [](int subject, int teacher, int subgroup, const QSet<int> &groups) {

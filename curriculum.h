@@ -27,6 +27,13 @@ Coverage cover(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records
 // Рядки плану для пар розкладу, яких у ньому ще немає.
 QList<PlanItem> fromSchedule(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records);
 
+// Предмети, які має вивчати кожна з груп: позначені вручну або наявні в її плані.
+// Групи, для яких нічого не вказано, не враховуємо.
+GroupSubjects subjectsWithPlan(const GroupSubjects &marked, const QList<PlanItem> &plan);
+QSet<int> commonSubjects(const GroupSubjects &subjects, const QList<int> &groupIds);
+// Позначені предмети, яких у плані групи ще немає; лише групи, де такі є.
+GroupSubjects missingInPlan(const GroupSubjects &marked, const QList<PlanItem> &plan);
+
 // «1,5»: пар на тиждень.
 QString pairsText(double pairsPerWeek);
 

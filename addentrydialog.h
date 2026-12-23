@@ -12,6 +12,7 @@
 #include <QInputDialog>
 #include "databasemanager.h"
 #include "groupchecklist.h"
+#include "subjectcombo.h"
 
 struct EntryPreset {
     int day = 0;
@@ -32,7 +33,7 @@ public:
 private slots:
     void onSaveClicked();
     void onFindRoomClicked();
-    void updateGroupsHint();
+    void updateGroups();
 
 private:
     QList<ScheduleRecord> plannedRecords(const ScheduleRecord &lesson) const;
@@ -45,7 +46,7 @@ private:
     QComboBox *m_dayCombo;
     QComboBox *m_pairCombo;
     QComboBox *m_weekTypeCombo;
-    QComboBox *m_subjectCombo;
+    SubjectCombo *m_subjectCombo;
     QComboBox *m_teacherCombo;
     QComboBox *m_roomCombo;
     QPushButton *m_saveBtn;

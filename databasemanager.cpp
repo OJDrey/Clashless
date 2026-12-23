@@ -203,7 +203,13 @@ bool DatabaseManager::createTables() {
             group_id INTEGER NOT NULL,
             PRIMARY KEY(plan_id, group_id),
             FOREIGN KEY(plan_id) REFERENCES plan_items(id) ON DELETE CASCADE,
-            FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE);)"
+            FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE);)",
+        R"(CREATE TABLE IF NOT EXISTS group_subjects (
+            group_id INTEGER NOT NULL,
+            subject_id INTEGER NOT NULL,
+            PRIMARY KEY(group_id, subject_id),
+            FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
+            FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE);)"
     };
     for (const DayTable &t : dayTables) statements << QString("CREATE TABLE IF NOT EXISTS %1 ").arg(t.name) + t.definition;
 
@@ -623,6 +629,32 @@ int DatabaseManager::countLessonsWhere(const char *column, int value) {
                           "FROM schedule WHERE %1 = :value);").arg(column));
     query.bindValue(":value", value);
     return (query.exec() && query.next()) ? query.value(0).toInt() : -1;
+}
+
+GroupSubjects DatabaseManager::getGroupSubjects() {
+    GroupSubjects subjects;
+    QSqlQuery query("SELECT group_id, subject_id FROM group_subjects;", m_db);
+    while (query.next()) subjects[query.value(0).toInt()].insert(query.value(1).toInt());
+    checkRead(query);
+    return subjects;
+}
+
+bool DatabaseManager::saveGroupSubjects(const GroupSubjects &subjects, QString &outErrorMessage) {
+    return runAtomic([&] {
+        QSqlQuery query(m_db);
+        bool ok = true;
+        for (auto it = subjects.cbegin(); it != subjects.cend(); ++it) {
+            ok = ok && query.exec(QString("DELETE FROM group_subjects WHERE group_id = %1;").arg(it.key()));
+            for (int subjectId : it.value()) {
+                ok = ok && query.exec(QString("INSERT INTO group_subjects (group_id, subject_id) VALUES (%1, %2);").arg(it.key()).arg(subjectId));
+            }
+        }
+        if (!ok) {
+            outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+            abortAfterFailure(query.lastError());
+        }
+        return ok;
+    }, outErrorMessage);
 }
 
 BusyTimes DatabaseManager::getTeacherBusyTimes(int teacherId) {

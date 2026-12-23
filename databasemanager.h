@@ -124,6 +124,9 @@ inline int studentsOnLesson(int groupStudents, int subgroups, int subgroup)
 // Час, коли викладач просить не ставити пар: день і номер пари; пара 0 означає весь день.
 using BusyTimes = QSet<QPair<int, int>>;
 
+// Предмети, позначені для груп: за номером групи номери предметів.
+using GroupSubjects = QHash<int, QSet<int>>;
+
 inline bool containsTime(const BusyTimes &times, int day, int pair)
 {
     return times.contains(qMakePair(day, 0)) || times.contains(qMakePair(day, pair));
@@ -181,6 +184,10 @@ public:
     bool savePlanItem(const PlanItem &item, QString &outErrorMessage);
     bool deletePlanItem(int id, QString &outErrorMessage);
     int countPlanItems(Entity entity, int id);  // -1, якщо запит не вдався
+
+    GroupSubjects getGroupSubjects();
+    // Замінює списки лише тих груп, які є в subjects: зберігаються всі або жоден.
+    bool saveGroupSubjects(const GroupSubjects &subjects, QString &outErrorMessage);
 
     BusyTimes getTeacherBusyTimes(int teacherId);
     bool saveTeacherBusyTimes(int teacherId, const BusyTimes &times, QString &outErrorMessage);

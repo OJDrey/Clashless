@@ -46,7 +46,6 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
         m_subgroupCombo->addItem(subgroupName(s), s);
     }
     selectData(m_subgroupCombo, hasExisting ? existing.subgroup : preset.subgroup);
-    updateGroupsHint();
 
     m_dayCombo = new QComboBox(this);
     m_dayCombo->addItems(scheduleDayNames());
@@ -61,10 +60,9 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
         m_weekTypeCombo->addItem(weekTypeName(w), w);
     }
 
-    m_subjectCombo = new QComboBox(this);
-    for (const auto &s : db.getSubjects()) {
-        m_subjectCombo->addItem(s.name, s.id);
-    }
+    m_subjectCombo = new SubjectCombo(this);
+    m_subjectCombo->setSubjects(db.getSubjects(), Curriculum::subjectsWithPlan(db.getGroupSubjects(), db.getPlanItems()));
+    updateGroups();
 
     m_teacherCombo = new QComboBox(this);
     for (const auto &t : db.getTeachers()) {
@@ -80,7 +78,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
         m_dayCombo->setCurrentIndex(qBound(0, existing.dayOfWeek - 1, m_dayCombo->count() - 1));
         selectData(m_pairCombo, existing.pairNumber);
         selectData(m_weekTypeCombo, existing.weekType);
-        selectData(m_subjectCombo, existing.subjectId);
+        m_subjectCombo->choose(existing.subjectId);
         selectData(m_teacherCombo, existing.teacherId);
         selectData(m_roomCombo, existing.classroomId);
     } else {
@@ -129,8 +127,8 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
                          && m_groupList->count();
     m_saveBtn->setEnabled(hasData);
 
-    connect(m_groupList, &QListWidget::itemChanged, this, &AddEntryDialog::updateGroupsHint);
-    connect(m_subgroupCombo, &QComboBox::currentIndexChanged, this, &AddEntryDialog::updateGroupsHint);
+    connect(m_groupList, &QListWidget::itemChanged, this, &AddEntryDialog::updateGroups);
+    connect(m_subgroupCombo, &QComboBox::currentIndexChanged, this, &AddEntryDialog::updateGroups);
     connect(m_saveBtn, &QPushButton::clicked, this, &AddEntryDialog::onSaveClicked);
     connect(m_findRoomBtn, &QPushButton::clicked, this, &AddEntryDialog::onFindRoomClicked);
     connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
@@ -172,9 +170,14 @@ QList<ScheduleRecord> AddEntryDialog::plannedRecords(const ScheduleRecord &lesso
     return records;
 }
 
-void AddEntryDialog::updateGroupsHint() {
+void AddEntryDialog::updateGroups() {
     QStringList names;
-    for (const auto &g : m_groupList->checkedGroups()) names << g.name;
+    QList<int> ids;
+    for (const auto &g : m_groupList->checkedGroups()) {
+        names << g.name;
+        ids << g.id;
+    }
+    m_subjectCombo->setGroups(ids);
     bool allKnown = true;
     const int students = plannedStudents(&allKnown);
     QString text = names.size() > 1 ? "Потік: " + names.join(", ") : QString("Для потокової пари позначте кілька груп");
