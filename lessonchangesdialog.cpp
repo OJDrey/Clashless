@@ -95,6 +95,7 @@ LessonChangeEditor::LessonChangeEditor(const QDate &date, int teacherId, int pai
     m_pairCombo = new NameCombo(this);
     m_roomCombo = new NameCombo(this);
     auto *newDateLayout = new QHBoxLayout();
+    newDateLayout->setSpacing(12);
     newDateLayout->addWidget(m_newDateEdit);
     newDateLayout->addWidget(m_newDayLabel, 1);
     auto *moveForm = new QFormLayout(m_movePanel);

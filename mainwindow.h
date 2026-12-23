@@ -107,6 +107,7 @@ private:
     QLabel *m_dateLabel;
     QLabel *m_breakLabel;  // чому сьогодні немає пар
     QLabel *m_weekCaption;
+    QPushButton *m_datesBtn;
     QLabel *m_weekLabels[4];
     QLabel *m_readErrorLabel;
     QComboBox *m_modeCombo;

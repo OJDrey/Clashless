@@ -10,6 +10,7 @@
 #include <QPageRanges>
 #include <QTextDocument>
 #include <QAbstractTextDocumentLayout>
+#include <algorithm>
 
 namespace {
 QString escape(const QString &text) {
@@ -66,13 +67,15 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
                 continue;
             }
 
-            QColor background = list.size() > 1 ? QColor("#E3F2FD") : QColor(list.first().colorHex);
+            // Пара, якої цього дня немає, на папері сіра й перекреслена.
+            const bool dropped = std::all_of(list.cbegin(), list.cend(), [](const ScheduleRecord &r) { return r.dropped; });
+            QColor background = dropped ? QColor("#EEEEEE") : list.size() > 1 ? QColor("#E3F2FD") : QColor(list.first().colorHex);
             if (!background.isValid()) background = QColor("#4CAF50");
             const QString textColor = background.lightness() < 128 ? "#FFFFFF" : "#000000";
 
             QStringList parts;
             for (const auto &r : list) {
-                parts << QString("<b>%1</b><br>%2").arg(escape(recordTitle(r)), escape(recordDetails(r, mode)));
+                parts << QString(r.dropped ? "<s>%1</s><br>%2" : "<b>%1</b><br>%2").arg(escape(recordTitle(r)), escape(recordDetails(r, mode)));
             }
 
             html += QString("<td align='center' bgcolor='%1'><font color='%2'>%3</font></td>")

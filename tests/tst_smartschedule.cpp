@@ -3845,6 +3845,8 @@ private slots:
         QCOMPARE(cardTag(records[2]), QString("перенесено"));
         const QString page = ScheduleHtml::page("Група", "Тиждень", db.getBellSchedule(), records, ViewMode::Group, 5, {}, ScheduleGrid::dayTitles(monday, 5, breaks));
         QVERIFY(page.contains("Понеділок, 14.09") && page.contains("перенесено на 5 пару") && page.contains("Свято"));
+        QCOMPARE(page.count("<s>"), 1);
+        QCOMPARE(page.count("bgcolor='#eeeeee'"), 1);
         grid.setWeek(QDate());
         QVERIFY(!grid.horizontalHeaderItem(0)->text().contains("14.09"));
     }

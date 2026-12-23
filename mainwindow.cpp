@@ -63,10 +63,11 @@ void MainWindow::setupUi() {
         m_weekLabels[i] = new QLabel(weekTypeName(i + 1), this);
         statusLayout->addWidget(m_weekLabels[i]);
     }
-    auto *datesBtn = new QPushButton(LineIcon::get("calendar-once"), "Тиждень за датами...", this);
-    datesBtn->setToolTip("Розклад певного тижня із замінами, разовими змінами й святами");
-    connect(datesBtn, &QPushButton::clicked, this, &MainWindow::onOpenWeek);
-    statusLayout->addWidget(datesBtn);
+    m_datesBtn = new QPushButton(LineIcon::get("calendar-once"), QString(), this);
+    m_datesBtn->setAccessibleName("Тиждень за датами");
+    m_datesBtn->setToolTip("Розклад певного тижня із замінами, разовими змінами й святами");
+    connect(m_datesBtn, &QPushButton::clicked, this, &MainWindow::onOpenWeek);
+    statusLayout->addWidget(m_datesBtn);
 
     m_readErrorLabel = new QLabel(this);
     m_readErrorLabel->setTextFormat(Qt::PlainText);
@@ -332,6 +333,8 @@ void MainWindow::updateCurrentWeekInfo() {
     const int week = WeekCycle::weekNumber(today, WeekCycle::semesterStart(), cycle);
     if (!db.readError().isEmpty()) return;
 
+    // Поруч із чотирма тижнями напис на кнопці розширив би вікно понад його звичайний розмір.
+    m_datesBtn->setText(cycle > 2 ? QString() : QString("Тиждень за датами..."));
     m_weekCaption->setText(cycle > 2 ? "Поточний тиждень із чотирьох:" : "Поточний тиждень:");
     const QString hint = cycle > 2 ? "<p>У розкладі є пари 3-го чи 4-го тижня, тому цикл триває чотири тижні. Пари чисельника проходять "
                                      "лише 1-го тижня з чотирьох, а пари знаменника лише 2-го.</p>"
