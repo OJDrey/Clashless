@@ -2,7 +2,7 @@
 
 Формат: [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії: [SemVer](https://semver.org/lang/uk/).
 
-## [Unreleased]
+## [1.17.2]
 
 ### Додано
 - Інструкція для користувачів: *Довідка → Інструкція* або F1. Відкривається без інтернету, а розклад при цьому лишається доступним. Та сама інструкція є на GitHub: [docs/user-guide.md](docs/user-guide.md)
