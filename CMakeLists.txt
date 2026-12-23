@@ -108,6 +108,7 @@ qt_add_executable(Clashless
     updater.h updater.cpp
     updatedialog.h updatedialog.cpp
     updatemanager.h updatemanager.cpp
+    userguide.h userguide.cpp guide.qrc
     ${QXLSX_SOURCES}
     ${QXLSX_HEADERS}
 )
@@ -195,6 +196,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         csvutils.h tablefile.h filedialogs.h weekcycle.h themepalette.h
         updatepolicy.h updateshared.h
         updater.h updater.cpp
+        userguide.h userguide.cpp guide.qrc
         ${QXLSX_SOURCES}
         ${QXLSX_HEADERS}
     )

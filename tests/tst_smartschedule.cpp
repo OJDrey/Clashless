@@ -10,6 +10,8 @@
 #include <QFile>
 #include <QDir>
 #include <QBuffer>
+#include <QScrollBar>
+#include <QTextBlock>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <private/qzipreader_p.h>
@@ -32,6 +34,7 @@
 #include "weekcycle.h"
 #include "themepalette.h"
 #include "updater.h"
+#include "userguide.h"
 
 class TstSmartSchedule : public QObject {
     Q_OBJECT
@@ -3981,6 +3984,45 @@ private slots:
         QCOMPARE(quality.teacherWindows, 0.5);
         const ScheduleQuality empty = scheduleQuality(GeneratorResult());
         QCOMPARE(empty.unwantedPairs + empty.groupWindows + empty.teacherWindows, 0.0);
+    }
+    void T138_userGuideOpensInProgram() {
+        GuideBrowser guide;
+        guide.resize(820, 600);
+        guide.show();
+
+        int sections = 0, images = 0;
+        for (QTextBlock block = guide.document()->begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const QTextCharFormat format = it.fragment().charFormat();
+                const QUrl link(format.anchorHref());
+                if (link.scheme().isEmpty() && link.hasFragment()) {
+                    ++sections;
+                    QVERIFY2(guide.showSection(link.fragment(QUrl::FullyDecoded)), qPrintable(format.anchorHref()));
+                } else if (format.isAnchor()) {
+                    QCOMPARE(link.scheme(), QString("https"));
+                }
+                if (format.isImageFormat()) {
+                    ++images;
+                    const QString name = format.toImageFormat().name();
+                    const auto image = guide.document()->resource(QTextDocument::ImageResource, QUrl(name)).value<QImage>();
+                    QVERIFY2(!image.isNull() && image.deviceIndependentSize().width() <= guide.viewport()->width(), qPrintable(name));
+                }
+            }
+        }
+        QCOMPARE(sections, 9);
+        QCOMPARE(images, 4);
+        QCOMPARE(guide.horizontalScrollBar()->maximum(), 0);
+        QVERIFY(!guide.showSection("немає-такого-розділу"));
+
+        // Клацання мишею по змісту веде туди ж.
+        const QTextCursor link = guide.document()->find("Перші налаштування");
+        const QString anchor = QUrl(link.charFormat().anchorHref()).fragment(QUrl::FullyDecoded);
+        QVERIFY(!anchor.isEmpty() && guide.showSection(anchor));
+        const int position = guide.verticalScrollBar()->value();
+        QVERIFY(position > 0);
+        guide.verticalScrollBar()->setValue(0);
+        QTest::mouseClick(guide.viewport(), Qt::LeftButton, {}, guide.cursorRect(link).center() - QPoint(5, 0));
+        QCOMPARE(guide.verticalScrollBar()->value(), position);
     }
 };
 

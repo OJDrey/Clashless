@@ -226,7 +226,11 @@ void MainWindow::setupMenus() {
     settingsMenu->addAction(LineIcon::get("calendar-off"), "Свята й канікули...", this, &MainWindow::onSetDaysOff);
     settingsMenu->addAction(LineIcon::get("saturday"), "Навчальні суботи...", this, &MainWindow::onSetSaturdays);
     settingsMenu->addAction(LineIcon::get("refresh"), "Оновлення...", m_updates, &UpdateManager::openDialog);
-    settingsMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
+
+    QMenu *helpMenu = menuBar()->addMenu("Довідка");
+    QAction *guideAction = helpMenu->addAction(LineIcon::get("question"), "Інструкція", this, &MainWindow::onOpenUserGuide);
+    guideAction->setShortcut(QKeySequence("F1"));
+    helpMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
 }
 
 void MainWindow::addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig) {
@@ -826,6 +830,14 @@ void MainWindow::onSetSaturdays() {
     SaturdayDialog dlg(this);
     if (!readSucceeded()) return;
     if (dlg.exec() == QDialog::Accepted) refreshScheduleTable();
+}
+
+// Вікно не блокує розклад, тож інструкцію можна читати поруч. Поки відкрито інший діалог, її видно, але не прокрутити.
+void MainWindow::onOpenUserGuide() {
+    if (!m_userGuide) m_userGuide = new UserGuideWindow(this);
+    m_userGuide->show();
+    m_userGuide->raise();
+    m_userGuide->activateWindow();
 }
 
 void MainWindow::onOpenAboutDialog() {

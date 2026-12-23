@@ -214,6 +214,7 @@ QTableView { background: @base; border: 1px solid @line; border-radius: 8px; gri
 QHeaderView { background: transparent; border: none; }
 QHeaderView::section { background: transparent; color: @secondary; border: none; border-right: 1px solid @line; border-bottom: 1px solid @line; padding: 6px 8px; }
 QTableCornerButton::section { background: transparent; border: none; border-right: 1px solid @line; border-bottom: 1px solid @line; }
+QTextBrowser { background: @base; color: @text; border: 1px solid @line; border-radius: 8px; selection-background-color: @accent; selection-color: @onAccent; }
 QScrollArea { border: 1px solid @line; border-radius: 8px; background: @base; }
 
 QMenuBar { background: @window; padding: 4px 8px; }
