@@ -52,10 +52,10 @@ SaturdayDialog::SaturdayDialog(QWidget *parent) : QDialog(parent) {
     auto &db = DatabaseManager::instance();
     const bool enabled = db.studyDays() == MaxWeekDays;
     const SaturdayPeriod period = db.saturdayPeriod();
-    const QDate start = WeekCycle::semesterStart();
+    const QDate start = WeekCycle::semesterStart(), end = WeekCycle::lastDay(start, db.studyBreaks());
     m_modeCombo->setCurrentIndex(m_modeCombo->findData(!enabled ? DayOff : period.isLimited() ? Period : EveryWeek));
     m_fromEdit->setDate(period.isLimited() ? period.from : start);
-    m_toEdit->setDate(period.isLimited() ? period.to : start.addDays(16 * 7 - 1));  // типова довжина семестру
+    m_toEdit->setDate(period.isLimited() ? period.to : end);
 
     connect(m_modeCombo, &QComboBox::currentIndexChanged, this, &SaturdayDialog::updateState);
     connect(m_fromEdit, &QDateEdit::dateChanged, this, &SaturdayDialog::updateState);

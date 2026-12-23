@@ -162,6 +162,26 @@ struct SaturdayPeriod {
     QString text() const;  // порожній, якщо період не обмежено
 };
 
+// Свято або канікули, разом із першим і останнім днем.
+struct DayOff {
+    QDate from;
+    QDate to;
+    QString name;
+
+    bool includes(const QDate &date) const { return from <= date && date <= to; }
+    bool operator==(const DayOff &other) const { return from == other.from && to == other.to && name == other.name; }
+};
+
+// Коли пар немає ні в кого, хоч би що стояло в розкладі.
+struct StudyBreaks {
+    QDate semesterEnd;  // останній день семестру; недійсна, якщо його не вказано
+    QList<DayOff> daysOff;
+
+    QString title(const QDate &date) const;   // назва свята чи «семестр закінчився»; порожньо, якщо пари відбуваються
+    QString reason(const QDate &date) const;  // те саме реченням, разом із датами
+    bool includes(const QDate &date) const { return !title(date).isEmpty(); }
+};
+
 inline QString weekTypeName(int weekType)
 {
     switch (weekType) {
@@ -215,6 +235,9 @@ public:
     int studyDays();  // 6, якщо суботу ввімкнено або на неї вже є пари
     SaturdayPeriod saturdayPeriod();
     bool saveSaturday(bool enabled, const SaturdayPeriod &period = {});
+    QList<DayOff> getDaysOff();
+    bool saveDaysOff(const QList<DayOff> &daysOff, QString &outErrorMessage);  // замінює весь список
+    StudyBreaks studyBreaks();
     int countLessonsOnDay(int day);  // потокова пара рахується один раз; -1, якщо запит не вдався
     bool updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage);
     bool addScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage);

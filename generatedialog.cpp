@@ -249,7 +249,7 @@ void GenerateDialog::showGroup() {
     for (const auto &r : m_result.kept + m_result.lessons) {
         if (r.groupId == groupId) records << r;
     }
-    m_grid->setBells(db.getBellSchedule(), m_input.days, db.saturdayPeriod());
+    m_grid->setBells(db.getBellSchedule(), m_input.days, db.saturdayPeriod(), db.studyBreaks());
     m_grid->showRecords(records, ViewMode::Group, ScheduleFilter(), true, 0);
 }
 

@@ -48,7 +48,8 @@ private slots:
     void onOpenPlan();
     void onGenerateSchedule();
     void onOpenSubstitutions();
-    void onSetSemesterStart();
+    void onSetSemester();
+    void onSetDaysOff();
     void onSetSaturdays();
     void onOpenAboutDialog();
     void onExportPdf();
@@ -98,6 +99,7 @@ private:
     QAction *m_undoAction;
     QAction *m_redoAction;
     QLabel *m_dateLabel;
+    QLabel *m_breakLabel;  // чому сьогодні немає пар
     QLabel *m_weekCaption;
     QLabel *m_weekLabels[4];
     QLabel *m_readErrorLabel;
@@ -115,6 +117,7 @@ private:
     QList<BellItem> m_bells;
     int m_days = WeekDays;
     SaturdayPeriod m_saturdays;
+    StudyBreaks m_breaks;
     QList<ScheduleRecord> m_records;
     int m_lastIds[3] = {0, 0, 0};
     int m_previousMode = 0;

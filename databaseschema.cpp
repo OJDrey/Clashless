@@ -103,7 +103,13 @@ bool DatabaseManager::createTables() {
             PRIMARY KEY(lesson_date, pair_number, teacher_id),
             UNIQUE(lesson_date, pair_number, substitute_id),
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
-            FOREIGN KEY(substitute_id) REFERENCES teachers(id) ON DELETE CASCADE);)"
+            FOREIGN KEY(substitute_id) REFERENCES teachers(id) ON DELETE CASCADE);)",
+        R"(CREATE TABLE IF NOT EXISTS days_off (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            first_date TEXT NOT NULL CHECK(first_date LIKE '____-__-__'),
+            last_date TEXT NOT NULL CHECK(last_date LIKE '____-__-__'),
+            name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 100),
+            CHECK(last_date >= first_date));)"
     };
     for (const DayTable &t : dayTables) statements << QString("CREATE TABLE IF NOT EXISTS %1 ").arg(t.name) + t.definition;
 

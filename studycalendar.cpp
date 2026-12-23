@@ -4,8 +4,8 @@
 #include <QHash>
 
 StudyCalendar::StudyCalendar(const QDate &semesterStart, const SaturdayPeriod &saturdays, const QList<ScheduleRecord> &schedule,
-                             const QList<Substitution> &substitutions)
-    : m_start(semesterStart), m_saturdays(saturdays), m_cycle(qMax(2, ScheduleAnalyzer::cycleLength(schedule))), m_substitutions(substitutions) {
+                             const QList<Substitution> &substitutions, const StudyBreaks &breaks)
+    : m_start(semesterStart), m_saturdays(saturdays), m_breaks(breaks), m_cycle(qMax(2, ScheduleAnalyzer::cycleLength(schedule))), m_substitutions(substitutions) {
     QHash<QList<int>, qsizetype> known;
     for (const auto &r : schedule) {
         const QList<int> key = {r.dayOfWeek, r.pairNumber, r.weekType, r.subgroup, r.subjectId, r.teacherId, r.classroomId};
@@ -22,7 +22,7 @@ StudyCalendar::StudyCalendar(const QDate &semesterStart, const SaturdayPeriod &s
 
 StudyCalendar StudyCalendar::load() {
     auto &db = DatabaseManager::instance();
-    return StudyCalendar(WeekCycle::semesterStart(), db.saturdayPeriod(), db.getAllScheduleRecords(), db.getSubstitutions());
+    return StudyCalendar(WeekCycle::semesterStart(), db.saturdayPeriod(), db.getAllScheduleRecords(), db.getSubstitutions(), db.studyBreaks());
 }
 
 int StudyCalendar::week(const QDate &date) const {
@@ -32,7 +32,7 @@ int StudyCalendar::week(const QDate &date) const {
 QList<DatedLesson> StudyCalendar::lessonsOn(const QDate &date) const {
     QList<DatedLesson> result;
     const int day = date.dayOfWeek();
-    if (!date.isValid() || date < m_start || (day == Qt::Saturday && !m_saturdays.includes(date))) return result;
+    if (!date.isValid() || date < m_start || (day == Qt::Saturday && !m_saturdays.includes(date)) || m_breaks.includes(date)) return result;
 
     const int current = week(date);
     for (const auto &lesson : m_lessons) {
@@ -49,6 +49,7 @@ QList<DatedLesson> StudyCalendar::lessonsOn(const QDate &date) const {
 
 QString StudyCalendar::emptyReason(const QDate &date) const {
     if (date < m_start) return "Семестр починається " + m_start.toString("dd.MM.yyyy") + ".";
+    if (m_breaks.includes(date)) return m_breaks.reason(date);
     if (date.dayOfWeek() == Qt::Saturday && !m_saturdays.includes(date)) return "Ця субота не навчальна: період субот " + m_saturdays.text() + ".";
     return date.dayOfWeek() == Qt::Sunday ? "Це неділя." : "Цього дня пар немає.";
 }
@@ -58,6 +59,7 @@ QDate StudyCalendar::nextDate(const ScheduleRecord &lesson, const QDate &from) c
     // Пара найрідшого циклу трапляється раз на чотири тижні, а навчальні суботи можуть початися пізніше.
     for (int i = 0; i < 366; ++i) {
         const QDate date = first.addDays(i);
+        if (m_breaks.includes(date)) continue;
         if (date.dayOfWeek() != lesson.dayOfWeek || !ScheduleAnalyzer::occupies(lesson, week(date))) continue;
         if (date.dayOfWeek() != Qt::Saturday || m_saturdays.includes(date)) return date;
     }
@@ -91,6 +93,7 @@ QString StudyCalendar::problem(const Substitution &substitution) const {
         found = found || lesson.record.teacherId == substitution.teacherId;
         if (lesson.teacherId() == substitution.substituteId && lesson.record.teacherId == substitution.substituteId) own = lessonGroups(lesson.record);
     }
+    if (!found && m_breaks.includes(substitution.date)) return m_breaks.reason(substitution.date).chopped(1);
     if (!found) return "Такої пари в розкладі вже немає";
     return own.isEmpty() ? QString() : substitution.substituteName + " у цей час веде свою пару: " + own;
 }

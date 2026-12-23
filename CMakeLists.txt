@@ -94,6 +94,7 @@ qt_add_executable(Clashless
     roomloaddialog.h roomloaddialog.cpp
     teacherwishesdialog.h teacherwishesdialog.cpp
     saturdaydialog.h saturdaydialog.cpp
+    daysoffdialog.h daysoffdialog.cpp
     updatepolicy.h updateshared.h
     updater.h updater.cpp
     updatedialog.h updatedialog.cpp

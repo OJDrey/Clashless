@@ -8,6 +8,7 @@
 #include "generatedialog.h"
 #include "groupsubjectsdialog.h"
 #include "conflictreportdialog.h"
+#include "daysoffdialog.h"
 #include "roomloaddialog.h"
 #include "saturdaydialog.h"
 #include "studycalendar.h"
@@ -17,8 +18,10 @@
 #include "weekcycle.h"
 #include <QActionGroup>
 #include <QCalendarWidget>
+#include <QCheckBox>
 #include <QDateEdit>
 #include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QStatusBar>
 
 MainWindow::MainWindow(QWidget *parent)
@@ -109,6 +112,13 @@ void MainWindow::setupUi() {
 
     mainLayout->addWidget(m_updates->bar());
     mainLayout->addLayout(statusLayout);
+    // Окремий рядок із переносом: довга назва свята поруч із датою розширила б вікно.
+    m_breakLabel = new QLabel(this);
+    m_breakLabel->setTextFormat(Qt::PlainText);
+    m_breakLabel->setWordWrap(true);
+    m_breakLabel->hide();
+    ThemeManager::setRole(m_breakLabel, "strong");
+    mainLayout->addWidget(m_breakLabel);
     mainLayout->addLayout(topLayout);
     mainLayout->addWidget(m_filterBar);
     mainLayout->addWidget(m_readErrorLabel);
@@ -197,7 +207,8 @@ void MainWindow::setupMenus() {
         }
     }
 
-    settingsMenu->addAction(LineIcon::get("calendar"), "Початок семестру...", this, &MainWindow::onSetSemesterStart);
+    settingsMenu->addAction(LineIcon::get("calendar"), "Початок і кінець семестру...", this, &MainWindow::onSetSemester);
+    settingsMenu->addAction(LineIcon::get("calendar-off"), "Свята й канікули...", this, &MainWindow::onSetDaysOff);
     settingsMenu->addAction(LineIcon::get("saturday"), "Навчальні суботи...", this, &MainWindow::onSetSaturdays);
     settingsMenu->addAction(LineIcon::get("refresh"), "Оновлення...", m_updates, &UpdateManager::openDialog);
     settingsMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
@@ -298,6 +309,8 @@ void MainWindow::updateCurrentWeekInfo() {
     const QDate today = QDate::currentDate();
     const QString day = QLocale(QLocale::Ukrainian).toString(today, "dddd, d MMMM yyyy");
     m_dateLabel->setText(day.left(1).toUpper() + day.mid(1));
+    m_breakLabel->setText(m_breaks.reason(today));
+    m_breakLabel->setVisible(m_breaks.includes(today));
 
     // Пари 3-го чи 4-го тижня роблять цикл чотиритижневим; без них чергуються чисельник і знаменник.
     auto &db = DatabaseManager::instance();
@@ -331,7 +344,8 @@ void MainWindow::showSchedule() {
     m_bells = DatabaseManager::instance().getBellSchedule();
     m_days = DatabaseManager::instance().studyDays();
     m_saturdays = DatabaseManager::instance().saturdayPeriod();
-    m_grid->setBells(m_bells, m_days, m_saturdays);
+    m_breaks = DatabaseManager::instance().studyBreaks();
+    m_grid->setBells(m_bells, m_days, m_saturdays, m_breaks);
 
     m_records = id > 0 ? DatabaseManager::instance().getScheduleForEntity(entityOf(mode), id, week)
                        : QList<ScheduleRecord>();
@@ -546,7 +560,7 @@ void MainWindow::substituteTeacher(int recordId) {
     const QDate date = StudyCalendar::load().nextDate(lesson, QDate::currentDate());
     if (!readSucceeded() || !found) return;
     if (!date.isValid()) {
-        Messages::information(this, "Заміна викладача", "Ця пара більше не відбувається: період навчальних субот уже минув.");
+        Messages::information(this, "Заміна викладача", "Ця пара більше не відбувається: семестр або період навчальних субот уже закінчився.");
         return;
     }
     if (!SubstitutionEditor::showFor(date, lesson.teacherId, this)) return;
@@ -687,22 +701,33 @@ void MainWindow::onOpenSubstitutions() {
     refreshScheduleTable();
 }
 
-void MainWindow::onSetSemesterStart() {
-    DatabaseManager::instance().clearReadError();
+void MainWindow::onSetSemester() {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
     const QDate start = WeekCycle::semesterStart();
+    const StudyBreaks breaks = db.studyBreaks();
     if (!readSucceeded()) return;
 
     QDialog dlg(this);
-    dlg.setWindowTitle("Початок семестру");
-    dlg.setMinimumWidth(360);
+    dlg.setWindowTitle("Початок і кінець семестру");
+    dlg.setMinimumWidth(400);
 
-    auto *hint = new QLabel("Тиждень із цією датою вважається 1-м (чисельником), далі тижні чергуються. Цикл триває два тижні, "
-                             "а якщо в розкладі є пари 3-го чи 4-го тижня, то чотири.", &dlg);
+    auto *hint = new QLabel("Тиждень із датою початку вважається 1-м (чисельником), далі тижні чергуються. Цикл триває два тижні, "
+                             "а якщо в розкладі є пари 3-го чи 4-го тижня, то чотири. Після кінця семестру пар немає в замінах і календарі.", &dlg);
     hint->setWordWrap(true);
-    auto *edit = new QDateEdit(start, &dlg);
-    edit->setCalendarPopup(true);
-    edit->calendarWidget()->setMinimumSize(300, 240);
-    edit->setDisplayFormat("dd.MM.yyyy");
+    const auto dateEdit = [&dlg](const QDate &date) {
+        auto *edit = new QDateEdit(date, &dlg);
+        edit->setCalendarPopup(true);
+        edit->calendarWidget()->setMinimumSize(300, 240);
+        edit->setDisplayFormat("dd.MM.yyyy");
+        return edit;
+    };
+    auto *startEdit = dateEdit(start);
+    auto *endCheck = new QCheckBox("Останній день:", &dlg);
+    endCheck->setChecked(breaks.semesterEnd.isValid());
+    auto *endEdit = dateEdit(WeekCycle::lastDay(start, breaks));
+    auto *errorLabel = new QLabel(&dlg);
+    ThemeManager::setRole(errorLabel, "error");
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     buttons->button(QDialogButtonBox::Ok)->setText("Зберегти");
@@ -710,16 +735,40 @@ void MainWindow::onSetSemesterStart() {
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
+    const auto update = [=] {
+        const bool wrong = endCheck->isChecked() && endEdit->date() < startEdit->date();
+        endEdit->setEnabled(endCheck->isChecked());
+        errorLabel->setText(wrong ? "Кінець семестру раніше за початок." : "");
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!wrong);
+    };
+    connect(startEdit, &QDateEdit::dateChanged, &dlg, update);
+    connect(endEdit, &QDateEdit::dateChanged, &dlg, update);
+    connect(endCheck, &QCheckBox::toggled, &dlg, update);
+    update();
+
+    auto *form = new QFormLayout();
+    form->addRow("Перший день:", startEdit);
+    form->addRow(endCheck, endEdit);
     auto *layout = new QVBoxLayout(&dlg);
     layout->addWidget(hint);
-    layout->addWidget(edit);
+    layout->addLayout(form);
+    layout->addWidget(errorLabel);
     layout->addWidget(buttons);
 
     if (dlg.exec() != QDialog::Accepted) return;
-    if (!WeekCycle::saveSemesterStart(edit->date())) {
-        Messages::critical(this, "Помилка", "Не вдалося зберегти початок семестру в базі даних.");
+    if (!WeekCycle::saveSemester(startEdit->date(), endCheck->isChecked() ? endEdit->date() : QDate())) {
+        Messages::critical(this, "Помилка", "Не вдалося зберегти дати семестру в базі даних.");
     }
-    updateCurrentWeekInfo();
+    refreshScheduleTable();
+}
+
+void MainWindow::onSetDaysOff() {
+    DatabaseManager::instance().clearReadError();
+    DaysOffDialog dlg(this);
+    if (!readSucceeded()) return;
+    if (dlg.exec() != QDialog::Accepted) return;
+    refreshScheduleTable();
+    announceChange();
 }
 
 void MainWindow::onSetSaturdays() {

@@ -179,9 +179,10 @@ ScheduleGrid::ScheduleGrid(QWidget *parent) : QTableWidget(0, WeekDays, parent) 
     refreshHighlight();
 }
 
-void ScheduleGrid::setBells(const QList<BellItem> &bells, int days, const SaturdayPeriod &saturdays) {
+void ScheduleGrid::setBells(const QList<BellItem> &bells, int days, const SaturdayPeriod &saturdays, const StudyBreaks &breaks) {
     m_bells = bells;
     m_saturdays = saturdays;
+    m_breaks = breaks;
     setRowCount(m_bells.size());
     setColumnCount(days);
 
@@ -192,14 +193,14 @@ void ScheduleGrid::setBells(const QList<BellItem> &bells, int days, const Saturd
     refreshHighlight();
 }
 
-int ScheduleGrid::todayColumn(const QDate &today, int days, const SaturdayPeriod &saturdays) {
+int ScheduleGrid::todayColumn(const QDate &today, int days, const SaturdayPeriod &saturdays, const StudyBreaks &breaks) {
     const int day = today.dayOfWeek();
-    if (day > days || (day == Qt::Saturday && !saturdays.includes(today))) return -1;
+    if (day > days || (day == Qt::Saturday && !saturdays.includes(today)) || breaks.includes(today)) return -1;
     return day - 1;
 }
 
 void ScheduleGrid::refreshHighlight() {
-    const int today = todayColumn(QDate::currentDate(), columnCount(), m_saturdays);
+    const int today = todayColumn(QDate::currentDate(), columnCount(), m_saturdays, m_breaks);
 
     int currentRow = -1;
     if (today >= 0) {

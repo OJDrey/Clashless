@@ -70,7 +70,7 @@ void EntityScheduleDialog::reload() {
     }
 
     const bool windows = m_mode != ViewMode::Classroom;
-    m_grid->setBells(bells, days, saturdays);
+    m_grid->setBells(bells, days, saturdays, db.studyBreaks());
     m_grid->showRecords(records, m_mode, ScheduleFilter(), windows, week, unavailable);
     m_windowsLabel->setText(windows ? QString("Вікон у розкладі: %1").arg(m_grid->windowsCount()) : QString());
 }

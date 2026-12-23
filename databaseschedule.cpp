@@ -32,6 +32,23 @@ QString SaturdayPeriod::text() const {
     return from.toString(format) + " - " + to.toString(format);
 }
 
+QString StudyBreaks::title(const QDate &date) const {
+    for (const auto &dayOff : daysOff) {
+        if (dayOff.includes(date)) return dayOff.name;
+    }
+    return semesterEnd.isValid() && date > semesterEnd ? QString("семестр закінчився") : QString();
+}
+
+QString StudyBreaks::reason(const QDate &date) const {
+    const QString format = "dd.MM.yyyy";
+    for (const auto &dayOff : daysOff) {
+        if (!dayOff.includes(date)) continue;
+        const QString dates = dayOff.from == dayOff.to ? dayOff.from.toString(format) : dayOff.from.toString(format) + " - " + dayOff.to.toString(format);
+        return QString("Пар немає: %1 (%2).").arg(dayOff.name, dates);
+    }
+    return semesterEnd.isValid() && date > semesterEnd ? "Семестр закінчився " + semesterEnd.toString(format) + "." : QString();
+}
+
 int DatabaseManager::maxWeekType() {
     QSqlQuery query("SELECT COALESCE(MAX(week_type), 0) FROM schedule;", m_db);
     const int type = query.next() ? query.value(0).toInt() : 0;
@@ -61,6 +78,45 @@ bool DatabaseManager::saveSaturday(bool enabled, const SaturdayPeriod &period) {
     if (saveSetting("saturday", enabled ? "1" : "0") && saveSetting("saturdayPeriod", dates) && m_db.commit()) return true;
     m_db.rollback();
     return false;
+}
+
+QList<DayOff> DatabaseManager::getDaysOff() {
+    QList<DayOff> list;
+    QSqlQuery query("SELECT first_date, last_date, name FROM days_off ORDER BY first_date, last_date, id;", m_db);
+    while (query.next()) {
+        const DayOff dayOff{QDate::fromString(query.value(0).toString(), Qt::ISODate), QDate::fromString(query.value(1).toString(), Qt::ISODate),
+                            query.value(2).toString()};
+        if (dayOff.from.isValid() && dayOff.to.isValid()) list << dayOff;
+    }
+    checkRead(query);
+    return list;
+}
+
+bool DatabaseManager::saveDaysOff(const QList<DayOff> &daysOff, QString &outErrorMessage) {
+    return runAtomic([&] {
+        QSqlQuery query(m_db);
+        bool ok = query.exec("DELETE FROM days_off;");
+        if (ok) query.prepare("INSERT INTO days_off (first_date, last_date, name) VALUES (:first, :last, :name);");
+        for (const auto &dayOff : daysOff) {
+            if (!ok) break;
+            query.bindValue(":first", dayOff.from.toString(Qt::ISODate));
+            query.bindValue(":last", dayOff.to.toString(Qt::ISODate));
+            query.bindValue(":name", dayOff.name);
+            ok = query.exec();
+        }
+        if (ok) return true;
+        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        abortAfterFailure(query.lastError());
+        return false;
+    }, outErrorMessage);
+}
+
+StudyBreaks DatabaseManager::studyBreaks() {
+    StudyBreaks breaks{QDate::fromString(setting("semesterEnd"), Qt::ISODate), getDaysOff()};
+    // Попередня версія програми змінює лише початок. Кінець, що лишився від минулого семестру, сховав би всі пари.
+    const QDate start = QDate::fromString(setting("semesterStart"), Qt::ISODate);
+    if (start.isValid() && breaks.semesterEnd < start) breaks.semesterEnd = QDate();
+    return breaks;
 }
 
 int DatabaseManager::countLessons(Entity entity, int id) {

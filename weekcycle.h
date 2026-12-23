@@ -37,11 +37,24 @@ inline QDate semesterStart() {
     return local.isValid() ? local : defaultSemesterStart();
 }
 
-inline bool saveSemesterStart(const QDate &date) {
-    const QString text = date.toString(Qt::ISODate);
+// Кінець семестру для полів із датами: вказаний користувачем або типовий, 16 тижнів.
+inline QDate lastDay(const QDate &start, const StudyBreaks &breaks) {
+    return breaks.semesterEnd.isValid() ? breaks.semesterEnd : start.addDays(16 * 7 - 1);
+}
+
+// Недійсний кінець означає, що його не вказано. Обидві дати записуються разом або не записується жодна.
+inline bool saveSemester(const QDate &start, const QDate &end) {
+    auto &db = DatabaseManager::instance();
+    const QString text = start.toString(Qt::ISODate);
+    if (!db.beginTransaction()) return false;
+    if (!db.saveSetting("semesterStart", text) || !db.saveSetting("semesterEnd", end.isValid() ? end.toString(Qt::ISODate) : QString(""))
+        || !db.commitTransaction()) {
+        db.rollbackTransaction();
+        return false;
+    }
     QSettings settings("SmartSchedule", "SmartSchedule");
     settings.setValue("semesterStart", text);
-    return DatabaseManager::instance().saveSetting("semesterStart", text);
+    return true;
 }
 
 // Записує чинну дату в базу, у якій її ще немає, щоб вона потрапила до наступної резервної копії.

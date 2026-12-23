@@ -4,6 +4,7 @@
 #include "messages.h"
 #include "tablefile.h"
 #include "theme.h"
+#include "weekcycle.h"
 #include <QCalendarWidget>
 #include <QDir>
 #include <QFormLayout>
@@ -39,7 +40,7 @@ CalendarExportDialog::CalendarExportDialog(ViewMode mode, int entityId, QWidget 
         return edit;
     };
     m_fromEdit = dateEdit(m_calendar.semesterStart());
-    m_toEdit = dateEdit(m_calendar.semesterStart().addDays(16 * 7 - 1));  // типова довжина семестру
+    m_toEdit = dateEdit(WeekCycle::lastDay(m_calendar.semesterStart(), m_calendar.breaks()));
 
     auto *hint = new QLabel("Файл .ics відкривають Google Календар, Outlook і календарі телефонів. Нові зміни в розкладі до нього не потрапляють: "
                             "після них збережіть файл знову. Імпортуйте його в окремий календар, тоді старі пари легко прибрати разом із ним.", this);
@@ -154,6 +155,9 @@ void CalendarExportDialog::updateState() {
         if (lessons == 0) error = "У цей період пар немає.";
         else info << (list.size() > 1 ? QString("Файлів: %1, пар у них: %2.").arg(files).arg(lessons) : QString("Пар у файлі: %1.").arg(lessons));
         if (substitutions > 0) info << QString("Із заміною викладача: %1.").arg(substitutions);
+        int daysOff = 0;
+        for (QDate date = from; date <= to; date = date.addDays(1)) daysOff += date.dayOfWeek() < Qt::Saturday && m_calendar.breaks().includes(date);
+        if (daysOff > 0 && lessons > 0) info << QString("Будніх днів без пар через свята, канікули чи кінець семестру: %1.").arg(daysOff);
         if (withoutTime > 0) (lessons == 0 ? error : info.emplaceBack()) += QString(lessons == 0 ? " " : "") + QString("Пропущено пар, для яких немає дзвінка: %1.").arg(withoutTime);
     }
     ThemeManager::setRole(m_infoLabel, error.isEmpty() ? "secondary" : "error");
