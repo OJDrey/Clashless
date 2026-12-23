@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(Clashless VERSION 1.17.0 LANGUAGES CXX)
+project(Clashless VERSION 1.17.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
