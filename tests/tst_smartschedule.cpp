@@ -3949,7 +3949,7 @@ private slots:
         QCOMPARE(scheduleProblem(input, result), QString());
         QVERIFY(std::none_of(result.lessons.cbegin(), result.lessons.cend(), [](const ScheduleRecord &r) { return r.dayOfWeek == 1; }));
 
-        // Небажаний час лишається вільним, поки є інший, і займається, коли без нього не вийде; «не може» - ніколи.
+        // Небажаний час вільний, коли іншого досить із запасом, і займається, коли без нього не вийде; «не може» - ніколи.
         QVERIFY(db.deletePlanItem(2, err) && db.saveTeacherWishes(1, {{{2, 0}}, {{3, 0}, {4, 1}}}, err));
         input = generatorInput();
         input.plan.first().pairsPerTwoWeeks = 14;
