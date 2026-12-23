@@ -86,14 +86,14 @@ bool LessonActions::move(QWidget *parent, int recordId, int day, int pair) {
         return false;
     }
 
-    const bool unavailable = containsTime(db.getTeacherBusyTimes(found.teacherId), day, pair);
+    const WishLevel wish = db.getTeacherWishes(found.teacherId).at(day, pair);
     QList<ScheduleRecord> planned = previous;
     QList<int> ids;
     for (auto &r : planned) {
         ids << r.id;
         r.dayOfWeek = day;
         r.pairNumber = pair;
-        r.teacherUnavailable = unavailable;
+        r.wish = wish;
     }
     return save(parent, "перенесення пари", planned.first(), planned, previous, ids);
 }

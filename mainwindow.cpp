@@ -2,6 +2,7 @@
 #include "theme.h"
 #include "lineicon.h"
 #include "lessonactions.h"
+#include "lessonchangesdialog.h"
 #include "namecombo.h"
 #include "plandialog.h"
 #include "referenceconfigs.h"
@@ -16,6 +17,7 @@
 #include "workloaddialog.h"
 #include "version.h"
 #include "weekcycle.h"
+#include "weekdialog.h"
 #include <QActionGroup>
 #include <QCalendarWidget>
 #include <QCheckBox>
@@ -61,6 +63,11 @@ void MainWindow::setupUi() {
         m_weekLabels[i] = new QLabel(weekTypeName(i + 1), this);
         statusLayout->addWidget(m_weekLabels[i]);
     }
+    m_datesBtn = new QPushButton(LineIcon::get("calendar-once"), QString(), this);
+    m_datesBtn->setAccessibleName("Тиждень за датами");
+    m_datesBtn->setToolTip("Розклад певного тижня із замінами, разовими змінами й святами");
+    connect(m_datesBtn, &QPushButton::clicked, this, &MainWindow::onOpenWeek);
+    statusLayout->addWidget(m_datesBtn);
 
     m_readErrorLabel = new QLabel(this);
     m_readErrorLabel->setTextFormat(Qt::PlainText);
@@ -179,9 +186,13 @@ void MainWindow::setupMenus() {
     dataMenu->addAction(LineIcon::get("plan"), "Навчальний план...", this, &MainWindow::onOpenPlan);
     dataMenu->addAction(LineIcon::get("generate"), "Скласти розклад...", this, &MainWindow::onGenerateSchedule);
     dataMenu->addAction(LineIcon::get("swap"), "Заміни викладачів...", this, &MainWindow::onOpenSubstitutions);
+    dataMenu->addAction(LineIcon::get("calendar-once"), "Разові зміни пар...", this, &MainWindow::onOpenLessonChanges);
     dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
 
     QMenu *reportsMenu = menuBar()->addMenu("Звіти");
+    QAction *weekAction = reportsMenu->addAction(LineIcon::get("calendar-once"), "Розклад на тиждень за датами...", this, &MainWindow::onOpenWeek);
+    weekAction->setShortcut(QKeySequence("Ctrl+T"));
+    reportsMenu->addSeparator();
     reportsMenu->addAction(LineIcon::get("chart"), "Навантаження викладачів...", this, &MainWindow::onShowWorkload);
     reportsMenu->addAction(LineIcon::get("chart"), "Завантаженість аудиторій...", this, &MainWindow::onShowRoomLoad);
     reportsMenu->addAction(LineIcon::get("warning"), "Перевірка конфліктів розкладу...", this, &MainWindow::onShowConflicts);
@@ -322,6 +333,8 @@ void MainWindow::updateCurrentWeekInfo() {
     const int week = WeekCycle::weekNumber(today, WeekCycle::semesterStart(), cycle);
     if (!db.readError().isEmpty()) return;
 
+    // Поруч із чотирма тижнями напис на кнопці розширив би вікно понад його звичайний розмір.
+    m_datesBtn->setText(cycle > 2 ? QString() : QString("Тиждень за датами..."));
     m_weekCaption->setText(cycle > 2 ? "Поточний тиждень із чотирьох:" : "Поточний тиждень:");
     const QString hint = cycle > 2 ? "<p>У розкладі є пари 3-го чи 4-го тижня, тому цикл триває чотири тижні. Пари чисельника проходять "
                                      "лише 1-го тижня з чотирьох, а пари знаменника лише 2-го.</p>"
@@ -353,10 +366,10 @@ void MainWindow::showSchedule() {
 
     m_records = id > 0 ? DatabaseManager::instance().getScheduleForEntity(entityOf(mode), id, week)
                        : QList<ScheduleRecord>();
-    const auto unavailable = id > 0 && mode == ViewMode::Teacher ? DatabaseManager::instance().getTeacherBusyTimes(id) : BusyTimes();
+    const auto wishes = id > 0 && mode == ViewMode::Teacher ? DatabaseManager::instance().getTeacherWishes(id) : TeacherWishes();
 
     const bool windows = m_windowsCheck->isChecked() && mode != ViewMode::Classroom;
-    m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week, unavailable);
+    m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week, wishes);
     m_windowsLabel->setText(windows ? QString("Вікон: %1").arg(m_grid->windowsCount()) : QString());
     updateCurrentWeekInfo();
     updateUndoActions();
@@ -548,6 +561,7 @@ void MainWindow::showLessonMenu(const QPoint &pos) {
         menu.addAction(LineIcon::get("pencil"), "Редагувати пару...", this, [this, recordId] { openEntryDialog(recordId, EntryPreset()); });
         menu.addAction(LineIcon::get("pin"), pinned ? "Відкріпити пару" : "Закріпити пару", this, [this, recordId] { togglePin(recordId); });
         menu.addAction(LineIcon::get("swap"), "Заміна викладача...", this, [this, recordId] { substituteTeacher(recordId); });
+        menu.addAction(LineIcon::get("calendar-once"), "Зміна на один день...", this, [this, recordId] { changeLessonOnce(recordId); });
         menu.addSeparator();
         menu.addAction(LineIcon::get("trash"), "Видалити пару...", this, [this, recordId] { deleteLesson(recordId); });
     } else {
@@ -568,6 +582,22 @@ void MainWindow::substituteTeacher(int recordId) {
         return;
     }
     if (!SubstitutionEditor::showFor(date, lesson.teacherId, this)) return;
+    refreshScheduleTable();
+    announceChange();
+}
+
+void MainWindow::changeLessonOnce(int recordId) {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    ScheduleRecord lesson;
+    const bool found = db.getScheduleRecord(recordId, lesson);
+    const QDate date = StudyCalendar::load().nextDate(lesson, QDate::currentDate());
+    if (!readSucceeded() || !found) return;
+    if (!date.isValid()) {
+        Messages::information(this, "Зміна на один день", "Ця пара більше не відбувається: семестр або період навчальних субот уже закінчився.");
+        return;
+    }
+    if (!LessonChangeEditor::showFor(date, lesson.teacherId, lesson.pairNumber, this)) return;
     refreshScheduleTable();
     announceChange();
 }
@@ -705,6 +735,22 @@ void MainWindow::onOpenSubstitutions() {
     refreshScheduleTable();
 }
 
+void MainWindow::onOpenWeek() {
+    DatabaseManager::instance().clearReadError();
+    WeekDialog dlg(currentMode(), currentEntityId(), this);
+    if (!readSucceeded()) return;
+    dlg.exec();
+    refreshScheduleTable();
+}
+
+void MainWindow::onOpenLessonChanges() {
+    DatabaseManager::instance().clearReadError();
+    LessonChangesDialog dlg(this);
+    if (!readSucceeded()) return;
+    dlg.exec();
+    refreshScheduleTable();
+}
+
 void MainWindow::onSetSemester() {
     auto &db = DatabaseManager::instance();
     db.clearReadError();
@@ -788,7 +834,7 @@ void MainWindow::onOpenAboutDialog() {
                                "<p><b>Автоматизація розкладу занять навчального закладу</b></p>"
                                "<p>Формування та керування розкладом, контроль конфліктів викладачів, аудиторій та груп, "
                                "перегляд розкладу за групою, викладачем чи аудиторією, пошук і фільтри, "
-                               "навчальний план і складання розкладу за ним, заміни викладачів, підбір вільних аудиторій, пошук «вікон», "
+                               "навчальний план і складання розкладу за ним, заміни викладачів і разові зміни пар, розклад тижня за датами, підбір вільних аудиторій, пошук «вікон», "
                                "аналіз навантаження викладачів та завантаженості аудиторій, "
                                "звіт про конфлікти, експорт у PDF, Excel, CSV і календар, імпорт розкладу з Excel, "
                                "друк та резервне копіювання бази даних.</p>"

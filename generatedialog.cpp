@@ -9,6 +9,48 @@
 
 namespace {
 const QString kAllPlaced = "Увесь план уже є в розкладі. Щоб скласти його заново, поставте позначку вище.";
+
+QTableWidget *makeTable(const QStringList &headers, QWidget *parent) {
+    auto *table = new QTableWidget(0, static_cast<int>(headers.size()), parent);
+    table->setHorizontalHeaderLabels(headers);
+    table->verticalHeader()->hide();
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->hide();
+    return table;
+}
+
+void setCell(QTableWidget *table, int row, int column, const QString &text, bool centered) {
+    auto *cell = new QTableWidgetItem(text);
+    if (centered) cell->setTextAlignment(Qt::AlignCenter);
+    cell->setToolTip("<p>" + text.toHtmlEscaped() + "</p>");
+    table->setItem(row, column, cell);
+}
+
+// Таблиця заввишки зі свої рядки, але не вища за maxHeight.
+void fitHeight(QTableWidget *table, int maxHeight) {
+    const int height = table->horizontalHeader()->sizeHint().height() + table->verticalHeader()->length() + 2 * table->frameWidth();
+    table->setFixedHeight(qMin(maxHeight, height + 2));
+}
+
+double unplacedPairs(const GeneratorResult &result) {
+    double pairs = 0;
+    for (const auto &entry : result.unplaced) pairs += entry.pairsPerWeek;
+    return pairs;
+}
+
+// Варіанти можна порівнювати й записувати, лише поки план і розклад, з яких їх складено, не змінилися.
+bool sameSource(const GeneratorInput &a, const GeneratorInput &b) {
+    return std::equal(a.schedule.cbegin(), a.schedule.cend(), b.schedule.cbegin(), b.schedule.cend(),
+                      [](const ScheduleRecord &x, const ScheduleRecord &y) { return x.id == y.id && x.pinned == y.pinned && x.groupId == y.groupId && sameLesson(x, y); })
+           && std::equal(a.plan.cbegin(), a.plan.cend(), b.plan.cbegin(), b.plan.cend(), [](const PlanItem &x, const PlanItem &y) {
+                  return x.id == y.id && x.groupIds == y.groupIds && x.subjectId == y.subjectId && x.teacherId == y.teacherId
+                         && x.classroomId == y.classroomId && x.subgroup == y.subgroup && x.pairsPerTwoWeeks == y.pairsPerTwoWeeks;
+              });
+}
 }
 
 GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
@@ -21,7 +63,7 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     const bool saturday = db.studyDays() == MaxWeekDays;
     const SaturdayPeriod saturdays = db.saturdayPeriod();
     QString text = QString("Програма поставить пари плану, яких ще немає в розкладі, з понеділка до %1. "
-                           "Враховуються потоки, підгрупи, тижні, місця в аудиторіях і побажання викладачів. "
+                           "Враховуються потоки, підгрупи, тижні, місця в аудиторіях і побажання викладачів: у час «не може» пар не буде, а в «небажано» лише коли інакше гірше. "
                            "У розклад нічого не потрапить, доки ви не натиснете «Записати в розклад».")
                        .arg(saturday ? "суботи" : "п'ятниці");
     if (saturday && saturdays.isLimited()) {
@@ -35,13 +77,18 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     ThemeManager::setRole(hint, "secondary");
 
     m_rebuildCheck = new QCheckBox("Скласти заново й ті пари плану, що вже є в розкладі (закріплені лишаться на місці)", this);
-    m_wishesCheck = new QCheckBox("Дозволити час, який викладачі просили не займати", this);
     m_dayLimitSpin = new QSpinBox(this);
     m_dayLimitSpin->setRange(1, pairs);
     m_dayLimitSpin->setValue(qMin(4, pairs));
+    m_teacherLimitSpin = new QSpinBox(this);
+    m_teacherLimitSpin->setRange(0, pairs);
+    m_teacherLimitSpin->setSpecialValueText("без обмеження");
     auto *limitLayout = new QHBoxLayout();
     limitLayout->addWidget(new QLabel("Найбільше пар на день для групи:", this));
     limitLayout->addWidget(m_dayLimitSpin);
+    limitLayout->addSpacing(12);
+    limitLayout->addWidget(new QLabel("для викладача:", this));
+    limitLayout->addWidget(m_teacherLimitSpin);
     limitLayout->addStretch(1);
 
     m_startBtn = new QPushButton(this);
@@ -61,15 +108,8 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     m_summaryLabel->setWordWrap(true);
     ThemeManager::setRole(m_summaryLabel, "strong");
 
-    const QStringList headers = {"Групи", "Предмет", "Викладач", "Пар на тиждень", "Чому не поставлено"};
-    m_unplacedTable = new QTableWidget(0, headers.size(), this);
-    m_unplacedTable->setHorizontalHeaderLabels(headers);
-    m_unplacedTable->verticalHeader()->hide();
-    m_unplacedTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_unplacedTable->horizontalHeader()->setStretchLastSection(true);
-    m_unplacedTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_unplacedTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_unplacedTable->hide();
+    m_variantsTable = makeTable({"Варіант", "Поставлено пар", "Вікон у груп", "Вікон у викладачів", "Пар у небажаний час", "Умови"}, this);
+    m_unplacedTable = makeTable({"Групи", "Предмет", "Викладач", "Пар на тиждень", "Чому не поставлено"}, this);
 
     m_groupCombo = new NameCombo(this);
     m_grid = new ScheduleGrid(this);
@@ -89,9 +129,9 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     auto *mainLayout = new QVBoxLayout(this);
     mainLayout->addWidget(hint);
     mainLayout->addWidget(m_rebuildCheck);
-    mainLayout->addWidget(m_wishesCheck);
     mainLayout->addLayout(limitLayout);
     mainLayout->addLayout(startLayout);
+    mainLayout->addWidget(m_variantsTable);
     mainLayout->addWidget(m_summaryLabel);
     mainLayout->addWidget(m_unplacedTable);
     mainLayout->addLayout(groupLayout);
@@ -101,21 +141,22 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     connect(m_startBtn, &QPushButton::clicked, this, &GenerateDialog::onStartClicked);
     connect(m_stopBtn, &QPushButton::clicked, this, [this] { m_generator->stop(); });
     connect(m_groupCombo, &QComboBox::currentIndexChanged, this, &GenerateDialog::showGroup);
+    connect(m_variantsTable, &QTableWidget::itemSelectionChanged, this, &GenerateDialog::showVariant);
     connect(m_writeBtn, &QPushButton::clicked, this, &GenerateDialog::onWriteClicked);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::reject);
     connect(&m_timer, &QTimer::timeout, this, [this] { m_progress->setValue(m_generator->progress()); });
 
     // До першого складання показуємо розклад, який є зараз. Про збій читання скаже кнопка «Скласти».
-    if (loadInput()) {
-        m_result.kept = m_input.schedule;
-        const auto placed = Curriculum::cover(m_input.plan, m_input.schedule).placed;
+    if (loadInput(m_shown.input)) {
+        m_shown.result.kept = m_shown.input.schedule;
+        const auto placed = Curriculum::cover(m_shown.input.plan, m_shown.input.schedule).placed;
         double missing = 0;
         QSet<int> planned;
-        for (const auto &item : std::as_const(m_input.plan)) {
+        for (const auto &item : std::as_const(m_shown.input.plan)) {
             missing += qMax(0, Curriculum::neededPerFourWeeks(item) - placed.value(item.id)) / 4.0;
             planned.unite(QSet<int>(item.groupIds.cbegin(), item.groupIds.cend()));
         }
-        for (const auto &g : std::as_const(m_input.groups)) {
+        for (const auto &g : std::as_const(m_shown.input.groups)) {
             if (planned.contains(g.id)) m_groupCombo->addItem(g.name, g.id);
         }
         m_summaryLabel->setText(missing > 0 ? QString("Лишилося поставити пар на тиждень: %1.").arg(Curriculum::pairsText(missing)) : kAllPlaced);
@@ -133,12 +174,12 @@ GenerateDialog::~GenerateDialog() {
 
 void GenerateDialog::setRunning(bool running) {
     const bool first = m_seed == 0;
-    m_startBtn->setText(first ? "Скласти" : "Інший варіант");
+    m_startBtn->setText(first ? "Скласти" : "Ще один варіант");
     m_startBtn->setIcon(first ? LineIcon::get("generate", QPalette::HighlightedText) : LineIcon::get("refresh"));
     ThemeManager::setRole(m_startBtn, first ? "primary" : "");
     ThemeManager::setRole(m_writeBtn, first ? "" : "primary");
     m_writeBtn->setIcon(first ? LineIcon::get("save") : LineIcon::get("save", QPalette::HighlightedText));
-    for (QWidget *widget : QList<QWidget *>{m_startBtn, m_rebuildCheck, m_wishesCheck, m_dayLimitSpin}) widget->setEnabled(!running);
+    for (QWidget *widget : QList<QWidget *>{m_startBtn, m_rebuildCheck, m_dayLimitSpin, m_teacherLimitSpin, m_variantsTable}) widget->setEnabled(!running);
     m_stopBtn->setVisible(running);
     m_progress->setVisible(running);
     if (running) {
@@ -150,32 +191,41 @@ void GenerateDialog::setRunning(bool running) {
     }
 }
 
-bool GenerateDialog::loadInput() {
+bool GenerateDialog::loadInput(GeneratorInput &input) const {
     auto &db = DatabaseManager::instance();
     db.clearReadError();
-    m_input = GeneratorInput();
-    m_input.plan = db.getPlanItems();
-    m_input.schedule = db.getAllScheduleRecords();
-    m_input.groups = db.getGroups();
-    m_input.rooms = db.getClassrooms();
-    for (const auto &bell : db.getBellSchedule()) m_input.pairs << bell.pairNumber;
-    for (const auto &teacher : db.getTeachers()) m_input.wishes.insert(teacher.id, db.getTeacherBusyTimes(teacher.id));
-    m_input.days = db.studyDays();
+    input = GeneratorInput();
+    input.plan = db.getPlanItems();
+    input.schedule = db.getAllScheduleRecords();
+    input.groups = db.getGroups();
+    input.rooms = db.getClassrooms();
+    for (const auto &bell : db.getBellSchedule()) input.pairs << bell.pairNumber;
+    for (const auto &teacher : db.getTeachers()) input.wishes.insert(teacher.id, db.getTeacherWishes(teacher.id));
+    input.days = db.studyDays();
     return db.readError().isEmpty();
 }
 
 void GenerateDialog::onStartClicked() {
-    if (!loadInput()) {
+    GeneratorInput input;
+    if (!loadInput(input)) {
         Messages::critical(this, "Помилка", Messages::readFailure(DatabaseManager::instance().readError()));
         return;
     }
-    m_input.maxPairsPerDay = m_dayLimitSpin->value();
-    m_input.rebuild = m_rebuildCheck->isChecked();
-    m_input.ignoreWishes = m_wishesCheck->isChecked();
-    m_input.seed = ++m_seed;
+    if (!m_variants.isEmpty() && !sameSource(m_variants.last().input, input)) {
+        Messages::information(this, "Складання розкладу", "План або розклад змінили в іншому вікні програми, тому попередні варіанти вже не підходять. "
+                                                          "Програма складе нові.");
+        m_variants.clear();
+        const QSignalBlocker blocker(m_variantsTable);
+        m_variantsTable->setRowCount(0);
+    }
+    input.maxPairsPerDay = m_dayLimitSpin->value();
+    input.maxTeacherPairsPerDay = m_teacherLimitSpin->value();
+    input.rebuild = m_rebuildCheck->isChecked();
+    input.seed = ++m_seed;
+    m_next = Variant{input, {}};
 
-    m_generator = std::make_unique<ScheduleGenerator>(m_input);
-    m_thread.reset(QThread::create([this] { m_next = m_generator->run(); }));
+    m_generator = std::make_unique<ScheduleGenerator>(m_next.input);
+    m_thread.reset(QThread::create([this] { m_next.result = m_generator->run(); }));
     connect(m_thread.get(), &QThread::finished, this, &GenerateDialog::onFinished);
     setRunning(true);
     m_thread->start();
@@ -183,73 +233,73 @@ void GenerateDialog::onStartClicked() {
 
 void GenerateDialog::onFinished() {
     m_thread->wait();
-    m_result = std::move(m_next);
+    m_variants << std::move(m_next);
     setRunning(false);
+    addVariantRow(m_variants.last());
+    m_variantsTable->selectRow(m_variantsTable->rowCount() - 1);
+}
+
+void GenerateDialog::addVariantRow(const Variant &variant) {
+    const ScheduleQuality quality = scheduleQuality(variant.result);
+    const double placed = variant.result.placedPairs;
+    const QStringList cells = {QString::number(m_variants.size()),
+                               QString("%1 з %2").arg(Curriculum::pairsText(placed), Curriculum::pairsText(placed + unplacedPairs(variant.result))),
+                               Curriculum::pairsText(quality.groupWindows), Curriculum::pairsText(quality.teacherWindows), Curriculum::pairsText(quality.unwantedPairs),
+                               QString("на день: групі до %1, викладачу %2").arg(variant.input.maxPairsPerDay)
+                                       .arg(variant.input.maxTeacherPairsPerDay > 0 ? QString("до %1").arg(variant.input.maxTeacherPairsPerDay) : QString("без обмеження"))
+                                   + (variant.input.rebuild ? "; складено заново" : "")};
+    const QSignalBlocker blocker(m_variantsTable);
+    const int row = m_variantsTable->rowCount();
+    m_variantsTable->setRowCount(row + 1);
+    for (int column = 0; column < cells.size(); ++column) setCell(m_variantsTable, row, column, cells[column], column < 5);
+    fitHeight(m_variantsTable, 130);
+    m_variantsTable->show();
+}
+
+void GenerateDialog::showVariant() {
+    const auto rows = m_variantsTable->selectionModel()->selectedRows();
+    if (rows.isEmpty() || rows.first().row() >= m_variants.size()) return;
+    m_shown = m_variants[rows.first().row()];
     showResult();
 }
 
-// Середня кількість вікон на тиждень у всіх груп і викладачів.
-QString GenerateDialog::windowsSummary() const {
-    const auto records = m_result.kept + m_result.lessons;
-    QHash<int, QList<ScheduleRecord>> groups, teachers;
-    for (const auto &r : records) {
-        groups[r.groupId] << r;
-        teachers[r.teacherId] << r;
-    }
-    const int cycle = Curriculum::weekCycle(records);
-    double groupWindows = 0, teacherWindows = 0;
-    for (int week = 1; week <= cycle; ++week) {
-        for (const auto &own : std::as_const(groups)) groupWindows += ScheduleAnalyzer::findGroupWindows(own, week).size();
-        for (const auto &own : std::as_const(teachers)) teacherWindows += ScheduleAnalyzer::findWindows(own, week).size();
-    }
-    return QString("Вікон на тиждень: у груп %1, у викладачів %2.")
-        .arg(Curriculum::pairsText(groupWindows / cycle), Curriculum::pairsText(teacherWindows / cycle));
-}
-
 void GenerateDialog::showResult() {
-    double unplaced = 0;
-    m_unplacedTable->setRowCount(static_cast<int>(m_result.unplaced.size()));
-    for (int row = 0; row < m_result.unplaced.size(); ++row) {
-        const auto &entry = m_result.unplaced[row];
-        unplaced += entry.pairsPerWeek;
+    const auto &result = m_shown.result;
+    m_unplacedTable->setRowCount(static_cast<int>(result.unplaced.size()));
+    for (int row = 0; row < result.unplaced.size(); ++row) {
+        const auto &entry = result.unplaced[row];
         PlanItem item;
-        for (const auto &candidate : std::as_const(m_input.plan)) {
+        for (const auto &candidate : std::as_const(m_shown.input.plan)) {
             if (candidate.id == entry.planId) item = candidate;
         }
         const QStringList cells = {groupLabel(item.groupNames.join(", "), item.subgroup), item.subjectName, item.teacherName,
                                    Curriculum::pairsText(entry.pairsPerWeek), entry.reason};
-        for (int c = 0; c < cells.size(); ++c) {
-            auto *cell = new QTableWidgetItem(cells[c]);
-            if (c == 3) cell->setTextAlignment(Qt::AlignCenter);
-            cell->setToolTip("<p>" + cells[c].toHtmlEscaped() + "</p>");
-            m_unplacedTable->setItem(row, c, cell);
-        }
+        for (int column = 0; column < cells.size(); ++column) setCell(m_unplacedTable, row, column, cells[column], column == 3);
     }
-    m_unplacedTable->setVisible(!m_result.unplaced.isEmpty());
-    const int tableHeight = m_unplacedTable->horizontalHeader()->sizeHint().height() + m_unplacedTable->verticalHeader()->length() + 2 * m_unplacedTable->frameWidth();
-    m_unplacedTable->setFixedHeight(qMin(170, tableHeight + 2));
+    m_unplacedTable->setVisible(!result.unplaced.isEmpty());
+    fitHeight(m_unplacedTable, 170);
 
-    m_writeBtn->setEnabled(!m_result.lessons.isEmpty());
+    m_writeBtn->setEnabled(!result.lessons.isEmpty());
     showGroup();
-    if (m_result.lessons.isEmpty() && m_result.unplaced.isEmpty()) {
-        m_summaryLabel->setText(m_input.rebuild ? QString("Усі пари плану закріплено, тому складати заново нічого.") : kAllPlaced);
+    if (result.lessons.isEmpty() && result.unplaced.isEmpty()) {
+        m_summaryLabel->setText(m_shown.input.rebuild ? QString("Усі пари плану закріплено, тому складати заново нічого.") : kAllPlaced);
         return;
     }
-    m_summaryLabel->setText(QString("Поставлено пар на тиждень: %1 з %2. ").arg(Curriculum::pairsText(m_result.placedPairs),
-                                                                              Curriculum::pairsText(m_result.placedPairs + unplaced))
-                            + windowsSummary());
-    const QString cycle = ScheduleAnalyzer::cycleChange(m_input.schedule, m_result.kept + m_result.lessons);
-    if (!cycle.isEmpty()) m_summaryLabel->setText(m_summaryLabel->text() + kNewLine + cycle);
+    QString text = QString("Показано варіант %1 з %2. Числа в таблиці - у середньому на тиждень. У розклад потрапить вибраний варіант.")
+                       .arg(m_variantsTable->currentRow() + 1).arg(m_variants.size());
+    const QString cycle = ScheduleAnalyzer::cycleChange(m_shown.input.schedule, result.kept + result.lessons);
+    if (!cycle.isEmpty()) text += kNewLine + cycle;
+    m_summaryLabel->setText(text);
 }
 
 void GenerateDialog::showGroup() {
     auto &db = DatabaseManager::instance();
     const int groupId = m_groupCombo->currentData().toInt();
     QList<ScheduleRecord> records;
-    for (const auto &r : m_result.kept + m_result.lessons) {
+    for (const auto &r : m_shown.result.kept + m_shown.result.lessons) {
         if (r.groupId == groupId) records << r;
     }
-    m_grid->setBells(db.getBellSchedule(), m_input.days, db.saturdayPeriod(), db.studyBreaks());
+    m_grid->setBells(db.getBellSchedule(), m_shown.input.days, db.saturdayPeriod(), db.studyBreaks());
     m_grid->showRecords(records, ViewMode::Group, ScheduleFilter(), true, 0);
 }
 
@@ -258,7 +308,7 @@ void GenerateDialog::onWriteClicked() {
     bool saved = false;
     {
         const UndoStep step("складання розкладу за планом");
-        saved = DatabaseManager::instance().replaceRecords(m_result.removedIds, m_result.lessons, error);
+        saved = DatabaseManager::instance().replaceRecords(m_shown.result.removedIds, m_shown.result.lessons, error);
     }
     if (saved) {
         accept();

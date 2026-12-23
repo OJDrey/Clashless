@@ -1,5 +1,6 @@
 #include "schedulegenerator.h"
 #include "curriculum.h"
+#include "scheduleanalysis.h"
 #include <QMap>
 #include <QtAlgorithms>
 #include <algorithm>
@@ -83,11 +84,11 @@ void ScheduleGenerator::prepare() {
 
     m_busy.assign(static_cast<size_t>(resources) * m_times * m_cycle, Free);
     m_dayPairs.assign(static_cast<size_t>(resources) * m_input.days * m_cycle, 0);
-    m_unwanted.assign(static_cast<size_t>(m_teachers) * m_times, false);
+    m_wishes.assign(static_cast<size_t>(m_teachers) * m_times, WishLevel::None);
     for (auto it = teachers.cbegin(); it != teachers.cend(); ++it) {
-        const BusyTimes wishes = m_input.wishes.value(it.key());
+        const TeacherWishes wishes = m_input.wishes.value(it.key());
         for (int time = 0; time < m_times; ++time)
-            m_unwanted[it.value() * m_times + time] = containsTime(wishes, time / m_pairs + 1, m_input.pairs[time % m_pairs]);
+            m_wishes[it.value() * m_times + time] = wishes.at(time / m_pairs + 1, m_input.pairs[time % m_pairs]);
     }
 
     for (const auto &r : m_kept) {
@@ -147,8 +148,8 @@ int ScheduleGenerator::dayCost(int resource, int day, quint64 pairs) const {
     return windows * GroupWindowCost + count * count + (count == 1 ? SinglePairCost : 0) + first + (day == MaxWeekDays - 1 ? count * SaturdayCost : 0);
 }
 
-int ScheduleGenerator::dayLoad(int stream, int day, int week) const {
-    return static_cast<int>(qPopulationCount(m_dayPairs[dayCell(stream, day, week)]));
+int ScheduleGenerator::dayLoad(int resource, int day, int week) const {
+    return static_cast<int>(qPopulationCount(m_dayPairs[dayCell(resource, day, week)]));
 }
 
 // Ставить пару на місце (sign = 1) або прибирає з нього (sign = -1), відразу перераховуючи загальну ціну.
@@ -169,7 +170,7 @@ void ScheduleGenerator::put(int unit, const Place &place, int sign) {
         for (int stream : item.streams) change(stream, week);
         m_busy[cell(item.rooms[place.room], place.time, week)] = sign > 0 ? unit : Free;
         m_cost += sign * item.roomCosts[place.room];
-        if (unwanted(item.teacher, place.time)) m_cost += sign * UnwantedTimeCost;
+        if (wish(item.teacher, place.time) == WishLevel::Unwanted) m_cost += sign * UnwantedTimeCost;
         int &sameDay = m_itemDays[(m_units[unit].item * m_input.days + day) * m_cycle + week];
         m_cost += sign * SameSubjectCost * (sign > 0 ? sameDay : sameDay - 1);
         sameDay += sign;
@@ -190,11 +191,31 @@ ScheduleGenerator::Place ScheduleGenerator::remove(int unit) {
     return old;
 }
 
+// Звільняє в дні групи чи викладача місце ще для однієї пари, додаючи зайві до ejected. Повертає false, якщо зрушити нічого.
+bool ScheduleGenerator::freeDay(int resource, int day, int week, int limit, std::vector<int> &ejected) const {
+    int load = dayLoad(resource, day, week) + 1;
+    if (load <= limit) return true;
+    std::vector<int> others;
+    for (int pair = 0; pair < m_pairs; ++pair) {
+        const int busy = m_busy[cell(resource, day * m_pairs + pair, week)];
+        if (busy < 0) continue;
+        if (std::find(ejected.begin(), ejected.end(), busy) != ejected.end()) --load;
+        else others.push_back(busy);
+    }
+    std::sort(others.begin(), others.end(), [this](int a, int b) { return m_units[a].ejected < m_units[b].ejected; });
+    for (int other : others) {
+        if (load <= limit) break;
+        ejected.push_back(other);
+        --load;
+    }
+    return load <= limit;
+}
+
 // Які пари заважають викладачеві та групам; аудиторію перевіряємо окремо. Повертає false, якщо їх не можна зрушити.
 bool ScheduleGenerator::conflicts(int unit, const Place &place, std::vector<int> &ejected) const {
     ejected.clear();
     const Item &item = m_items[m_units[unit].item];
-    if (!m_input.ignoreWishes && unwanted(item.teacher, place.time)) return false;
+    if (wish(item.teacher, place.time) == WishLevel::Busy) return false;
 
     const auto eject = [&ejected](int other) {
         if (std::find(ejected.begin(), ejected.end(), other) == ejected.end()) ejected.push_back(other);
@@ -215,23 +236,9 @@ bool ScheduleGenerator::conflicts(int unit, const Place &place, std::vector<int>
     for (int week = 0; week < m_cycle; ++week) {
         if (!covers(place, week)) continue;
         for (int stream : item.streams) {
-            int load = dayLoad(stream, day, week) + 1;
-            if (load <= m_input.maxPairsPerDay) continue;
-            std::vector<int> others;
-            for (int pair = 0; pair < m_pairs; ++pair) {
-                const int busy = m_busy[cell(stream, day * m_pairs + pair, week)];
-                if (busy < 0) continue;
-                if (std::find(ejected.begin(), ejected.end(), busy) != ejected.end()) --load;
-                else others.push_back(busy);
-            }
-            std::sort(others.begin(), others.end(), [this](int a, int b) { return m_units[a].ejected < m_units[b].ejected; });
-            for (int other : others) {
-                if (load <= m_input.maxPairsPerDay) break;
-                eject(other);
-                --load;
-            }
-            if (load > m_input.maxPairsPerDay) return false;
+            if (!freeDay(stream, day, week, m_input.maxPairsPerDay, ejected)) return false;
         }
+        if (m_input.maxTeacherPairsPerDay > 0 && !freeDay(item.teacher, day, week, m_input.maxTeacherPairsPerDay, ejected)) return false;
     }
     return true;
 }
@@ -262,7 +269,7 @@ int ScheduleGenerator::addedCost(const Item &item, const Place &place) const {
         if (!covers(place, week)) continue;
         add(item.teacher, week);
         for (int stream : item.streams) add(stream, week);
-        if (unwanted(item.teacher, place.time)) cost += UnwantedTimeCost;
+        if (wish(item.teacher, place.time) == WishLevel::Unwanted) cost += UnwantedTimeCost;
     }
     return cost;
 }
@@ -446,30 +453,34 @@ QString ScheduleGenerator::reasonFor(const Unit &unit) const {
     if (m_times == 0) return "розклад дзвінків порожній";
     if (item.rooms.empty()) return m_input.rooms.isEmpty() ? QString("у довіднику немає аудиторій") : QString("немає аудиторії на стільки студентів: %1").arg(item.students);
 
-    bool wanted = false, teacherFree = false, groupFree = false, dayFree = false, bothFree = false;
+    const int teacherLimit = m_input.maxTeacherPairsPerDay;
+    bool wanted = false, teacherFree = false, teacherDayFree = false, groupFree = false, dayFree = false, bothFree = false;
     for (int time = 0; time < m_times; ++time) {
-        const bool allowed = m_input.ignoreWishes || !unwanted(item.teacher, time);
+        const bool allowed = wish(item.teacher, time) != WishLevel::Busy;
         wanted = wanted || allowed;
         for (int week = unit.weekly ? 0 : 1; week <= (unit.weekly ? 0 : m_cycle); ++week) {
             const Place place{time, week, -1};
-            bool teacher = allowed, group = true, day = true;
+            bool teacher = allowed, teacherDay = true, group = true, day = true;
             for (int w = 0; w < m_cycle; ++w) {
                 if (!covers(place, w)) continue;
                 teacher = teacher && m_busy[cell(item.teacher, time, w)] == Free;
+                teacherDay = teacherDay && (teacherLimit == 0 || dayLoad(item.teacher, time / m_pairs, w) < teacherLimit);
                 for (int stream : item.streams) {
                     group = group && m_busy[cell(stream, time, w)] == Free;
                     day = day && dayLoad(stream, time / m_pairs, w) < m_input.maxPairsPerDay;
                 }
             }
             teacherFree = teacherFree || teacher;
+            teacherDayFree = teacherDayFree || (teacher && teacherDay);
             groupFree = groupFree || group;
             dayFree = dayFree || (group && day);
-            bothFree = bothFree || (teacher && group && day);
+            bothFree = bothFree || (teacher && teacherDay && group && day);
         }
     }
     const bool stream = m_input.plan[item.plan].groupIds.size() > 1;
-    if (!wanted) return "викладач просить не ставити пар у жоден час";
+    if (!wanted) return "за побажаннями викладач не може вести пари в жоден час";
     if (!teacherFree) return "у викладача не лишилося вільного часу";
+    if (!teacherDayFree) return QString("у вільні дні викладача вже досягнуто найбільшої кількості пар на день (%1)").arg(teacherLimit);
     if (!groupFree) return stream ? "у груп потоку немає спільного вільного часу" : "у групи не лишилося вільного часу";
     if (!dayFree) return QString("у вільні дні групи вже досягнуто найбільшої кількості пар на день (%1)").arg(m_input.maxPairsPerDay);
     if (!bothFree) return stream ? "вільний час викладача й груп потоку не збігається" : "вільний час викладача й групи не збігається";
@@ -515,7 +526,7 @@ GeneratorResult ScheduleGenerator::result() const {
         r.roomNumber = room.roomNumber;
         r.roomCapacity = room.capacity;
         r.groupNames = source.groupNames;
-        r.teacherUnavailable = unwanted(item.teacher, place.time);
+        r.wish = wish(item.teacher, place.time);
         for (int id : source.groupIds) {
             const GroupItem group = groups.value(id);
             r.groupId = id;
@@ -526,4 +537,28 @@ GeneratorResult ScheduleGenerator::result() const {
     }
     result.unplaced = unplaced.values();
     return result;
+}
+
+ScheduleQuality scheduleQuality(const GeneratorResult &result) {
+    const auto records = result.kept + result.lessons;
+    QHash<int, QList<ScheduleRecord>> groups, teachers;
+    for (const auto &r : records) {
+        groups[r.groupId] << r;
+        teachers[r.teacherId] << r;
+    }
+    const int cycle = Curriculum::weekCycle(records);
+    ScheduleQuality quality;
+    for (int week = 1; week <= cycle; ++week) {
+        for (const auto &own : std::as_const(groups)) quality.groupWindows += ScheduleAnalyzer::findGroupWindows(own, week).size();
+        for (const auto &own : std::as_const(teachers)) {
+            quality.teacherWindows += ScheduleAnalyzer::findWindows(own, week).size();
+            for (const auto &lesson : ScheduleAnalyzer::mergeStreams(own)) {
+                if (lesson.wish == WishLevel::Unwanted && ScheduleAnalyzer::occupies(lesson, week)) ++quality.unwantedPairs;
+            }
+        }
+    }
+    quality.groupWindows /= cycle;
+    quality.teacherWindows /= cycle;
+    quality.unwantedPairs /= cycle;
+    return quality;
 }

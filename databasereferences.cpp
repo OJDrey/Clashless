@@ -190,18 +190,18 @@ bool DatabaseManager::saveGroupSubjects(const GroupSubjects &subjects, QString &
     }, outErrorMessage);
 }
 
-BusyTimes DatabaseManager::getTeacherBusyTimes(int teacherId) {
-    BusyTimes times;
+TeacherWishes DatabaseManager::getTeacherWishes(int teacherId) {
+    TeacherWishes wishes;
     QSqlQuery query(m_db);
-    const bool prepared = query.prepare("SELECT day_of_week, pair_number FROM teacher_busy_times WHERE teacher_id = :id;");
+    const bool prepared = query.prepare("SELECT day_of_week, pair_number, unwanted FROM teacher_busy_times WHERE teacher_id = :id;");
     query.bindValue(":id", teacherId);
     if (prepared) query.exec();
-    while (query.next()) times.insert(qMakePair(query.value(0).toInt(), query.value(1).toInt()));
+    while (query.next()) (query.value(2).toBool() ? wishes.unwanted : wishes.busy).insert(qMakePair(query.value(0).toInt(), query.value(1).toInt()));
     checkRead(query);
-    return times;
+    return wishes;
 }
 
-bool DatabaseManager::saveTeacherBusyTimes(int teacherId, const BusyTimes &times, QString &outErrorMessage) {
+bool DatabaseManager::saveTeacherWishes(int teacherId, const TeacherWishes &wishes, QString &outErrorMessage) {
     if (!m_db.transaction()) {
         outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
         return false;
@@ -211,14 +211,19 @@ bool DatabaseManager::saveTeacherBusyTimes(int teacherId, const BusyTimes &times
     query.prepare("DELETE FROM teacher_busy_times WHERE teacher_id = :id;");
     query.bindValue(":id", teacherId);
     bool ok = query.exec();
-    if (ok) ok = query.prepare("INSERT INTO teacher_busy_times (teacher_id, day_of_week, pair_number) VALUES (:id, :day, :pair);");
-    for (const auto &time : times) {
-        if (!ok) break;
-        query.bindValue(":id", teacherId);
-        query.bindValue(":day", time.first);
-        query.bindValue(":pair", time.second);
-        ok = query.exec();
-    }
+    if (ok) ok = query.prepare("INSERT INTO teacher_busy_times (teacher_id, day_of_week, pair_number, unwanted) VALUES (:id, :day, :pair, :unwanted);");
+    const auto insert = [&](const BusyTimes &times, bool unwanted) {
+        for (const auto &time : times) {
+            if (!ok) return;
+            query.bindValue(":id", teacherId);
+            query.bindValue(":day", time.first);
+            query.bindValue(":pair", time.second);
+            query.bindValue(":unwanted", unwanted ? 1 : 0);
+            ok = query.exec();
+        }
+    };
+    insert(wishes.busy, false);
+    insert(wishes.unwanted - wishes.busy, true);
     if (!ok) outErrorMessage = "Помилка бази даних: " + query.lastError().text();
     if (ok && !m_db.commit()) {
         outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();

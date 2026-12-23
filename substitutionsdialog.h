@@ -36,7 +36,7 @@ private:
 
     int teacherId() const { return m_teacherCombo->currentData().toInt(); }
     NameCombo *substituteCombo(const DatedLesson &lesson, QWidget *parent);
-    void choose(int pair, int substituteId, const QString &name);
+    void choose(const DatedLesson &lesson, int substituteId, const QString &name);
     Changes changes() const;
     void updateState();
 
@@ -44,7 +44,7 @@ private:
     QList<Substitution> m_saved;
     QList<TeacherItem> m_teachers;
     QHash<int, QSet<int>> m_subjectTeachers;  // за предметом: хто його веде за розкладом або планом
-    QHash<int, BusyTimes> m_wishes;
+    QHash<int, TeacherWishes> m_wishes;
     QList<BellItem> m_bells;
     QDateEdit *m_dateEdit;
     QLabel *m_dayLabel;

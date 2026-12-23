@@ -3,6 +3,7 @@
 
 #include <QDialog>
 #include <QComboBox>
+#include <QDateEdit>
 #include <QLabel>
 #include <QTableWidget>
 #include <QPushButton>
@@ -10,6 +11,7 @@
 #include "databasemanager.h"
 #include "reportoutput.h"
 #include "scheduleanalysis.h"
+#include "studycalendar.h"
 
 class BarChartWidget : public QWidget {
     Q_OBJECT
@@ -46,11 +48,22 @@ private:
         int teacherId = 0;
         QString name;
         QString department;
-        ScheduleAnalyzer::Load load;
+        // Три числові стовпці таблиці: за розкладом це пари, години й вікна на тиждень, за період - проведені пари,
+        // проведені години й години за розкладом.
+        double values[3] = {0, 0, 0};
     };
+    static constexpr int ActualPeriod = -1;
+
+    bool isActual() const { return m_weekCombo->currentData().toInt() == ActualPeriod; }
+    QStringList headers() const;
+    QString periodText() const;
+    void fillMetrics();
 
     QComboBox *m_weekCombo;
     QComboBox *m_metricCombo;
+    QDateEdit *m_fromEdit;
+    QDateEdit *m_toEdit;
+    QWidget *m_periodPanel;
     Report report() const;
 
     QLabel *m_infoLabel;

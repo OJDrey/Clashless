@@ -52,6 +52,9 @@ struct BellItem {
     QString endTime;
 };
 
+// Чи зручний викладачеві час: у «не може» складання розкладу пар не ставить ніколи, а «небажано» займає, лише коли інакше розклад гірший.
+enum class WishLevel { None, Unwanted, Busy };
+
 struct ScheduleRecord {
     int id = 0;
     int groupId = 0;
@@ -73,7 +76,12 @@ struct ScheduleRecord {
 
     int students = 0;        // скільки студентів цієї групи на парі; 0, якщо невідомо
     int roomCapacity = 0;
-    bool teacherUnavailable = false;  // викладач просив не ставити пар у цей час
+    WishLevel wish = WishLevel::None;  // що викладач просив про цей час
+
+    // Лише для перегляду за датами: чим пара цього дня відрізняється від розкладу.
+    QString note;          // коротко, для картки: «заміна», «скасовано»
+    QString noteDetails;   // докладно, для підказки й друку
+    bool dropped = false;  // стоїть у розкладі тут, але цього дня її не буде
 };
 
 inline constexpr int MaxPlanPairs = 60;
@@ -99,7 +107,7 @@ struct PlanItem {
 inline bool sameLesson(const ScheduleRecord &a, const ScheduleRecord &b)
 {
     return a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType && a.subgroup == b.subgroup
-           && a.subjectId == b.subjectId && a.teacherId == b.teacherId && a.classroomId == b.classroomId;
+           && a.subjectId == b.subjectId && a.teacherId == b.teacherId && a.classroomId == b.classroomId && a.dropped == b.dropped;
 }
 
 inline constexpr int MaxSubgroup = 4;
@@ -122,7 +130,7 @@ inline int studentsOnLesson(int groupStudents, int subgroups, int subgroup)
     return (groupStudents + parts - 1) / parts;
 }
 
-// Час, коли викладач просить не ставити пар: день і номер пари; пара 0 означає весь день.
+// Дні й номери пар; пара 0 означає весь день.
 using BusyTimes = QSet<QPair<int, int>>;
 
 // Предмети, позначені для груп: за номером групи номери предметів.
@@ -132,6 +140,18 @@ inline bool containsTime(const BusyTimes &times, int day, int pair)
 {
     return times.contains(qMakePair(day, 0)) || times.contains(qMakePair(day, pair));
 }
+
+// Побажання викладача: коли він не може вести пари, а коли лише не хотів би.
+struct TeacherWishes {
+    BusyTimes busy;
+    BusyTimes unwanted;
+
+    WishLevel at(int day, int pair) const {
+        return containsTime(busy, day, pair) ? WishLevel::Busy : containsTime(unwanted, day, pair) ? WishLevel::Unwanted : WishLevel::None;
+    }
+    bool isEmpty() const { return busy.isEmpty() && unwanted.isEmpty(); }
+    bool operator==(const TeacherWishes &other) const { return busy == other.busy && unwanted == other.unwanted; }
+};
 
 // Заміна викладача на одну дату. Пару позначають дата, номер і викладач за розкладом, а не її запис у базі:
 // кожна зміна пари створює новий запис, і заміна зникала б разом зі старим.
@@ -143,6 +163,27 @@ struct Substitution {
 
     QString teacherName;
     QString substituteName;
+};
+
+// Разова зміна пари: її скасовано, перенесено або проведено в іншій аудиторії. Пару позначено так само, як у заміні.
+struct LessonChange {
+    QDate date;           // коли пара мала бути за розкладом
+    int pairNumber = 0;
+    int teacherId = 0;
+    QDate newDate;        // коли вона відбудеться; недійсна, якщо пару скасовано
+    int newPair = 0;
+    int classroomId = 0;  // 0 - аудиторія за розкладом
+
+    QString teacherName;
+    QString roomNumber;   // нової аудиторії
+    int roomCapacity = 0;
+
+    bool isCancelled() const { return date.isValid() && !newDate.isValid(); }
+    bool isMoved() const { return newDate.isValid() && (newDate != date || newPair != pairNumber); }
+    bool isSameLesson(const LessonChange &other) const { return date == other.date && pairNumber == other.pairNumber && teacherId == other.teacherId; }
+    bool isSameChange(const LessonChange &other) const {
+        return isSameLesson(other) && newDate == other.newDate && newPair == other.newPair && classroomId == other.classroomId;
+    }
 };
 
 enum class Entity { Group, Teacher, Classroom, Subject };
@@ -228,8 +269,13 @@ public:
     bool changeSubstitutions(const QList<Substitution> &saved, const QList<Substitution> &removed, QString &outErrorMessage);
     int countSubstitutions(int teacherId);  // де він за розкладом або замінює іншого; -1, якщо запит не вдався
 
-    BusyTimes getTeacherBusyTimes(int teacherId);
-    bool saveTeacherBusyTimes(int teacherId, const BusyTimes &times, QString &outErrorMessage);
+    QList<LessonChange> getLessonChanges();
+    // Так само разом або жодної. Наявна зміна тієї самої пари замінюється новою.
+    bool saveLessonChanges(const QList<LessonChange> &saved, const QList<LessonChange> &removed, QString &outErrorMessage);
+    int countLessonChanges(Entity entity, int id);  // для викладача чи нової аудиторії; -1, якщо запит не вдався
+
+    TeacherWishes getTeacherWishes(int teacherId);
+    bool saveTeacherWishes(int teacherId, const TeacherWishes &wishes, QString &outErrorMessage);
 
     int maxUsedPair();  // -1, якщо запит не вдався
     int maxWeekType();

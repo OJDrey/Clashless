@@ -149,7 +149,7 @@ QString ScheduleSite::html(const Page &page, const StudyCalendar &calendar) {
     html += "<footer><p>Пари без позначки відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й. Перший тиждень починається "
             + WeekCycle::mondayOf(calendar.semesterStart()).toString(kDateFormat) + ".</p>"
             + (end.isValid() ? "<p>Останній день семестру: " + end.toString(kDateFormat) + ".</p>" : QString())
-            + "<p>Це постійний розклад: замін викладачів, свят і канікул на сторінці немає.</p></footer>\n</main>\n";
+            + "<p>Це постійний розклад: замін викладачів, разових змін, свят і канікул на сторінці немає.</p></footer>\n</main>\n";
     return html + "<script>" + QString::fromUtf8(kScript) + "</script>\n</body>\n</html>\n";
 }
 

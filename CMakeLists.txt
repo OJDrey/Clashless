@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(Clashless VERSION 1.16.0 LANGUAGES CXX)
+project(Clashless VERSION 1.17.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -74,6 +74,8 @@ qt_add_executable(Clashless
     studycalendar.h studycalendar.cpp
     substitutionsdialog.h substitutionsdialog.cpp
     substitutionreportdialog.h substitutionreportdialog.cpp
+    lessonchangesdialog.h lessonchangesdialog.cpp
+    weekdialog.h weekdialog.cpp
     report.h report.cpp
     reportoutput.h reportoutput.cpp
     schedulesite.h schedulesite.cpp

@@ -49,6 +49,8 @@ private slots:
     void onOpenPlan();
     void onGenerateSchedule();
     void onOpenSubstitutions();
+    void onOpenLessonChanges();
+    void onOpenWeek();
     void onSetSemester();
     void onSetDaysOff();
     void onSetSaturdays();
@@ -85,6 +87,7 @@ private:
     void deleteLesson(int recordId);
     void togglePin(int recordId);
     void substituteTeacher(int recordId);
+    void changeLessonOnce(int recordId);
     EntryPreset presetForCell(int row, int column) const;
     void showGroup(int groupId);
     void afterUndo(UndoLog::Result result, const QString &message, const QString &error);
@@ -104,6 +107,7 @@ private:
     QLabel *m_dateLabel;
     QLabel *m_breakLabel;  // чому сьогодні немає пар
     QLabel *m_weekCaption;
+    QPushButton *m_datesBtn;
     QLabel *m_weekLabels[4];
     QLabel *m_readErrorLabel;
     QComboBox *m_modeCombo;

@@ -60,7 +60,7 @@ void EntityScheduleDialog::reload() {
     const auto bells = db.getBellSchedule();
     const int days = db.studyDays();
     const auto saturdays = db.saturdayPeriod();
-    const auto unavailable = m_mode == ViewMode::Teacher ? db.getTeacherBusyTimes(m_entityId) : BusyTimes();
+    const auto wishes = m_mode == ViewMode::Teacher ? db.getTeacherWishes(m_entityId) : TeacherWishes();
 
     const bool failed = !db.readError().isEmpty();
     ThemeManager::setRole(m_windowsLabel, failed ? "error" : "strong");
@@ -71,6 +71,6 @@ void EntityScheduleDialog::reload() {
 
     const bool windows = m_mode != ViewMode::Classroom;
     m_grid->setBells(bells, days, saturdays, db.studyBreaks());
-    m_grid->showRecords(records, m_mode, ScheduleFilter(), windows, week, unavailable);
+    m_grid->showRecords(records, m_mode, ScheduleFilter(), windows, week, wishes);
     m_windowsLabel->setText(windows ? QString("Вікон у розкладі: %1").arg(m_grid->windowsCount()) : QString());
 }

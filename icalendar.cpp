@@ -76,8 +76,9 @@ ICalendar::Result ICalendar::build(const StudyCalendar &calendar, const Owner &o
             }
 
             // Мітка не залежить від предмета й аудиторії: повторний імпорт після їх зміни оновлює подію, а не додає другу.
+            // Перенесена пара теж зберігає мітку свого місця в розкладі.
             // Підгрупа в ній лише для групи: дві підгрупи можуть мати пари водночас, а викладач має одну.
-            const QString base = QString("%1-%2-%3%4%5").arg(date.toString("yyyyMMdd")).arg(r.pairNumber).arg(ofTeacher ? 't' : 'g').arg(owner.id)
+            const QString base = QString("%1-%2-%3%4%5").arg(lesson.plannedDate().toString("yyyyMMdd")).arg(lesson.plannedPair()).arg(ofTeacher ? 't' : 'g').arg(owner.id)
                                      .arg(!ofTeacher && r.subgroup > 0 ? QString("-s%1").arg(r.subgroup) : QString());
             QString uid = base;
             for (int copy = 2; used.contains(uid); ++copy) uid = base + QString("-%1").arg(copy);
@@ -89,9 +90,12 @@ ICalendar::Result ICalendar::build(const StudyCalendar &calendar, const Owner &o
             if (ofTeacher) title += ", " + groups;
             else if (r.subgroup > 0) title += QString(" (%1 підгрупа)").arg(r.subgroup);
             if (replaced) title += " (заміна)";
+            if (lesson.isMoved()) title += " (перенесено)";
 
             QStringList details = {QString("%1 пара").arg(r.pairNumber), "Викладач: " + lesson.teacherName()};
             if (replaced) details << "Заміна, за розкладом: " + r.teacherName;
+            if (lesson.isMoved()) details << "Перенесено з " + lesson.plannedDate().toString("dd.MM.yyyy") + QString(", %1 пара").arg(lesson.plannedPair());
+            if (lesson.hasOtherRoom()) details << "За розкладом: ауд. " + lesson.plannedRoom;
             details << (isStream(r) ? "Групи: " : "Група: ") + groups;
 
             add("BEGIN:VEVENT");
@@ -105,6 +109,7 @@ ICalendar::Result ICalendar::build(const StudyCalendar &calendar, const Owner &o
             add("END:VEVENT");
             ++result.lessons;
             if (replaced) ++result.substitutions;
+            if (lesson.isChanged()) ++result.changed;
         }
     }
     add("END:VCALENDAR");

@@ -26,11 +26,14 @@ struct Report {
 };
 
 namespace SubstitutionReport {
-// Аркуш на дошку: хто й кого замінює цього дня. Замін, для яких у розкладі вже немає пари, на ньому немає.
+// Аркуш на дошку: хто й кого замінює цього дня, які пари скасовано, перенесено чи проведуть в іншій аудиторії.
+// Замін і змін, для яких у розкладі вже немає пари, на ньому немає.
 Report forDay(const StudyCalendar &calendar, const QList<BellItem> &bells, const QDate &date);
 // Список замін за датами разом із зауваженнями до тих, що розійшлися з розкладом.
 Report forList(const StudyCalendar &calendar, const QList<BellItem> &bells, const QList<Substitution> &list);
-// День, для якого найпевніше потрібен аркуш: найближчий після today із замінами, а якщо таких немає, то наступний.
+// Список разових змін пар; зауваження так само в окремому стовпці.
+Report forChanges(const StudyCalendar &calendar, const QList<BellItem> &bells, const QList<LessonChange> &list);
+// День, для якого найпевніше потрібен аркуш: найближчий після today із замінами чи змінами, а якщо таких немає, то наступний.
 QDate suggestedDay(const StudyCalendar &calendar, const QDate &today);
 }
 

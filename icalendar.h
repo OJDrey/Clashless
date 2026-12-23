@@ -21,6 +21,7 @@ struct Result {
     QByteArray data;
     int lessons = 0;
     int substitutions = 0;  // скільки з них проводить не той, хто за розкладом
+    int changed = 0;        // скільки перенесено або проведено в іншій аудиторії
     int withoutTime = 0;    // скільки пар пропущено, бо для них немає дзвінка
 };
 

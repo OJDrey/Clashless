@@ -168,7 +168,7 @@ QList<ScheduleRecord> AddEntryDialog::plannedRecords(const ScheduleRecord &lesso
     ScheduleRecord common = lesson;
     common.teacherName = m_teacherCombo->currentText();
     common.subjectName = m_subjectCombo->currentText();
-    common.teacherUnavailable = containsTime(db.getTeacherBusyTimes(lesson.teacherId), lesson.dayOfWeek, lesson.pairNumber);
+    common.wish = db.getTeacherWishes(lesson.teacherId).at(lesson.dayOfWeek, lesson.pairNumber);
     for (const auto &room : db.getClassrooms()) {
         if (room.id != lesson.classroomId) continue;
         common.roomNumber = room.roomNumber;

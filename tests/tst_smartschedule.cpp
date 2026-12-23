@@ -165,7 +165,7 @@ class TstSmartSchedule : public QObject {
         input.groups = db.getGroups();
         input.rooms = db.getClassrooms();
         for (const auto &bell : db.getBellSchedule()) input.pairs << bell.pairNumber;
-        for (const auto &teacher : db.getTeachers()) input.wishes.insert(teacher.id, db.getTeacherBusyTimes(teacher.id));
+        for (const auto &teacher : db.getTeachers()) input.wishes.insert(teacher.id, db.getTeacherWishes(teacher.id));
         return input;
     }
 
@@ -175,7 +175,19 @@ class TstSmartSchedule : public QObject {
         for (int pair : input.pairs) bells << BellItem{pair, "08:00", "09:00"};
         const auto all = result.kept + result.lessons;
         for (const auto &conflict : ScheduleAnalyzer::findConflicts(all, bells)) {
-            if (conflict.type != "Побажання" || !input.ignoreWishes) return conflict.description;
+            if (conflict.type != "Побажання") return conflict.description;
+        }
+        for (const auto &r : result.lessons) {
+            if (r.wish == WishLevel::Busy) return "викладач не може: " + r.teacherName;
+            if (r.wish != input.wishes.value(r.teacherId).at(r.dayOfWeek, r.pairNumber)) return QString("неправильна позначка побажання");
+        }
+        if (input.maxTeacherPairsPerDay > 0) {
+            QMap<QList<int>, int> load;
+            for (const auto &r : ScheduleAnalyzer::mergeStreams(all)) {
+                for (int week = 1; week <= 4; ++week) {
+                    if (ScheduleAnalyzer::occupies(r, week) && ++load[{r.teacherId, r.dayOfWeek, week}] > input.maxTeacherPairsPerDay) return "забагато пар на день: " + r.teacherName;
+                }
+            }
         }
         // Те, що показує вікно плану після запису, має збігатися зі звітом генератора.
         double missing = 0, reported = 0;
@@ -1739,9 +1751,10 @@ private slots:
     void T91_teacherWishes() {
         QString err;
         const BusyTimes times = {{1, 2}, {3, 0}};
-        QVERIFY2(db.saveTeacherBusyTimes(1, times, err), qPrintable(err));
-        QCOMPARE(db.getTeacherBusyTimes(1), times);
-        QVERIFY(db.getTeacherBusyTimes(2).isEmpty());
+        QVERIFY2(db.saveTeacherWishes(1, {times, {}}, err), qPrintable(err));
+        QCOMPARE(db.getTeacherWishes(1).busy, times);
+        QVERIFY(db.getTeacherWishes(1).unwanted.isEmpty());
+        QVERIFY(db.getTeacherWishes(2).isEmpty());
         QVERIFY(containsTime(times, 1, 2) && !containsTime(times, 1, 1) && containsTime(times, 3, 5));
 
         QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));
@@ -1754,31 +1767,33 @@ private slots:
         QCOMPARE(found.size(), 2);
         QVERIFY(found[0].remark && found[1].remark);
         QCOMPARE(found[0].type, QString("Побажання"));
-        QCOMPARE(found[1].description, QString("Марцюк О. В. просить не ставити пари в цей час (потік КІ-106, КН-223)."));
+        QCOMPARE(found[1].description, QString("Марцюк О. В. не може вести пари в цей час (потік КІ-106, КН-223)."));
 
         // Зміна дзвінків побажань не чіпає, а нова пара недоступного дня теж недоступна.
         auto bells = db.getBellSchedule();
         bells.append(BellItem{6, "16:40", "18:00"});
         QVERIFY2(db.updateBellSchedule(bells, err), qPrintable(err));
-        QCOMPARE(db.getTeacherBusyTimes(1), times);
+        QCOMPARE(db.getTeacherWishes(1).busy, times);
+        QVERIFY(db.getTeacherWishes(1).unwanted.isEmpty());
         QVERIFY(db.addScheduleRecord(rec(3, 1, 3, 3, 6), err));
-        QVERIFY(db.getScheduleForGroup(3).first().teacherUnavailable);
+        QCOMPARE(db.getScheduleForGroup(3).first().wish, WishLevel::Busy);
 
         // Невдалий запис лишає попередні побажання.
-        QVERIFY(!db.saveTeacherBusyTimes(1, {{2, 1}, {9, 1}}, err));
+        QVERIFY(!db.saveTeacherWishes(1, {{{2, 1}, {9, 1}}, {}}, err));
         QVERIFY(!err.isEmpty());
-        QCOMPARE(db.getTeacherBusyTimes(1), times);
-        QVERIFY(!db.saveTeacherBusyTimes(777, {{2, 1}}, err));
+        QCOMPARE(db.getTeacherWishes(1).busy, times);
+        QVERIFY(db.getTeacherWishes(1).unwanted.isEmpty());
+        QVERIFY(!db.saveTeacherWishes(777, {{{2, 1}}, {}}, err));
 
-        QVERIFY(db.saveTeacherBusyTimes(1, {}, err));
-        QVERIFY(db.getTeacherBusyTimes(1).isEmpty());
-        QVERIFY(db.saveTeacherBusyTimes(1, times, err));
+        QVERIFY(db.saveTeacherWishes(1, {}, err));
+        QVERIFY(db.getTeacherWishes(1).isEmpty());
+        QVERIFY(db.saveTeacherWishes(1, {times, {}}, err));
         QVERIFY(db.deleteEntity(Entity::Teacher, 1, err));
         QCOMPARE(count("SELECT COUNT(*) FROM teacher_busy_times"), 0);
 
         QCOMPARE(count("DROP TABLE teacher_busy_times"), -1);
         db.clearReadError();
-        db.getTeacherBusyTimes(1);
+        db.getTeacherWishes(1);
         QVERIFY(!db.readError().isEmpty());
     }
     void T92_subgroupIsShown() {
@@ -1855,8 +1870,8 @@ private slots:
         const QString backup = m_dir.filePath("v1110-backup.db");
         QVERIFY2(db.backupTo(backup, err), qPrintable(err));
 
-        // Оновлена таблиця має ще стовпець закріплення, для всіх пар порожній.
-        const QString after = QString(before).replace(QRegularExpression("^(schedule\\|.*)$", QRegularExpression::MultilineOption), "\\1|0");
+        // Оновлені таблиці мають ще стовпці закріплення й рівня побажання, для всіх рядків нульові.
+        const QString after = QString(before).replace(QRegularExpression("^((schedule|teacher_busy_times)\\|.*)$", QRegularExpression::MultilineOption), "\\1|0");
         const auto check = [&] {
             QCOMPARE(dump(), after);
             QCOMPARE(count("PRAGMA foreign_keys"), 1);
@@ -1867,7 +1882,7 @@ private slots:
             QVERIFY2(db.addScheduleRecord(rec(1, 1, 1, 6, 1), err), qPrintable(err));
             QCOMPARE(count("SELECT MAX(id) FROM schedule"), 12);
             QCOMPARE(db.studyDays(), 6);
-            QVERIFY2(db.saveTeacherBusyTimes(1, {{6, 0}}, err), qPrintable(err));
+            QVERIFY2(db.saveTeacherWishes(1, {{{6, 0}}, {}}, err), qPrintable(err));
             QVERIFY(!db.addScheduleRecord(rec(1, 1, 1, 7, 1), err));
             QVERIFY(!db.addScheduleRecord(rec(2, 1, 2, 6, 1), err));
             QVERIFY(db.deleteEntity(Entity::Teacher, 1, err));
@@ -1940,8 +1955,8 @@ private slots:
             [&] { const auto old = db.getScheduleForGroup(1); QList<int> ids;
                   for (const auto &r : db.getLessonRecords(old.first())) ids << r.id;
                   return db.saveLesson(rec(0, 1, 3, 2, 3), {1, 2, 3}, ids, err); },
-            [&] { return db.saveTeacherBusyTimes(1, {{1, 1}, {2, 0}}, err); },
-            [&] { return db.saveTeacherBusyTimes(1, {{1, 1}, {3, 0}}, err); },
+            [&] { return db.saveTeacherWishes(1, {{{1, 1}, {2, 0}}, {}}, err); },
+            [&] { return db.saveTeacherWishes(1, {{{1, 1}, {3, 0}}, {}}, err); },
             [&] { auto bells = db.getBellSchedule(); bells.append(BellItem{6, "16:40", "18:00"}); bells[0].startTime = "08:00";
                   return db.updateBellSchedule(bells, err); },
             [&] { return db.deleteEntity(Entity::Teacher, 1, err); },
@@ -2317,7 +2332,7 @@ private slots:
         QVERIFY(db.saveGroup(1, "КІ-106", 24, err) && db.saveGroup(2, "КН-223", 14, err) && db.saveGroup(3, "КІ-405", 20, err));
         QVERIFY(db.saveTeacher(0, "Третій Т. Т.", "", err));
         // Викладач 2 просить вільний понеділок і перші пари вівторка.
-        QVERIFY(db.saveTeacherBusyTimes(2, {{1, 0}, {2, 1}}, err));
+        QVERIFY(db.saveTeacherWishes(2, {{{1, 0}, {2, 1}}, {}}, err));
         QVERIFY(db.saveLesson(rec(0, 1, 1, 2, 2), {1}, {}, err));  // пара поза планом лишається на місці
         const QList<PlanItem> plan = {
             planItem({1, 2}, 1, 1, 4), planItem({1}, 1, 1, 2, 3, 1), planItem({1}, 1, 1, 2, 3, 2), planItem({3}, 1, 1, 3),
@@ -2384,10 +2399,10 @@ private slots:
         input = generatorInput();
         BusyTimes all;
         for (int day = 1; day <= 5; ++day) all.insert({day, 0});
-        input.wishes[1] = all;
-        QCOMPARE(reasonOf(input), QString("22 | викладач просить не ставити пар у жоден час"));
+        input.wishes[1] = {all, {}};
+        QCOMPARE(reasonOf(input), QString("22 | за побажаннями викладач не може вести пари в жоден час"));
         input.maxPairsPerDay = 5;
-        input.ignoreWishes = true;
+        input.wishes[1] = {{}, all};
         QCOMPARE(reasonOf(input), QString());
 
         // Один викладач на дві групи: 26 пар на 25 місць.
@@ -2495,7 +2510,7 @@ private slots:
         for (int pair = 1; pair <= 5; ++pair) input.pairs << pair;
         for (int i = 1; i <= 20; ++i) input.groups << GroupItem{i, QString("Група %1").arg(i), 18 + i % 10, 0};
         for (int i = 1; i <= 25; ++i) input.rooms << ClassroomItem{i, QString::number(100 + i), i <= 5 ? 120 : i <= 10 ? 15 : 30};
-        for (int i = 1; i <= 30; ++i) input.wishes.insert(i, {{1 + i % 5, 0}});
+        for (int i = 1; i <= 30; ++i) input.wishes.insert(i, TeacherWishes{{{1 + i % 5, 0}}, {}});
         const auto add = [&input](const QList<int> &groups, int subject, int pairs, int subgroup) {
             PlanItem item = planItem(groups, subject, 1 + (subject * 7 + groups.first()) % 30, pairs, 0, subgroup);
             item.id = static_cast<int>(input.plan.size()) + 1;
@@ -3548,6 +3563,424 @@ private slots:
         }
         QCOMPARE(ids.size(), ThemePalette::all().size());
         QCOMPARE(names.size(), ThemePalette::all().size());
+    }
+    void T130_lessonChangesAreStoredAndUndone() {
+        QString err;
+        const QDate day(2026, 9, 14);
+        const auto change = [](const QDate &date, int pair, int teacher, const QDate &newDate, int newPair, int room) {
+            LessonChange c;
+            c.date = date; c.pairNumber = pair; c.teacherId = teacher; c.newDate = newDate; c.newPair = newPair; c.classroomId = room;
+            return c;
+        };
+        const auto text = [this] {
+            QStringList lines;
+            for (const auto &c : db.getLessonChanges())
+                lines << QString("%1|%2|%3>%4|%5|%6").arg(c.date.toString(Qt::ISODate)).arg(c.pairNumber).arg(c.teacherId)
+                             .arg(c.isCancelled() ? "-" : c.newDate.toString(Qt::ISODate)).arg(c.newPair).arg(c.roomNumber);
+            return lines;
+        };
+        const LessonChange cancelled = change(day, 2, 1, QDate(), 0, 0), moved = change(day, 1, 1, day.addDays(1), 3, 0), room = change(day, 1, 2, day, 1, 3);
+        QVERIFY(cancelled.isCancelled() && !cancelled.isMoved());
+        QVERIFY(moved.isMoved() && !moved.isCancelled() && !room.isMoved() && !room.isCancelled());
+        QVERIFY(!LessonChange().isCancelled() && !LessonChange().isMoved());
+
+        const QString before = dump();
+        {
+            const UndoStep step("зміни");
+            QVERIFY2(db.saveLessonChanges({cancelled, moved, room}, {}, err), qPrintable(err));
+        }
+        const QStringList all = {"2026-09-14|1|2>2026-09-14|1|312", "2026-09-14|1|1>2026-09-15|3|", "2026-09-14|2|1>-|0|"};
+        QCOMPARE(text(), all);
+        const QString full = dump();
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), before);
+        QCOMPARE(db.undoLog().redo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), full);
+
+        // Нова зміна тієї самої пари стає на місце старої, а невдалий запис не лишає жодної.
+        QVERIFY(db.saveLessonChanges({change(day, 1, 1, day, 4, 2)}, {cancelled}, err));
+        QCOMPARE(text(), QStringList({"2026-09-14|1|2>2026-09-14|1|312", "2026-09-14|1|1>2026-09-14|4|204"}));
+        const QString saved = dump();
+        QVERIFY(!db.saveLessonChanges({cancelled, change(day, 5, 777, QDate(), 0, 0)}, {}, err));
+        QVERIFY(!db.saveLessonChanges({cancelled, change(day, 5, 1, day, 0, 0)}, {}, err));  // дата без пари
+        QVERIFY(!db.saveLessonChanges({change(day, 5, 1, QDate(), 0, 2)}, {}, err));         // скасовано, але з аудиторією
+        QCOMPARE(dump(), saved);
+
+        // Зміна зникає разом із викладачем або новою аудиторією, і про це можна сказати заздалегідь.
+        QCOMPARE(db.countLessonChanges(Entity::Teacher, 1), 1);
+        QCOMPARE(db.countLessonChanges(Entity::Classroom, 3), 1);
+        QCOMPARE(db.countLessonChanges(Entity::Classroom, 1), 0);
+        QCOMPARE(db.countLessonChanges(Entity::Group, 1), 0);
+        QVERIFY(db.deleteEntity(Entity::Classroom, 3, err) && db.deleteEntity(Entity::Teacher, 1, err));
+        QVERIFY(db.getLessonChanges().isEmpty());
+
+        const QString backup = m_dir.filePath("changes.db");
+        QVERIFY(db.saveLessonChanges({change(day, 2, 2, QDate(), 0, 0)}, {}, err));
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+        QVERIFY(db.saveLessonChanges({}, db.getLessonChanges(), err));
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        QCOMPARE(text(), QStringList({"2026-09-14|2|2>-|0|"}));
+
+        QCOMPARE(count("DROP TABLE lesson_changes"), -1);
+        db.clearReadError();
+        db.getLessonChanges();
+        QVERIFY(!db.readError().isEmpty());
+        QCOMPARE(db.countLessonChanges(Entity::Teacher, 1), -1);
+    }
+    void T131_changedLessonsByDate() {
+        QString err;
+        QVERIFY(db.saveGroup(1, "КІ-106", 24, err) && db.saveGroup(2, "КН-223", 14, err));
+        QVERIFY(db.saveTeacher(0, "Третій Т. Т.", QString(), err));
+        const QDate start(2026, 9, 7), monday(2026, 9, 14), tuesday(2026, 9, 15), holiday(2026, 9, 17), sunday(2026, 9, 20);
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));          // понеділок, 1 пара
+        QVERIFY(db.saveLesson(rec(0, 2, 2, 1, 2), {1, 2}, {}, err));     // потік, 2 пара
+        QVERIFY(db.addScheduleRecord(rec(2, 1, 1, 2, 3), err));          // вівторок, 3 пара
+        QVERIFY(db.addScheduleRecord(rec(3, 3, 1, 2, 4), err));          // вівторок, 4 пара
+        QVERIFY(db.addScheduleRecord(rec(1, 3, 3, 4, 1), err));          // четвер, свято
+        const StudyBreaks breaks{QDate(2026, 12, 20), {{holiday, holiday, "Свято"}}};
+        const auto change = [this](const QDate &date, int pair, int teacher, const QDate &newDate = QDate(), int newPair = 0, int room = 0) {
+            LessonChange c;
+            c.date = date; c.pairNumber = pair; c.teacherId = teacher; c.newDate = newDate; c.newPair = newPair; c.classroomId = room;
+            c.teacherName = QString("Викладач %1").arg(teacher);
+            for (const auto &item : db.getClassrooms()) {
+                if (item.id != room) continue;
+                c.roomNumber = item.roomNumber;
+                c.roomCapacity = item.capacity;
+            }
+            return c;
+        };
+        StudyCalendar calendar(start, {}, db.getAllScheduleRecords(), {}, breaks);
+        const auto lessons = [&calendar](const QDate &date) {
+            QStringList list;
+            for (const auto &l : calendar.lessonsOn(date))
+                list << QString("%1:%2@%3").arg(l.record.pairNumber).arg(l.teacherId()).arg(l.record.roomNumber) + (l.groupIds.size() > 1 ? "+" : "");
+            return list;
+        };
+        QCOMPARE(lessons(monday), QStringList({"1:1@201", "2:2@204+"}));
+        QCOMPARE(calendar.lessonsOn(monday)[1].students, 38);
+
+        // Скасована пара зникає лише цього дня.
+        calendar.setChanges({change(monday, 1, 1)});
+        QCOMPARE(lessons(monday), QStringList({"2:2@204+"}));
+        QCOMPARE(lessons(monday.addDays(7)), QStringList({"1:1@201", "2:2@204+"}));
+        QVERIFY(calendar.busyReason(1, monday, 1).isEmpty());
+        QCOMPARE(calendar.nextDate(db.getScheduleForTeacher(1).first(), monday), monday.addDays(7));
+        QCOMPARE(calendar.problem(calendar.changes().first()), QString());
+
+        // Перенесена разом із заміною: заміну записано за місцем у розкладі, а веде пару замінник у новий час.
+        const LessonChange moved = change(monday, 1, 1, tuesday, 1, 3);
+        const Substitution cover{monday, 1, 1, 3, "Перший", "Третій"};
+        calendar.setChanges({moved});
+        calendar.setSubstitutions({cover});
+        QCOMPARE(lessons(monday), QStringList({"2:2@204+"}));
+        QCOMPARE(lessons(tuesday), QStringList({"1:3@312", "3:1@201", "4:3@201"}));
+        const DatedLesson lesson = calendar.lessonsOn(tuesday).first();
+        QVERIFY(lesson.isMoved() && lesson.hasOtherRoom() && lesson.plannedDate() == monday && lesson.plannedPair() == 1);
+        QCOMPARE(lesson.record.dayOfWeek, 2);
+        QCOMPARE(lesson.plannedRoom, QString("201"));
+        QCOMPARE(calendar.problem(moved) + calendar.problem(cover), QString());
+        QCOMPARE(calendar.lessonsOf(cover).size(), 1);
+        QVERIFY(calendar.busyReason(3, tuesday, 1).contains("замінює"));
+        QVERIFY(calendar.busyReason(2, tuesday, 1).isEmpty() && calendar.busyReason(2, lesson).isEmpty());
+        QCOMPARE(calendar.nextLessonDate(1, monday), tuesday);
+        // Замінник у новий час веде свою пару.
+        calendar.setChanges({change(monday, 1, 1, tuesday, 4, 3)});
+        QVERIFY(calendar.problem(cover).contains("свою пару"));
+        QVERIFY(calendar.problem(calendar.changes().first()).contains("Третій у цей час веде іншу пару"));
+        calendar.setChanges({change(monday, 1, 1)});
+        QVERIFY(calendar.problem(cover).contains("скасовано"));
+        calendar.setSubstitutions({});
+
+        // Накладки: викладач, група з потоку, аудиторія; замала аудиторія та інша підгрупа не заважають.
+        const auto problem = [&calendar](const LessonChange &c) {
+            calendar.setChanges({c});
+            return calendar.problem(c);
+        };
+        QVERIFY(problem(change(monday, 1, 1, tuesday, 3)).contains("веде іншу пару"));
+        QVERIFY(problem(change(monday, 1, 1, monday, 2)).contains("КІ-106 у цей час має іншу пару"));
+        QVERIFY(problem(change(monday, 2, 2, monday, 1)).contains("Група потоку"));
+        QVERIFY(problem(change(monday, 1, 1, tuesday, 4)).contains("Аудиторія 201"));
+        QCOMPARE(problem(change(monday, 1, 1, tuesday, 4, 2)), QString());
+        QCOMPARE(problem(change(monday, 1, 1, monday, 1, 2)), QString());
+        // Дати, коли пар не буває. Суботу для відпрацювання вибрати можна.
+        QVERIFY(problem(change(monday, 1, 1, sunday, 1)).contains("неділя"));
+        QVERIFY(problem(change(monday, 1, 1, holiday, 1)).contains("Свято"));
+        QVERIFY(problem(change(monday, 1, 1, QDate(2026, 12, 21), 1)).contains("закінчився"));
+        QVERIFY(problem(change(monday, 1, 1, start.addDays(-1), 1)).contains("починається"));
+        QCOMPARE(problem(change(monday, 1, 1, sunday.addDays(-1), 1)), QString());
+        QCOMPARE(lessons(sunday.addDays(-1)), QStringList({"1:1@201"}));
+        // Пари, якої в розкладі вже немає, не буде й у новий час.
+        QVERIFY(problem(change(monday, 5, 1, tuesday, 1)).contains("вже немає"));
+        QCOMPARE(lessons(tuesday), QStringList({"3:1@201", "4:3@201"}));
+
+        // Пару, що випала на свято, можна перенести, хоч того дня пар і немає.
+        QVERIFY(calendar.lessonsOn(holiday).isEmpty());
+        QCOMPARE(calendar.scheduledOn(holiday).size(), 1);
+        QCOMPARE(problem(change(holiday, 1, 3, sunday.addDays(-1), 2)), QString());
+        QCOMPARE(lessons(sunday.addDays(-1)), QStringList({"2:3@312"}));
+
+        // Звільнений час зайняла інша пара: без першої зміни вони збіглися б.
+        const LessonChange away = change(monday, 1, 1, sunday.addDays(-1), 1), instead = change(monday, 2, 2, monday, 1);
+        calendar.setChanges({away, instead});
+        QCOMPARE(calendar.problem(away) + calendar.problem(instead), QString());
+        calendar.setChanges({instead});
+        QVERIFY(!calendar.clash(calendar.heldLessons(away).first()).isEmpty());
+    }
+    void T132_changedLessonsInReportsAndCalendar() {
+        QString err;
+        QVERIFY(db.saveTeacher(0, "Третій Т. Т.", QString(), err));
+        const QDate start(2026, 9, 7), monday(2026, 9, 14), tuesday(2026, 9, 15);
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err) && db.addScheduleRecord(rec(1, 2, 2, 1, 2), err) && db.addScheduleRecord(rec(1, 3, 1, 1, 3), err));
+        LessonChange cancelled, moved, room;
+        cancelled.date = moved.date = room.date = monday;
+        cancelled.pairNumber = 1; cancelled.teacherId = 1;
+        moved.pairNumber = 2; moved.teacherId = 2; moved.newDate = tuesday; moved.newPair = 4;
+        room.pairNumber = 3; room.teacherId = 3; room.newDate = monday; room.newPair = 3; room.classroomId = 3; room.roomNumber = "312";
+        const StudyCalendar calendar(start, {}, db.getAllScheduleRecords(), {}, {}, {cancelled, moved, room});
+
+        const auto bells = db.getBellSchedule();
+        const Report sheet = SubstitutionReport::forDay(calendar, bells, monday);
+        QCOMPARE(sheet.title, QString("Зміни в розкладі на 14.09.2026"));
+        QCOMPARE(sheet.headers.last(), QString("Зміна"));
+        QStringList changes;
+        for (const auto &row : sheet.rows) {
+            QCOMPARE(row.size(), sheet.headers.size());
+            changes << row[3] + ": " + row.last();
+        }
+        QCOMPARE(changes, QStringList({"201: скасовано", "204: перенесено на 15.09.2026, 4 пара", "312: замість ауд. 201"}));
+        const Report next = SubstitutionReport::forDay(calendar, bells, tuesday);
+        QCOMPARE(next.rows.size(), 1);
+        QCOMPARE(next.rows.first().last(), QString("перенесено з 14.09.2026, 2 пара"));
+        QCOMPARE(SubstitutionReport::suggestedDay(calendar, monday), tuesday);
+        QCOMPARE(SubstitutionReport::suggestedDay(calendar, start), monday);
+
+        LessonChange lost = cancelled;
+        lost.pairNumber = 5;
+        const Report list = SubstitutionReport::forChanges(calendar, bells, {cancelled, moved, room, lost});
+        QCOMPARE(list.rows.size(), 4);
+        QCOMPARE(list.headers.last(), QString("Зауваження"));
+        QCOMPARE(list.rows[2][5], QString("в ауд. 312 замість 201"));
+        QVERIFY(list.rows[0].last().isEmpty() && list.rows[3].last().contains("вже немає"));
+        QCOMPARE(SubstitutionReport::forChanges(calendar, bells, {cancelled}).headers.size(), 6);
+        QVERIFY(SubstitutionReport::forChanges(calendar, bells, {}).rows.isEmpty());
+
+        // У календарі скасованої пари немає, а перенесена зберігає мітку: повторний імпорт пересуває ту саму подію.
+        const QDateTime now(QDate(2026, 9, 1), QTime(12, 0), QTimeZone::utc());
+        const auto uids = [&](const StudyCalendar &source) {
+            const QString text = QString::fromUtf8(QByteArray(ICalendar::build(source, {ViewMode::Group, 1, "КІ-106", 0}, monday, tuesday, bells,
+                                                                               ICalendar::zone(), now).data).replace("\r\n ", ""));
+            QStringList list = text.split("\r\n");
+            list.removeIf([](const QString &line) { return !line.startsWith("UID:"); });
+            std::sort(list.begin(), list.end());
+            return list;
+        };
+        auto plain = uids(StudyCalendar(start, {}, db.getAllScheduleRecords(), {}));
+        QCOMPARE(plain.size(), 3);
+        plain.removeFirst();
+        QCOMPARE(uids(calendar), plain);
+        const auto result = ICalendar::build(calendar, {ViewMode::Group, 1, "КІ-106", 0}, monday, tuesday, bells, ICalendar::zone(), now);
+        QCOMPARE(result.lessons, 2);
+        QCOMPARE(result.changed, 2);
+        const QString text = QString::fromUtf8(QByteArray(result.data).replace("\r\n ", ""));
+        QVERIFY(text.contains("(перенесено)") && text.contains("Перенесено з 14.09.2026\\, 2 пара") && text.contains("DTSTART:20260915T103000Z"));
+        QVERIFY(text.contains("LOCATION:ауд. 312") && text.contains("За розкладом: ауд. 201"));
+    }
+    void T133_weekByDates() {
+        QString err;
+        QVERIFY(db.saveTeacher(0, "Третій Т. Т.", QString(), err));
+        const QDate start(2026, 9, 7), monday(2026, 9, 14), tuesday(2026, 9, 15), holiday(2026, 9, 16);
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err) && db.addScheduleRecord(rec(1, 2, 2, 1, 2), err) && db.addScheduleRecord(rec(1, 1, 1, 1, 3, 2), err)
+                && db.addScheduleRecord(rec(1, 1, 1, 3, 1), err));
+        const auto change = [](int pair, int teacher, const QDate &date = QDate(), int newPair = 0, int room = 0) {
+            LessonChange c;
+            c.date = QDate(2026, 9, 14); c.pairNumber = pair; c.teacherId = teacher; c.newDate = date; c.newPair = newPair; c.classroomId = room;
+            if (room > 0) c.roomNumber = "312";
+            return c;
+        };
+        StudyCalendar calendar(start, {}, db.getAllScheduleRecords(), {{monday, 1, 1, 3, "Перший", "Третій"}}, {QDate(), {{holiday, holiday, "Свято"}}},
+                               {change(2, 2), change(3, 1, tuesday, 4, 3)});
+        const auto shown = [&calendar](const QDate &date, Entity entity, int id) {
+            QStringList list;
+            for (const auto &item : calendar.shownOn(date, entity, id)) {
+                const auto &r = item.record;
+                list << QString("%1%2 %3 %4 [%5] %6").arg(r.dropped ? "-" : "").arg(r.pairNumber).arg(r.teacherId).arg(r.roomNumber, r.note, r.noteDetails);
+            }
+            return list;
+        };
+        QCOMPARE(shown(monday, Entity::Group, 1), QStringList({"1 3 201 [заміна] заміна, за розкладом Марцюк О. В.", "-2 2 204 [скасовано] скасовано",
+                                                               "-3 1 201 [перенесено] перенесено на 15.09.2026, 4 пара, ауд. 312"}));
+        QCOMPARE(shown(tuesday, Entity::Group, 1), QStringList({"4 1 312 [перенесено, інша ауд.] перенесено з 14.09, 3 пара; за розкладом ауд. 201"}));
+        QVERIFY(shown(monday, Entity::Group, 2).isEmpty());
+        // Викладач бачить і пару, яку веде замість нього інший, а той - її ж як свою.
+        QCOMPARE(shown(monday, Entity::Teacher, 1), QStringList({"-1 1 201 [заміна] цього дня веде Третій", "-3 1 201 [перенесено] перенесено на 15.09.2026, 4 пара, ауд. 312"}));
+        QCOMPARE(shown(monday, Entity::Teacher, 3).size(), 1);
+        QCOMPARE(shown(tuesday, Entity::Classroom, 3).size(), 1);
+        QCOMPARE(shown(tuesday, Entity::Classroom, 1), QStringList());
+        QCOMPARE(shown(holiday, Entity::Group, 1), QStringList());
+
+        // Інша аудиторія того самого дня: у старій пара позначена, у новій звичайна.
+        calendar.setChanges({change(1, 1, monday, 1, 3)});
+        QCOMPARE(shown(monday, Entity::Classroom, 1).last(), QString("-1 1 201 [інша ауд.] цього дня в ауд. 312"));
+        QVERIFY(!shown(monday, Entity::Classroom, 3).first().startsWith("-"));
+
+        // Перенесення в той самий день.
+        calendar.setChanges({change(2, 2, monday, 5)});
+        QCOMPARE(shown(monday, Entity::Teacher, 2), QStringList({"5 2 204 [перенесено] перенесено з 2 пари", "-2 2 204 [перенесено] перенесено на 5 пару"}));
+
+        // Картки, підказка й друк; дати й свято в заголовках.
+        ScheduleGrid grid;
+        const StudyBreaks breaks{QDate(), {{holiday, holiday, "Свято"}}};
+        grid.setBells(db.getBellSchedule(), 5, {}, breaks);
+        grid.setWeek(monday);
+        QCOMPARE(grid.horizontalHeaderItem(0)->text(), QString("Понеділок, 14.09"));
+        QCOMPARE(grid.horizontalHeaderItem(2)->text(), QString("Середа, 16.09") + QChar(kNewLine) + "Свято");
+        QList<ScheduleRecord> records;
+        for (const auto &item : calendar.shownOn(monday, Entity::Group, 1)) {
+            records << item.record;
+            records.last().id = static_cast<int>(records.size());
+        }
+        grid.showRecords(records, ViewMode::Group, ScheduleFilter(), false, 0);
+        QCOMPARE(grid.recordIdsAt(4, 0), QVariantList({3}));
+        QVERIFY(grid.recordLabelsAt(4, 0).first().endsWith("| перенесено з 2 пари"));
+        QCOMPARE(cardTag(records[2]), QString("перенесено"));
+        const QString page = ScheduleHtml::page("Група", "Тиждень", db.getBellSchedule(), records, ViewMode::Group, 5, {}, ScheduleGrid::dayTitles(monday, 5, breaks));
+        QVERIFY(page.contains("Понеділок, 14.09") && page.contains("перенесено на 5 пару") && page.contains("Свято"));
+        QCOMPARE(page.count("<s>"), 1);
+        QCOMPARE(page.count("bgcolor='#eeeeee'"), 1);
+        grid.setWeek(QDate());
+        QVERIFY(!grid.horizontalHeaderItem(0)->text().contains("14.09"));
+    }
+    void T134_actualLoad() {
+        QString err;
+        QVERIFY(db.saveTeacher(0, "Третій Т. Т.", QString(), err));
+        const QDate start(2026, 9, 7), monday(2026, 9, 14);
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2}, {}, err));  // потік щопонеділка
+        QVERIFY(db.addScheduleRecord(rec(1, 2, 2, 1, 2, 1), err));    // чисельник
+        const auto hours = ScheduleAnalyzer::pairHours({BellItem{1, "08:00", "09:30"}, BellItem{2, "10:00", "12:00"}, BellItem{3, "13:00", "14:00"}});
+        const auto text = [&](const StudyCalendar &calendar, const QDate &from, const QDate &to) {
+            QStringList list;
+            const auto loads = calendar.actualLoad(from, to, hours);
+            for (auto it = loads.cbegin(); it != loads.cend(); ++it)
+                list << QString("%1: %2 (%3) / %4 (%5)").arg(it.key()).arg(it->lessons).arg(it->hours).arg(it->plannedLessons).arg(it->plannedHours);
+            return list;
+        };
+        const auto schedule = db.getAllScheduleRecords();
+        const QDate end(2026, 10, 4);  // чотири понеділки
+        QCOMPARE(text(StudyCalendar(start, {}, schedule, {}), start, end), QStringList({"1: 4 (6) / 4 (6)", "2: 2 (4) / 2 (4)"}));
+        QVERIFY(text(StudyCalendar(start, {}, schedule, {}), start.addDays(-14), start.addDays(-1)).isEmpty());
+
+        // Заміна додає години замінникові, скасована пара - нікому, перенесена рахується за новим часом і датою, свято прибирає пару звідусіль.
+        LessonChange cancelled, moved;
+        cancelled.date = start; cancelled.pairNumber = 2; cancelled.teacherId = 2;
+        moved.date = QDate(2026, 9, 21); moved.pairNumber = 2; moved.teacherId = 2; moved.newDate = QDate(2026, 10, 6); moved.newPair = 3;
+        const QDate holiday(2026, 9, 28);
+        const StudyCalendar calendar(start, {}, schedule, {{monday, 1, 1, 3, "Перший", "Третій"}}, {QDate(), {{holiday, holiday, "Свято"}}}, {cancelled, moved});
+        QCOMPARE(text(calendar, start, end), QStringList({"1: 2 (3) / 3 (4.5)", "2: 0 (0) / 2 (4)", "3: 1 (1.5) / 0 (0)"}));
+        QCOMPARE(text(calendar, QDate(2026, 10, 6), QDate(2026, 10, 6)), QStringList({"2: 1 (1) / 0 (0)"}));
+    }
+    void T135_wishLevels() {
+        QString err;
+        // Пара, позначена суворіше за весь день, і та сама позначка двічі.
+        const TeacherWishes wishes{{{1, 2}, {3, 0}}, {{1, 0}, {2, 1}, {3, 4}}};
+        QCOMPARE(wishes.at(1, 2), WishLevel::Busy);
+        QCOMPARE(wishes.at(1, 5), WishLevel::Unwanted);
+        QCOMPARE(wishes.at(3, 4), WishLevel::Busy);
+        QCOMPARE(wishes.at(2, 2), WishLevel::None);
+        QVERIFY2(db.saveTeacherWishes(1, wishes, err), qPrintable(err));
+        QVERIFY(db.getTeacherWishes(1) == wishes);
+
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 2), err) && db.addScheduleRecord(rec(1, 1, 1, 1, 3), err) && db.addScheduleRecord(rec(1, 1, 1, 2, 2), err)
+                && db.addScheduleRecord(rec(1, 1, 1, 3, 4), err));
+        QList<WishLevel> levels;
+        for (const auto &r : db.getScheduleForGroup(1)) levels << r.wish;
+        QCOMPARE(levels, QList<WishLevel>({WishLevel::Busy, WishLevel::Unwanted, WishLevel::None, WishLevel::Busy}));
+        const auto found = ScheduleAnalyzer::findConflicts(db.getAllScheduleRecords(), db.getBellSchedule());
+        QCOMPARE(found.size(), 3);
+        QVERIFY(found[0].description.contains("не може вести") && found[1].description.contains("якщо можна"));
+
+        // База 1.16.0 рівнів не має: позначений у ній час лишається тим, коли викладач не може.
+        QSqlQuery q(QSqlDatabase::database());
+        for (const QString &sql : {"DROP TABLE teacher_busy_times", "DROP TABLE lesson_changes",
+                                   "CREATE TABLE teacher_busy_times (teacher_id INTEGER NOT NULL, day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 6), "
+                                   "pair_number INTEGER NOT NULL CHECK(pair_number >= 0), PRIMARY KEY(teacher_id, day_of_week, pair_number), "
+                                   "FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE)",
+                                   "INSERT INTO teacher_busy_times VALUES (1, 1, 0), (2, 5, 3)"})
+            QVERIFY2(q.exec(sql), qPrintable(q.lastError().text() + sql));
+        q.finish();
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_path));
+        db.clearReadError();
+        QVERIFY(db.getTeacherWishes(1) == (TeacherWishes{{{1, 0}}, {}}));
+        QVERIFY2(db.saveTeacherWishes(2, {{{5, 3}}, {{5, 4}}}, err), qPrintable(err));
+        QVERIFY(db.getTeacherWishes(2) == (TeacherWishes{{{5, 3}}, {{5, 4}}}));
+        QVERIFY(db.getLessonChanges().isEmpty() && db.readError().isEmpty());
+        // Запис попередньої версії програми, яка про рівні не знає.
+        QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("INSERT INTO teacher_busy_times (teacher_id, day_of_week, pair_number) VALUES (2, 1, 1)"));
+        QCOMPARE(db.getTeacherWishes(2).at(1, 1), WishLevel::Busy);
+    }
+    void T136_generatorKeepsWishesAndTeacherLimit() {
+        QString err;
+        // 10 пар на тиждень у двох груп, один викладач: разом 20 з 25 можливих.
+        QVERIFY(db.savePlanItem(planItem({1}, 1, 1, 20), err) && db.savePlanItem(planItem({2}, 2, 1, 20), err));
+        GeneratorInput input = generatorInput();
+        input.maxTeacherPairsPerDay = 4;
+        for (quint32 seed = 1; seed <= 3; ++seed) {
+            input.seed = seed;
+            const auto result = ScheduleGenerator(input).run();
+            QCOMPARE(scheduleProblem(input, result), QString());
+            QVERIFY(result.unplaced.isEmpty());
+        }
+        // По три пари на день уміщається лише 15.
+        input.maxTeacherPairsPerDay = 3;
+        auto result = ScheduleGenerator(input).run();
+        QCOMPARE(scheduleProblem(input, result), QString());
+        double missing = 0;
+        for (const auto &entry : result.unplaced) {
+            missing += entry.pairsPerWeek;
+            QCOMPARE(entry.reason, QString("у вільні дні викладача вже досягнуто найбільшої кількості пар на день (3)"));
+        }
+        QCOMPARE(missing, 5.0);
+
+        // Наявні пари теж рахуються: у понеділок місця вже немає.
+        QVERIFY(db.addScheduleRecord(rec(3, 1, 1, 1, 1), err) && db.addScheduleRecord(rec(3, 1, 1, 1, 2), err) && db.addScheduleRecord(rec(3, 1, 1, 1, 3), err));
+        input = generatorInput();
+        input.maxTeacherPairsPerDay = 3;
+        result = ScheduleGenerator(input).run();
+        QCOMPARE(scheduleProblem(input, result), QString());
+        QVERIFY(std::none_of(result.lessons.cbegin(), result.lessons.cend(), [](const ScheduleRecord &r) { return r.dayOfWeek == 1; }));
+
+        // Небажаний час вільний, коли іншого досить із запасом, і займається, коли без нього не вийде; «не може» - ніколи.
+        QVERIFY(db.deletePlanItem(2, err) && db.saveTeacherWishes(1, {{{2, 0}}, {{3, 0}, {4, 1}}}, err));
+        input = generatorInput();
+        input.plan.first().pairsPerTwoWeeks = 14;
+        result = ScheduleGenerator(input).run();
+        QCOMPARE(scheduleProblem(input, result), QString());
+        QVERIFY(result.unplaced.isEmpty());
+        QCOMPARE(scheduleQuality(result).unwantedPairs, 0.0);
+        input.plan.first().pairsPerTwoWeeks = 20;
+        input.wishes[1] = {{{2, 0}, {4, 0}, {5, 0}}, {{3, 0}}};
+        input.maxPairsPerDay = 5;
+        result = ScheduleGenerator(input).run();
+        QCOMPARE(scheduleProblem(input, result), QString());
+        QCOMPARE(result.placedPairs, 7.0);  // дві вільні пари понеділка й п'ять небажаних середи
+        QCOMPARE(scheduleQuality(result).unwantedPairs, 5.0);
+    }
+    void T137_scheduleQuality() {
+        const auto lesson = [this](int group, int teacher, int pair, int week, WishLevel wish) {
+            ScheduleRecord r = rec(group, teacher, teacher, 1, pair, week);
+            r.wish = wish;
+            return r;
+        };
+        GeneratorResult result;
+        // Потік рахується викладачеві один раз; пара через тиждень важить половину.
+        result.kept = {lesson(1, 1, 1, 0, WishLevel::Unwanted), lesson(2, 1, 1, 0, WishLevel::Unwanted)};
+        result.lessons = {lesson(1, 1, 3, 1, WishLevel::Unwanted), lesson(2, 2, 2, 0, WishLevel::Busy)};
+        const ScheduleQuality quality = scheduleQuality(result);
+        QCOMPARE(quality.unwantedPairs, 1.5);
+        QCOMPARE(quality.groupWindows, 0.5);
+        QCOMPARE(quality.teacherWindows, 0.5);
+        const ScheduleQuality empty = scheduleQuality(GeneratorResult());
+        QCOMPARE(empty.unwantedPairs + empty.groupWindows + empty.teacherWindows, 0.0);
     }
 };
 

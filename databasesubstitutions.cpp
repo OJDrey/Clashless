@@ -45,6 +45,60 @@ bool DatabaseManager::changeSubstitutions(const QList<Substitution> &saved, cons
     }, outErrorMessage);
 }
 
+QList<LessonChange> DatabaseManager::getLessonChanges() {
+    QList<LessonChange> list;
+    QSqlQuery query("SELECT x.lesson_date, x.pair_number, x.teacher_id, x.new_date, x.new_pair, x.classroom_id, t.full_name, c.room_number, c.capacity "
+                    "FROM lesson_changes x JOIN teachers t ON x.teacher_id = t.id LEFT JOIN classrooms c ON x.classroom_id = c.id "
+                    "ORDER BY x.lesson_date, x.pair_number, t.full_name;", m_db);
+    while (query.next()) {
+        list.append({QDate::fromString(query.value(0).toString(), Qt::ISODate), query.value(1).toInt(), query.value(2).toInt(),
+                     QDate::fromString(query.value(3).toString(), Qt::ISODate), query.value(4).toInt(), query.value(5).toInt(),
+                     query.value(6).toString(), query.value(7).toString(), query.value(8).toInt()});
+    }
+    checkRead(query);
+    return list;
+}
+
+bool DatabaseManager::saveLessonChanges(const QList<LessonChange> &saved, const QList<LessonChange> &removed, QString &outErrorMessage) {
+    return runAtomic([&] {
+        QSqlQuery query(m_db);
+        const auto run = [&] {
+            if (query.exec()) return true;
+            outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+            abortAfterFailure(query.lastError());
+            return false;
+        };
+        const auto bindLesson = [&query](const LessonChange &c) {
+            query.bindValue(":date", c.date.toString(Qt::ISODate));
+            query.bindValue(":pair", c.pairNumber);
+            query.bindValue(":teacher", c.teacherId);
+        };
+        query.prepare("DELETE FROM lesson_changes WHERE lesson_date = :date AND pair_number = :pair AND teacher_id = :teacher;");
+        for (const auto &c : removed + saved) {
+            bindLesson(c);
+            if (!run()) return false;
+        }
+
+        query.prepare("INSERT INTO lesson_changes (lesson_date, pair_number, teacher_id, new_date, new_pair, classroom_id) "
+                      "VALUES (:date, :pair, :teacher, :new_date, :new_pair, :room);");
+        for (const auto &c : saved) {
+            bindLesson(c);
+            query.bindValue(":new_date", c.isCancelled() ? QVariant() : c.newDate.toString(Qt::ISODate));
+            query.bindValue(":new_pair", c.isCancelled() ? QVariant() : c.newPair);
+            query.bindValue(":room", c.classroomId > 0 ? QVariant(c.classroomId) : QVariant());
+            if (!run()) return false;
+        }
+        return true;
+    }, outErrorMessage);
+}
+
+int DatabaseManager::countLessonChanges(Entity entity, int id) {
+    if (entity != Entity::Teacher && entity != Entity::Classroom) return 0;
+    QSqlQuery query(m_db);
+    return query.exec(QString("SELECT COUNT(*) FROM lesson_changes WHERE %1 = %2;").arg(entity == Entity::Teacher ? "teacher_id" : "classroom_id").arg(id)) && query.next()
+               ? query.value(0).toInt() : -1;
+}
+
 int DatabaseManager::countSubstitutions(int teacherId) {
     QSqlQuery query(m_db);
     return query.exec(QString("SELECT COUNT(*) FROM substitutions WHERE teacher_id = %1 OR substitute_id = %1;").arg(teacherId)) && query.next()

@@ -27,10 +27,11 @@ const DayTable dayTables[] = {
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
             FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE CASCADE);)"},
     // Посилання на дзвінки немає навмисно: їхня зміна видаляє й записує всі пари заново.
-    {"teacher_busy_times", "teacher_id, day_of_week, pair_number", R"((
+    {"teacher_busy_times", "teacher_id, day_of_week, pair_number, unwanted", R"((
             teacher_id INTEGER NOT NULL,
             day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 6),
             pair_number INTEGER NOT NULL CHECK(pair_number >= 0),
+            unwanted INTEGER NOT NULL DEFAULT 0 CHECK(unwanted IN (0, 1)),
             PRIMARY KEY(teacher_id, day_of_week, pair_number),
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE);)"}
 };
@@ -104,6 +105,18 @@ bool DatabaseManager::createTables() {
             UNIQUE(lesson_date, pair_number, substitute_id),
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
             FOREIGN KEY(substitute_id) REFERENCES teachers(id) ON DELETE CASCADE);)",
+        R"(CREATE TABLE IF NOT EXISTS lesson_changes (
+            lesson_date TEXT NOT NULL CHECK(lesson_date LIKE '____-__-__'),
+            pair_number INTEGER NOT NULL CHECK(pair_number > 0),
+            teacher_id INTEGER NOT NULL,
+            new_date TEXT CHECK(new_date LIKE '____-__-__'),
+            new_pair INTEGER CHECK(new_pair > 0),
+            classroom_id INTEGER,
+            PRIMARY KEY(lesson_date, pair_number, teacher_id),
+            FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+            FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE CASCADE,
+            CHECK((new_date IS NULL) = (new_pair IS NULL)),
+            CHECK(new_date IS NOT NULL OR classroom_id IS NULL));)",
         R"(CREATE TABLE IF NOT EXISTS days_off (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             first_date TEXT NOT NULL CHECK(first_date LIKE '____-__-__'),
@@ -149,7 +162,8 @@ bool DatabaseManager::createTables() {
     return true;
 }
 
-// Бази версії 1.10.0 і старіших не мають підгруп і кількості студентів, а 1.14.0 і старіших - закріплених пар.
+// Бази версії 1.10.0 і старіших не мають підгруп і кількості студентів, а 1.14.0 і старіших - закріплених пар. До 1.17.0
+// побажання викладачів мали один рівень: такий час лишається тим, коли викладач не може.
 // Нові стовпці мають типові значення, а індекс зберігає назву, тому таку базу відкриє й попередня версія програми.
 bool DatabaseManager::upgradeTables() {
     struct Column {
@@ -160,7 +174,8 @@ bool DatabaseManager::upgradeTables() {
     const Column columns[] = {
         {"groups", "student_count", "student_count >= 0"},
         {"schedule", "subgroup", "subgroup >= 0"},
-        {"schedule", "pinned", "pinned IN (0, 1)"}
+        {"schedule", "pinned", "pinned IN (0, 1)"},
+        {"teacher_busy_times", "unwanted", "unwanted IN (0, 1)"}
     };
     QSqlQuery query(m_db);
     for (const Column &c : columns) {

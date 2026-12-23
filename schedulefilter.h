@@ -85,10 +85,11 @@ inline QString lessonSummary(const ScheduleRecord &r) {
 
 inline QString recordDetails(const ScheduleRecord &r, ViewMode mode) {
     const QString groups = (isStream(r) ? "Потік: " : "Група: ") + lessonGroups(r);
+    const QString note = r.noteDetails.isEmpty() ? QString() : " | " + r.noteDetails;
     switch (mode) {
-    case ViewMode::Teacher: return groups + " | Ауд: " + r.roomNumber;
-    case ViewMode::Classroom: return groups + " | Викл: " + r.teacherName;
-    default: return QString("Викл: %1 | Ауд: %2").arg(r.teacherName, r.roomNumber) + (isStream(r) ? " | " + groups : QString());
+    case ViewMode::Teacher: return groups + " | Ауд: " + r.roomNumber + note;
+    case ViewMode::Classroom: return groups + " | Викл: " + r.teacherName + note;
+    default: return QString("Викл: %1 | Ауд: %2").arg(r.teacherName, r.roomNumber) + (isStream(r) ? " | " + groups : QString()) + note;
     }
 }
 
@@ -102,9 +103,10 @@ inline QString weekTag(int weekType) {
     }
 }
 
-// Позначка картки: тиждень і підгрупа, якщо пара не щотижнева чи не для всієї групи.
+// Позначка картки: тиждень і підгрупа, якщо пара не щотижнева чи не для всієї групи, та разова зміна.
 inline QString cardTag(const ScheduleRecord &r) {
     QStringList tags;
+    if (!r.note.isEmpty()) tags << r.note;
     if (r.weekType > 0) tags << weekTag(r.weekType);
     if (r.subgroup > 0) tags << QString("%1 підгр.").arg(r.subgroup);
     return tags.join(QString(" ") + QChar(0x00B7) + " ");

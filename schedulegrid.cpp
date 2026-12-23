@@ -32,7 +32,7 @@ QColor subjectColor(const QString &hex) {
     return color.isValid() ? color : QColor("#4CAF50");
 }
 
-// data: колір предмета, тиждень і підгрупа, назва, два рядки «хто й де», найкоротше місце, чи закріплено пару.
+// data: колір предмета, тиждень і підгрупа, назва, два рядки «хто й де», найкоротше місце, чи закріплено пару, чи не буде її цього дня.
 // Скільки рядків показати, залежить від висоти картки: назва, далі хто веде й де. Повний текст є в підказці.
 void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bool muted) {
     const QPalette palette = QApplication::palette();
@@ -53,6 +53,8 @@ void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bo
     const QFont plain = painter->font();
     QFont semibold = plain;
     semibold.setWeight(QFont::DemiBold);
+    QFont titleFont = semibold;
+    titleFont.setStrikeOut(!data.value(7).isEmpty());
 
     const int lineHeight = QFontMetrics(semibold).height();
     const QRect text = card.adjusted(12, CardPadding, -8, -CardPadding);
@@ -82,7 +84,7 @@ void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bo
         painter->drawText(line, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(font).elidedText(value, Qt::ElideRight, line.width()));
         line.translate(0, lineHeight);
     };
-    draw(title, semibold, titleColor);
+    draw(title, titleFont, titleColor);
     line.setWidth(text.width());
     for (const QString &detail : details) draw(detail, plain, detailColor);
     painter->setFont(plain);
@@ -145,12 +147,12 @@ void LessonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     const auto rects = cardRects(option.rect, index);
     for (int i = 0; i < rects.size(); ++i) {
         painter->setOpacity(!busy.isEmpty() || (draggedId > 0 && ids.value(i).toInt() == draggedId) ? 0.35 : 1);
-        if (i < cards.size()) paintCard(painter, rects[i], cards[i].toStringList(), muted);
+        if (i < cards.size()) paintCard(painter, rects[i], cards[i].toStringList(), muted || !cards[i].toStringList().value(7).isEmpty());
         else paintHatch(painter, rects[i], windows.value(cell), ThemePalette::errorColor(palette));
     }
     painter->setOpacity(1);
     if (rects.isEmpty() && !busy.isEmpty()) paintHatch(painter, area, busy, ThemePalette::errorColor(palette));
-    else if (rects.isEmpty() && unavailable.contains(cell)) paintHatch(painter, area, "недоступно", palette.color(QPalette::PlaceholderText));
+    else if (rects.isEmpty() && wishes.contains(cell)) paintHatch(painter, area, wishes.value(cell), palette.color(QPalette::PlaceholderText));
 
     if (cell == targetCell) {
         const QColor frame = busy.isEmpty() ? ThemePalette::successColor(palette) : ThemePalette::errorColor(palette);
@@ -199,8 +201,26 @@ int ScheduleGrid::todayColumn(const QDate &today, int days, const SaturdayPeriod
     return day - 1;
 }
 
+void ScheduleGrid::setWeek(const QDate &monday) {
+    m_monday = monday;
+    refreshHighlight();
+}
+
+QStringList ScheduleGrid::dayTitles(const QDate &monday, int days, const StudyBreaks &breaks) {
+    QStringList titles;
+    for (int day = 0; day < days; ++day) {
+        const QDate date = monday.addDays(day);
+        const QString closed = breaks.title(date);
+        titles << scheduleDayNames().value(day) + date.toString(", dd.MM") + (closed.isEmpty() ? QString() : kNewLine + closed);
+    }
+    return titles;
+}
+
 void ScheduleGrid::refreshHighlight() {
-    const int today = todayColumn(QDate::currentDate(), columnCount(), m_saturdays, m_breaks);
+    const QDate date = QDate::currentDate();
+    const bool shown = !m_monday.isValid() || (m_monday <= date && date < m_monday.addDays(7));
+    // У тижні за датами на не навчальну суботу могли перенести пару, тож її період там не важить.
+    const int today = shown ? todayColumn(date, columnCount(), m_monday.isValid() ? SaturdayPeriod() : m_saturdays, m_breaks) : -1;
 
     int currentRow = -1;
     if (today >= 0) {
@@ -215,9 +235,9 @@ void ScheduleGrid::refreshHighlight() {
         }
     }
 
-    QStringList days = scheduleDayNames().mid(0, columnCount());
+    QStringList days = m_monday.isValid() ? dayTitles(m_monday, columnCount(), m_breaks) : scheduleDayNames().mid(0, columnCount());
     if (today >= 0) days[today] += " (сьогодні)";
-    if (columnCount() == MaxWeekDays && m_saturdays.isLimited()) days.last() += kNewLine + m_saturdays.text();
+    if (!m_monday.isValid() && columnCount() == MaxWeekDays && m_saturdays.isLimited()) days.last() += kNewLine + m_saturdays.text();
     setHorizontalHeaderLabels(days);
 
     QStringList pairs = m_pairHeaders;
@@ -230,11 +250,11 @@ void ScheduleGrid::refreshHighlight() {
 }
 
 void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
-                               bool showWindows, int weekType, const BusyTimes &unavailable) {
+                               bool showWindows, int weekType, const TeacherWishes &wishes) {
     stopDrag();
     clearContents();
     m_delegate->windows.clear();
-    m_delegate->unavailable.clear();
+    m_delegate->wishes.clear();
     m_windowsCount = 0;
 
     QMap<QPair<int, int>, QList<ScheduleRecord>> cells;
@@ -260,7 +280,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
             labels << recordTitle(rec) + " — " + recordDetails(rec, mode) + (rec.pinned ? " — закріплено" : "");
             ids << rec.id;
             cards << QVariant(QStringList{rec.colorHex, cardTag(rec), rec.subjectName} + recordPlace(rec, mode)
-                              + QStringList{recordShortPlace(rec, mode), rec.pinned ? "pin" : ""});
+                              + QStringList{recordShortPlace(rec, mode), rec.pinned ? "pin" : "", rec.dropped ? "dropped" : ""});
             if (filterActive && filter.matches(rec)) anyMatch = true;
         }
 
@@ -295,7 +315,8 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
     }
     for (int row = 0; row < m_bells.size(); ++row) {
         for (int day = 1; day <= columnCount(); ++day) {
-            if (containsTime(unavailable, day, m_bells[row].pairNumber)) m_delegate->unavailable.insert(LessonDelegate::key(row, day - 1));
+            const WishLevel wish = wishes.at(day, m_bells[row].pairNumber);
+            if (wish != WishLevel::None) m_delegate->wishes.insert(LessonDelegate::key(row, day - 1), wish == WishLevel::Busy ? "недоступно" : "небажано");
         }
     }
     verticalHeader()->setMinimumSectionSize(LessonDelegate::cellHeight(fontMetrics(), mostLessons));
