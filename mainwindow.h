@@ -55,6 +55,7 @@ private slots:
     void onExportAllGroupsPdf();
     void onExportTable();
     void onExportAllData();
+    void onExportCalendar();
     void onImportSchedule();
     void onPrint();
     void onPrintAllGroups();

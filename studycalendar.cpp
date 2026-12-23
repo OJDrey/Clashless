@@ -35,14 +35,14 @@ QList<DatedLesson> StudyCalendar::lessonsOn(const QDate &date) const {
     if (!date.isValid() || date < m_start || (day == Qt::Saturday && !m_saturdays.includes(date))) return result;
 
     const int current = week(date);
-    for (DatedLesson lesson : m_lessons) {
+    for (const auto &lesson : m_lessons) {
         if (lesson.record.dayOfWeek != day || !ScheduleAnalyzer::occupies(lesson.record, current)) continue;
+        result << lesson;
         for (const auto &s : m_substitutions) {
             if (s.date != date || s.pairNumber != lesson.record.pairNumber || s.teacherId != lesson.record.teacherId) continue;
-            lesson.substituteId = s.substituteId;
-            lesson.substituteName = s.substituteName;
+            result.last().substituteId = s.substituteId;
+            result.last().substituteName = s.substituteName;
         }
-        result << lesson;
     }
     return result;
 }

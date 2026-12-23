@@ -21,6 +21,7 @@
 #include "schedulegenerator.h"
 #include "schedulegrid.h"
 #include "schedulehtml.h"
+#include "icalendar.h"
 #include "studycalendar.h"
 #include "subjectcombo.h"
 #include "tablefile.h"
@@ -3037,6 +3038,99 @@ private slots:
         QCOMPARE(calendar.cycle(), 4);
         QCOMPARE(teachers(calendar.lessonsOn(QDate(2026, 9, 21))), QStringList({"1:1"}));
         QCOMPARE(teachers(calendar.lessonsOn(QDate(2026, 10, 5))), QStringList({"1:1", "1:2"}));
+    }
+    void T120_calendarFile() {
+        QString err;
+        const QTimeZone zone = ICalendar::zone();
+        QVERIFY(zone.isValid() && (zone.id() == "Europe/Kyiv" || zone.id() == "Europe/Kiev"));
+        const QDate start(2026, 9, 7);
+        QVERIFY(db.saveTeacher(0, "Третій Т. Т.", QString(), err));
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2}, {}, err));  // потік щопонеділка
+        ScheduleRecord half = rec(1, 2, 2, 1, 2, 1);
+        half.subgroup = 2;
+        QVERIFY(db.addScheduleRecord(half, err));
+        QVERIFY(db.addScheduleRecord(rec(1, 3, 3, 1, 90), err));      // пари 90 у дзвінках немає
+        const Substitution one{QDate(2026, 9, 14), 1, 1, 3, "Перший", "Третій; Т., Т."};
+        const StudyCalendar calendar(start, {}, db.getAllScheduleRecords(), {one});
+        const QDateTime now(QDate(2026, 9, 1), QTime(12, 0), QTimeZone::utc());
+        const auto build = [&](ViewMode mode, int id, const QDate &from, const QDate &to, int subgroup = 0) {
+            return ICalendar::build(calendar, {mode, id, "КІ-106", subgroup}, from, to, db.getBellSchedule(), zone, now);
+        };
+        // Рядки файлу без перенесень.
+        const auto lines = [](const ICalendar::Result &result, const QString &prefix) {
+            QStringList list = QString::fromUtf8(QByteArray(result.data).replace("\r\n ", "")).split("\r\n");
+            list.removeIf([&prefix](const QString &line) { return !line.startsWith(prefix); });
+            for (QString &line : list) line.remove(0, prefix.size());
+            return list;
+        };
+
+        const auto group = build(ViewMode::Group, 1, start, QDate(2026, 9, 20));
+        QCOMPARE(group.lessons, 3);
+        QCOMPARE(group.substitutions, 1);
+        QCOMPARE(group.withoutTime, 2);
+        QVERIFY(group.data.startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n") && group.data.endsWith("END:VCALENDAR\r\n"));
+        QCOMPARE(lines(group, "BEGIN:VEVENT").size(), 3);
+        // Літній час: 08:30 у Києві це 05:30 UTC. Після 25 жовтня вже зимовий.
+        QCOMPARE(lines(group, "DTSTART:"), QStringList({"20260907T053000Z", "20260907T071000Z", "20260914T053000Z"}));
+        QCOMPARE(lines(group, "DTEND:").first(), QString("20260907T065000Z"));
+        QCOMPARE(lines(build(ViewMode::Group, 2, QDate(2026, 10, 19), QDate(2026, 10, 26)), "DTSTART:"),
+                 QStringList({"20261019T053000Z", "20261026T063000Z"}));
+        QVERIFY(lines(group, "SUMMARY:")[1].endsWith("(2 підгрупа)"));
+        QVERIFY(lines(group, "SUMMARY:")[2].endsWith("(заміна)"));
+        QVERIFY(lines(group, "DESCRIPTION:")[2].contains("Викладач: Третій\\; Т.\\, Т.\\nЗаміна\\, за розкладом: "));
+
+        // Перша підгрупа не бачить пари другої.
+        QCOMPARE(build(ViewMode::Group, 1, start, QDate(2026, 9, 13), 1).lessons, 1);
+        QCOMPARE(build(ViewMode::Group, 1, start, QDate(2026, 9, 13), 2).lessons, 2);
+
+        // Заміна зникає з календаря викладача за розкладом і з'являється в того, хто замінює; потік - одна подія.
+        const QDate end(2026, 9, 27);
+        QCOMPARE(lines(build(ViewMode::Teacher, 1, start, end), "DTSTART:"), QStringList({"20260907T053000Z", "20260921T053000Z"}));
+        const auto cover = build(ViewMode::Teacher, 3, start, end);
+        QCOMPARE(cover.lessons, 1);
+        QVERIFY(lines(cover, "SUMMARY:").first().contains("\\, КН-223 (заміна)"));
+
+        // Мітки не повторюються, лишаються тими самими й після зміни аудиторії.
+        const auto uids = lines(group, "UID:");
+        QCOMPARE(QSet<QString>(uids.cbegin(), uids.cend()).size(), 3);
+        auto moved = db.getAllScheduleRecords();
+        for (auto &r : moved) r.roomNumber = "999";
+        const auto again = ICalendar::build(StudyCalendar(start, {}, moved, {}), {ViewMode::Group, 1, "КІ-106", 0}, start, QDate(2026, 9, 20),
+                                            db.getBellSchedule(), zone, now.addDays(30));
+        QCOMPARE(lines(again, "UID:"), uids);
+        QCOMPARE(lines(again, "LOCATION:").first(), QString("ауд. 999"));
+
+        QVERIFY(build(ViewMode::Group, 1, QDate(2026, 8, 1), QDate(2026, 8, 31)).lessons == 0);
+    }
+    void T121_calendarTextIsEscapedAndFolded() {
+        QCOMPARE(ICalendar::escaped("a\\b;c,d\r\ne\rf\tg"), QString("a\\\\b\\;c\\,d\\ne\\nfg"));
+        // Назва предмета не може додати до файлу власних рядків.
+        QVERIFY(!ICalendar::escaped("Хімія\nEND:VCALENDAR").contains('\n'));
+
+        for (const QString &text : {QString("SUMMARY:") + QString("ї").repeated(200), QString("DESCRIPTION:a") + QString("ї").repeated(200),
+                                    "SUMMARY:" + QString::fromUtf8("\xF0\x9F\x93\x85").repeated(60), QString("X").repeated(75), QString("X").repeated(76), QString()}) {
+            const QByteArray folded = ICalendar::folded(text.toUtf8());
+            QVERIFY(folded.endsWith("\r\n"));
+            for (const QByteArray &line : folded.chopped(2).split('\n')) {
+                const QByteArray clean = line.endsWith('\r') ? line.chopped(1) : line;
+                QVERIFY(clean.size() <= 75);
+                QStringDecoder decoder(QStringDecoder::Utf8);
+                const QString decoded = decoder(clean);
+                QVERIFY(!decoder.hasError() && !decoded.contains(QChar::ReplacementCharacter));
+            }
+            QCOMPARE(QByteArray(folded.chopped(2)).replace("\r\n ", ""), text.toUtf8());
+        }
+        QCOMPARE(ICalendar::folded(QByteArray(75, 'X')).count('\n'), 1);
+        QCOMPARE(ICalendar::folded(QByteArray(76, 'X')).count('\n'), 2);
+
+        QString err;
+        const QString path = m_dir.filePath("calendar.ics");
+        QVERIFY2(ICalendar::save(path, "BEGIN:VCALENDAR\r\n", err), qPrintable(err));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("BEGIN:VCALENDAR\r\n"));
+        QVERIFY(!ICalendar::save(m_dir.filePath("немає/calendar.ics"), "x", err));
+        QVERIFY(!err.isEmpty());
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

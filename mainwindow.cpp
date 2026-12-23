@@ -134,6 +134,7 @@ void MainWindow::setupMenus() {
     fileMenu->addAction(LineIcon::get("file"), "Експорт розкладів усіх груп в один PDF...", this, &MainWindow::onExportAllGroupsPdf);
     fileMenu->addAction(LineIcon::get("table"), "Експорт поточного розкладу в Excel / CSV...", this, &MainWindow::onExportTable);
     fileMenu->addAction(LineIcon::get("export"), "Експорт розкладу всіх груп (дані для імпорту)...", this, &MainWindow::onExportAllData);
+    fileMenu->addAction(LineIcon::get("calendar-export"), "Експорт у календар (.ics)...", this, &MainWindow::onExportCalendar);
     fileMenu->addAction(LineIcon::get("import"), "Імпорт розкладу з Excel / CSV...", this, &MainWindow::onImportSchedule);
     fileMenu->addSeparator();
     QAction *printAction = fileMenu->addAction(LineIcon::get("printer"), "Друк поточного розкладу...", this, &MainWindow::onPrint);

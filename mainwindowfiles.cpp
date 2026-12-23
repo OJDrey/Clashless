@@ -1,5 +1,6 @@
 // Файл головного вікна з усім, що є в меню «Файл»: експорт, імпорт, друк і копії бази.
 #include "mainwindow.h"
+#include "calendarexportdialog.h"
 #include "tablefile.h"
 #include "schedulehtml.h"
 #include "scheduleimporter.h"
@@ -77,6 +78,13 @@ void MainWindow::onExportAllGroupsPdf() {
     } else {
         Messages::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
     }
+}
+
+void MainWindow::onExportCalendar() {
+    DatabaseManager::instance().clearReadError();
+    CalendarExportDialog dlg(currentMode(), currentEntityId(), this);
+    if (!readSucceeded()) return;
+    dlg.exec();
 }
 
 void MainWindow::onPrint() {
