@@ -85,6 +85,7 @@ ReferenceConfig ReferenceConfigs::teachers()
         [](int id, const QStringList &v, QString &error) {
             return DatabaseManager::instance().saveTeacher(id, v[0], v[1], error);
         });
+    config.substitutionUsage = [](int id) { return DatabaseManager::instance().countSubstitutions(id); };
     config.extraText = "Побажання...";
     config.extraIcon = "calendar";
     config.extra = [](int id, const QString &name, QWidget *parent) {

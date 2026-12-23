@@ -133,6 +133,18 @@ inline bool containsTime(const BusyTimes &times, int day, int pair)
     return times.contains(qMakePair(day, 0)) || times.contains(qMakePair(day, pair));
 }
 
+// Заміна викладача на одну дату. Пару позначають дата, номер і викладач за розкладом, а не її запис у базі:
+// кожна зміна пари створює новий запис, і заміна зникала б разом зі старим.
+struct Substitution {
+    QDate date;
+    int pairNumber = 0;
+    int teacherId = 0;
+    int substituteId = 0;
+
+    QString teacherName;
+    QString substituteName;
+};
+
 enum class Entity { Group, Teacher, Classroom, Subject };
 
 // Навчальний тиждень: п'ять днів або шість, із суботою.
@@ -189,6 +201,11 @@ public:
     GroupSubjects getGroupSubjects();
     // Замінює списки лише тих груп, які є в subjects: зберігаються всі або жоден.
     bool saveGroupSubjects(const GroupSubjects &subjects, QString &outErrorMessage);
+
+    QList<Substitution> getSubstitutions();
+    // Усі зміни записуються разом або не записується жодна. Наявна заміна тієї самої пари замінюється новою.
+    bool changeSubstitutions(const QList<Substitution> &saved, const QList<Substitution> &removed, QString &outErrorMessage);
+    int countSubstitutions(int teacherId);  // де він за розкладом або замінює іншого; -1, якщо запит не вдався
 
     BusyTimes getTeacherBusyTimes(int teacherId);
     bool saveTeacherBusyTimes(int teacherId, const BusyTimes &times, QString &outErrorMessage);

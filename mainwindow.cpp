@@ -10,6 +10,8 @@
 #include "conflictreportdialog.h"
 #include "roomloaddialog.h"
 #include "saturdaydialog.h"
+#include "studycalendar.h"
+#include "substitutionsdialog.h"
 #include "workloaddialog.h"
 #include "version.h"
 #include "weekcycle.h"
@@ -161,6 +163,7 @@ void MainWindow::setupMenus() {
     dataMenu->addAction(LineIcon::get("subjects"), "Предмети груп...", this, &MainWindow::onOpenGroupSubjects);
     dataMenu->addAction(LineIcon::get("plan"), "Навчальний план...", this, &MainWindow::onOpenPlan);
     dataMenu->addAction(LineIcon::get("generate"), "Скласти розклад...", this, &MainWindow::onGenerateSchedule);
+    dataMenu->addAction(LineIcon::get("swap"), "Заміни викладачів...", this, &MainWindow::onOpenSubstitutions);
     dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
 
     QMenu *reportsMenu = menuBar()->addMenu("Звіти");
@@ -525,12 +528,29 @@ void MainWindow::showLessonMenu(const QPoint &pos) {
         const bool pinned = record != m_records.cend() && record->pinned;
         menu.addAction(LineIcon::get("pencil"), "Редагувати пару...", this, [this, recordId] { openEntryDialog(recordId, EntryPreset()); });
         menu.addAction(LineIcon::get("pin"), pinned ? "Відкріпити пару" : "Закріпити пару", this, [this, recordId] { togglePin(recordId); });
+        menu.addAction(LineIcon::get("swap"), "Заміна викладача...", this, [this, recordId] { substituteTeacher(recordId); });
         menu.addSeparator();
         menu.addAction(LineIcon::get("trash"), "Видалити пару...", this, [this, recordId] { deleteLesson(recordId); });
     } else {
         menu.addAction(LineIcon::get("plus"), "Додати пару...", this, &MainWindow::onAddEntryClicked);
     }
     menu.exec(m_grid->viewport()->mapToGlobal(pos));
+}
+
+void MainWindow::substituteTeacher(int recordId) {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    ScheduleRecord lesson;
+    const bool found = db.getScheduleRecord(recordId, lesson);
+    const QDate date = StudyCalendar::load().nextDate(lesson, QDate::currentDate());
+    if (!readSucceeded() || !found) return;
+    if (!date.isValid()) {
+        Messages::information(this, "Заміна викладача", "Ця пара більше не відбувається: період навчальних субот уже минув.");
+        return;
+    }
+    if (!SubstitutionEditor::showFor(date, lesson.teacherId, this)) return;
+    refreshScheduleTable();
+    announceChange();
 }
 
 // Поки пару тримають мишею, показуємо, куди її не можна поставити й чому.
@@ -656,6 +676,14 @@ void MainWindow::onGenerateSchedule() {
         refreshScheduleTable();
         announceChange();
     }
+}
+
+void MainWindow::onOpenSubstitutions() {
+    DatabaseManager::instance().clearReadError();
+    SubstitutionsDialog dlg(this);
+    if (!readSucceeded()) return;
+    dlg.exec();
+    refreshScheduleTable();
 }
 
 void MainWindow::onSetSemesterStart() {

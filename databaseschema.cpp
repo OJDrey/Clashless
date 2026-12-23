@@ -94,7 +94,16 @@ bool DatabaseManager::createTables() {
             subject_id INTEGER NOT NULL,
             PRIMARY KEY(group_id, subject_id),
             FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
-            FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE);)"
+            FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE);)",
+        R"(CREATE TABLE IF NOT EXISTS substitutions (
+            lesson_date TEXT NOT NULL CHECK(lesson_date LIKE '____-__-__'),
+            pair_number INTEGER NOT NULL CHECK(pair_number > 0),
+            teacher_id INTEGER NOT NULL,
+            substitute_id INTEGER NOT NULL CHECK(substitute_id != teacher_id),
+            PRIMARY KEY(lesson_date, pair_number, teacher_id),
+            UNIQUE(lesson_date, pair_number, substitute_id),
+            FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+            FOREIGN KEY(substitute_id) REFERENCES teachers(id) ON DELETE CASCADE);)"
     };
     for (const DayTable &t : dayTables) statements << QString("CREATE TABLE IF NOT EXISTS %1 ").arg(t.name) + t.definition;
 

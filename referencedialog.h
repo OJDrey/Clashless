@@ -28,6 +28,7 @@ struct ReferenceConfig {
     std::function<bool(int, QString &)> remove;
     std::function<int(int)> usage;
     std::function<int(int)> planUsage;  // скільки рядків навчального плану зачепить видалення
+    std::function<int(int)> substitutionUsage;  // скільки замін на певну дату зникне разом із записом
     QString extraText;  // додаткова дія з вибраним записом; порожньо, якщо її немає
     QString extraIcon;
     std::function<void(int, const QString &, QWidget *)> extra;

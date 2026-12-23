@@ -91,6 +91,18 @@ CREATE TABLE IF NOT EXISTS group_subjects (
     FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE
 );
 
+-- Заміна викладача на одну дату: пару позначають дата, її номер і викладач за розкладом.
+CREATE TABLE IF NOT EXISTS substitutions (
+    lesson_date TEXT NOT NULL CHECK(lesson_date LIKE '____-__-__'),
+    pair_number INTEGER NOT NULL CHECK(pair_number > 0),
+    teacher_id INTEGER NOT NULL,
+    substitute_id INTEGER NOT NULL CHECK(substitute_id != teacher_id),
+    PRIMARY KEY(lesson_date, pair_number, teacher_id),
+    UNIQUE(lesson_date, pair_number, substitute_id),
+    FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+    FOREIGN KEY(substitute_id) REFERENCES teachers(id) ON DELETE CASCADE
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teachers_name ON teachers(full_name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_subjects_name ON subjects(name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type, subgroup);
