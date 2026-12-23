@@ -15,11 +15,11 @@ struct GeneratorInput {
     QList<GroupItem> groups;
     QList<ClassroomItem> rooms;
     QList<int> pairs;                // номери пар із розкладу дзвінків
-    QHash<int, BusyTimes> wishes;    // за викладачем
+    QHash<int, TeacherWishes> wishes;  // за викладачем; «не може» не порушується ніколи, «небажано» - лише коли інакше гірше
     int days = WeekDays;
     int maxPairsPerDay = 4;          // для групи, разом із наявними парами
+    int maxTeacherPairsPerDay = 0;   // так само для викладача; 0 - без обмеження
     bool rebuild = false;            // скласти заново й ті пари плану, що вже є в розкладі
-    bool ignoreWishes = false;
     quint32 seed = 1;                // інше число дає інший варіант
 };
 
@@ -35,6 +35,14 @@ struct GeneratorResult {
     QList<Unplaced> unplaced;
     double placedPairs = 0;         // на тиждень
 };
+
+// Те, за чим порівнюють варіанти. Усе на тиждень у середньому, для всього розкладу разом із наявними парами.
+struct ScheduleQuality {
+    double groupWindows = 0;
+    double teacherWindows = 0;
+    double unwantedPairs = 0;  // у час, позначений викладачем як небажаний
+};
+ScheduleQuality scheduleQuality(const GeneratorResult &result);
 
 // Складає розклад за навчальним планом. Не звертається ні до бази, ні до вікон, тому працює в окремому потоці.
 // Спершу розставляє всі пари, за потреби витісняючи вже поставлені, а потім переставляє їх, зменшуючи кількість
@@ -76,9 +84,10 @@ private:
     int cell(int resource, int time, int week) const { return (resource * m_times + time) * m_cycle + week; }
     int dayCell(int resource, int day, int week) const { return (resource * m_input.days + day) * m_cycle + week; }
     bool covers(const Place &place, int week) const { return place.week == 0 || place.week == week + 1; }
-    bool unwanted(int teacher, int time) const { return m_unwanted[teacher * m_times + time]; }
+    WishLevel wish(int teacher, int time) const { return m_wishes[teacher * m_times + time]; }
     int dayCost(int resource, int day, quint64 pairs) const;
-    int dayLoad(int stream, int day, int week) const;
+    int dayLoad(int resource, int day, int week) const;
+    bool freeDay(int resource, int day, int week, int limit, std::vector<int> &ejected) const;
 
     void put(int unit, const Place &place, int sign);
     void place(int unit, const Place &place);
@@ -104,7 +113,7 @@ private:
     std::vector<int> m_busy;          // хто займає викладача, аудиторію чи групу: номер пари, Free або Fixed
     std::vector<quint64> m_dayPairs;  // зайняті пари дня, по біту на пару
     std::vector<int> m_itemDays;      // скільки пар одного рядка плану в цей день
-    std::vector<bool> m_unwanted;
+    std::vector<WishLevel> m_wishes;
     int m_cost = 0;
     int m_placed = 0;  // тижні всіх поставлених пар, полічені для кожної групи окремо
     std::mt19937 m_random;

@@ -18,7 +18,7 @@ public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
     QHash<int, QString> windows;  // напис вікна за клітинкою; поруч із парою іншої підгрупи він займає окрему картку
-    QSet<int> unavailable;        // клітинки, у які викладач просив не ставити пар
+    QHash<int, QString> wishes;   // порожні клітинки, у які викладач просив не ставити пар, з написом
     QHash<int, QString> blocked;  // куди не можна перенести пару, яку перетягують, і чому
     int todayColumn = -1;
     int currentRow = -1;
@@ -46,7 +46,7 @@ public:
 
     void setBells(const QList<BellItem> &bells, int days, const SaturdayPeriod &saturdays = {}, const StudyBreaks &breaks = {});
     void showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
-                     bool showWindows, int weekType, const BusyTimes &unavailable = {});
+                     bool showWindows, int weekType, const TeacherWishes &wishes = {});
     // Показувати певний тиждень: дати й свята в заголовках днів. Недійсна дата повертає постійний розклад.
     void setWeek(const QDate &monday);
     static QStringList dayTitles(const QDate &monday, int days, const StudyBreaks &breaks);

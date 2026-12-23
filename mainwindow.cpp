@@ -17,6 +17,7 @@
 #include "workloaddialog.h"
 #include "version.h"
 #include "weekcycle.h"
+#include "weekdialog.h"
 #include <QActionGroup>
 #include <QCalendarWidget>
 #include <QCheckBox>
@@ -62,6 +63,10 @@ void MainWindow::setupUi() {
         m_weekLabels[i] = new QLabel(weekTypeName(i + 1), this);
         statusLayout->addWidget(m_weekLabels[i]);
     }
+    auto *datesBtn = new QPushButton(LineIcon::get("calendar-once"), "Тиждень за датами...", this);
+    datesBtn->setToolTip("Розклад певного тижня із замінами, разовими змінами й святами");
+    connect(datesBtn, &QPushButton::clicked, this, &MainWindow::onOpenWeek);
+    statusLayout->addWidget(datesBtn);
 
     m_readErrorLabel = new QLabel(this);
     m_readErrorLabel->setTextFormat(Qt::PlainText);
@@ -184,6 +189,9 @@ void MainWindow::setupMenus() {
     dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
 
     QMenu *reportsMenu = menuBar()->addMenu("Звіти");
+    QAction *weekAction = reportsMenu->addAction(LineIcon::get("calendar-once"), "Розклад на тиждень за датами...", this, &MainWindow::onOpenWeek);
+    weekAction->setShortcut(QKeySequence("Ctrl+T"));
+    reportsMenu->addSeparator();
     reportsMenu->addAction(LineIcon::get("chart"), "Навантаження викладачів...", this, &MainWindow::onShowWorkload);
     reportsMenu->addAction(LineIcon::get("chart"), "Завантаженість аудиторій...", this, &MainWindow::onShowRoomLoad);
     reportsMenu->addAction(LineIcon::get("warning"), "Перевірка конфліктів розкладу...", this, &MainWindow::onShowConflicts);
@@ -355,10 +363,10 @@ void MainWindow::showSchedule() {
 
     m_records = id > 0 ? DatabaseManager::instance().getScheduleForEntity(entityOf(mode), id, week)
                        : QList<ScheduleRecord>();
-    const auto unavailable = id > 0 && mode == ViewMode::Teacher ? DatabaseManager::instance().getTeacherBusyTimes(id) : BusyTimes();
+    const auto wishes = id > 0 && mode == ViewMode::Teacher ? DatabaseManager::instance().getTeacherWishes(id) : TeacherWishes();
 
     const bool windows = m_windowsCheck->isChecked() && mode != ViewMode::Classroom;
-    m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week, unavailable);
+    m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week, wishes);
     m_windowsLabel->setText(windows ? QString("Вікон: %1").arg(m_grid->windowsCount()) : QString());
     updateCurrentWeekInfo();
     updateUndoActions();
@@ -724,6 +732,14 @@ void MainWindow::onOpenSubstitutions() {
     refreshScheduleTable();
 }
 
+void MainWindow::onOpenWeek() {
+    DatabaseManager::instance().clearReadError();
+    WeekDialog dlg(currentMode(), currentEntityId(), this);
+    if (!readSucceeded()) return;
+    dlg.exec();
+    refreshScheduleTable();
+}
+
 void MainWindow::onOpenLessonChanges() {
     DatabaseManager::instance().clearReadError();
     LessonChangesDialog dlg(this);
@@ -815,7 +831,7 @@ void MainWindow::onOpenAboutDialog() {
                                "<p><b>Автоматизація розкладу занять навчального закладу</b></p>"
                                "<p>Формування та керування розкладом, контроль конфліктів викладачів, аудиторій та груп, "
                                "перегляд розкладу за групою, викладачем чи аудиторією, пошук і фільтри, "
-                               "навчальний план і складання розкладу за ним, заміни викладачів, підбір вільних аудиторій, пошук «вікон», "
+                               "навчальний план і складання розкладу за ним, заміни викладачів і разові зміни пар, розклад тижня за датами, підбір вільних аудиторій, пошук «вікон», "
                                "аналіз навантаження викладачів та завантаженості аудиторій, "
                                "звіт про конфлікти, експорт у PDF, Excel, CSV і календар, імпорт розкладу з Excel, "
                                "друк та резервне копіювання бази даних.</p>"

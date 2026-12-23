@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS teacher_busy_times (
     teacher_id INTEGER NOT NULL,
     day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 1 AND 6),
     pair_number INTEGER NOT NULL CHECK(pair_number >= 0),
+    unwanted INTEGER NOT NULL DEFAULT 0 CHECK(unwanted IN (0, 1)),
     PRIMARY KEY(teacher_id, day_of_week, pair_number),
     FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
 );

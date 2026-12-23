@@ -15,7 +15,7 @@
 #include "schedulegenerator.h"
 #include "schedulegrid.h"
 
-// Складає розклад за навчальним планом, показує результат і записує його в базу лише за командою.
+// Складає розклад за навчальним планом, показує й порівнює варіанти та записує вибраний у базу лише за командою.
 class GenerateDialog : public QDialog {
     Q_OBJECT
 
@@ -28,28 +28,35 @@ private slots:
     void onFinished();
     void onWriteClicked();
     void showGroup();
+    void showVariant();
 
 private:
-    bool loadInput();
+    struct Variant {
+        GeneratorInput input;
+        GeneratorResult result;
+    };
+
+    bool loadInput(GeneratorInput &input) const;
+    void addVariantRow(const Variant &variant);
     void setRunning(bool running);
     void showResult();
-    QString windowsSummary() const;
 
-    GeneratorInput m_input;
-    GeneratorResult m_result;  // показаний у вікні
-    GeneratorResult m_next;    // його заповнює потік складання; вікно читає лише після завершення потоку
+    Variant m_shown;           // показаний у вікні
+    Variant m_next;            // його результат заповнює потік складання; вікно читає лише після завершення потоку
+    QList<Variant> m_variants;
     std::unique_ptr<ScheduleGenerator> m_generator;
     std::unique_ptr<QThread> m_thread;
     QTimer m_timer;
     quint32 m_seed = 0;
 
     QCheckBox *m_rebuildCheck;
-    QCheckBox *m_wishesCheck;
     QSpinBox *m_dayLimitSpin;
+    QSpinBox *m_teacherLimitSpin;
     QPushButton *m_startBtn;
     QPushButton *m_stopBtn;
     QProgressBar *m_progress;
     QLabel *m_summaryLabel;
+    QTableWidget *m_variantsTable;
     QTableWidget *m_unplacedTable;
     NameCombo *m_groupCombo;
     ScheduleGrid *m_grid;

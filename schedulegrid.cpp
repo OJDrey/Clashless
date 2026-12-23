@@ -152,7 +152,7 @@ void LessonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     }
     painter->setOpacity(1);
     if (rects.isEmpty() && !busy.isEmpty()) paintHatch(painter, area, busy, ThemePalette::errorColor(palette));
-    else if (rects.isEmpty() && unavailable.contains(cell)) paintHatch(painter, area, "недоступно", palette.color(QPalette::PlaceholderText));
+    else if (rects.isEmpty() && wishes.contains(cell)) paintHatch(painter, area, wishes.value(cell), palette.color(QPalette::PlaceholderText));
 
     if (cell == targetCell) {
         const QColor frame = busy.isEmpty() ? ThemePalette::successColor(palette) : ThemePalette::errorColor(palette);
@@ -250,11 +250,11 @@ void ScheduleGrid::refreshHighlight() {
 }
 
 void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
-                               bool showWindows, int weekType, const BusyTimes &unavailable) {
+                               bool showWindows, int weekType, const TeacherWishes &wishes) {
     stopDrag();
     clearContents();
     m_delegate->windows.clear();
-    m_delegate->unavailable.clear();
+    m_delegate->wishes.clear();
     m_windowsCount = 0;
 
     QMap<QPair<int, int>, QList<ScheduleRecord>> cells;
@@ -315,7 +315,8 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
     }
     for (int row = 0; row < m_bells.size(); ++row) {
         for (int day = 1; day <= columnCount(); ++day) {
-            if (containsTime(unavailable, day, m_bells[row].pairNumber)) m_delegate->unavailable.insert(LessonDelegate::key(row, day - 1));
+            const WishLevel wish = wishes.at(day, m_bells[row].pairNumber);
+            if (wish != WishLevel::None) m_delegate->wishes.insert(LessonDelegate::key(row, day - 1), wish == WishLevel::Busy ? "недоступно" : "небажано");
         }
     }
     verticalHeader()->setMinimumSectionSize(LessonDelegate::cellHeight(fontMetrics(), mostLessons));

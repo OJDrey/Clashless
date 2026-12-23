@@ -317,7 +317,7 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
                   AND s2.subject_id = s.subject_id AND s2.teacher_id = s.teacher_id AND s2.classroom_id = s.classroom_id
                   AND s2.subgroup = s.subgroup),
                s.subgroup, g.student_count, (SELECT MAX(s3.subgroup) FROM schedule s3 WHERE s3.group_id = s.group_id), c.capacity,
-               EXISTS (SELECT 1 FROM teacher_busy_times b WHERE b.teacher_id = s.teacher_id AND b.day_of_week = s.day_of_week
+               (SELECT MIN(b.unwanted) FROM teacher_busy_times b WHERE b.teacher_id = s.teacher_id AND b.day_of_week = s.day_of_week
                        AND b.pair_number IN (0, s.pair_number)), s.pinned
         FROM schedule s
         JOIN subjects sub ON s.subject_id = sub.id
@@ -359,7 +359,8 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
         r.subgroup = query.value(14).toInt();
         r.students = studentsOnLesson(query.value(15).toInt(), query.value(16).toInt(), r.subgroup);
         r.roomCapacity = query.value(17).toInt();
-        r.teacherUnavailable = query.value(18).toBool();
+        // Коли час позначено двічі, важить суворіша позначка.
+        r.wish = query.value(18).isNull() ? WishLevel::None : query.value(18).toBool() ? WishLevel::Unwanted : WishLevel::Busy;
         r.pinned = query.value(19).toBool();
         list.append(r);
     }

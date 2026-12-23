@@ -60,7 +60,7 @@ LessonChangeEditor::LessonChangeEditor(const QDate &date, int teacherId, int pai
     m_teachers = db.getTeachers();
     m_rooms = db.getClassrooms();
     m_bells = db.getBellSchedule();
-    for (const auto &teacher : m_teachers) m_wishes.insert(teacher.id, db.getTeacherBusyTimes(teacher.id));
+    for (const auto &teacher : m_teachers) m_wishes.insert(teacher.id, db.getTeacherWishes(teacher.id));
 
     m_dateEdit = makeDateEdit(qMax(date, m_calendar.semesterStart()), this);
     m_dayLabel = new QLabel(this);
@@ -342,8 +342,9 @@ void LessonChangeEditor::updateState() {
                 const auto &r = held.first().record;
                 if (r.roomCapacity > 0 && held.first().students > r.roomCapacity)
                     info << QString("Аудиторія %1 замала: місць %2, студентів щонайменше %3.").arg(r.roomNumber).arg(r.roomCapacity).arg(held.first().students);
-                if (change.isMoved() && containsTime(m_wishes.value(held.first().teacherId()), r.dayOfWeek, r.pairNumber))
-                    info << QString("%1 просить не ставити пари в цей час.").arg(held.first().teacherName());
+                const WishLevel wish = m_wishes.value(held.first().teacherId()).at(r.dayOfWeek, r.pairNumber);
+                if (change.isMoved() && wish != WishLevel::None)
+                    info << QString(wish == WishLevel::Busy ? "%1 за побажаннями не може вести пари в цей час." : "%1 просить не ставити пари в цей час.").arg(held.first().teacherName());
             } else if (error.isEmpty()) {
                 info << QString("Пари %1 не буде.").arg(plannedTime(change));
             }

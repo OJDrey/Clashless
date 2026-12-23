@@ -42,7 +42,7 @@ private:
     QList<TeacherItem> m_teachers;
     QList<ClassroomItem> m_rooms;
     QList<BellItem> m_bells;
-    QHash<int, BusyTimes> m_wishes;
+    QHash<int, TeacherWishes> m_wishes;
     QList<DatedLesson> m_lessons;
     int m_preferredPair = 0;
     QDateEdit *m_dateEdit;

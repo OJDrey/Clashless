@@ -44,7 +44,7 @@ private:
     QList<Substitution> m_saved;
     QList<TeacherItem> m_teachers;
     QHash<int, QSet<int>> m_subjectTeachers;  // за предметом: хто його веде за розкладом або планом
-    QHash<int, BusyTimes> m_wishes;
+    QHash<int, TeacherWishes> m_wishes;
     QList<BellItem> m_bells;
     QDateEdit *m_dateEdit;
     QLabel *m_dayLabel;

@@ -6,6 +6,8 @@
 #include <QVBoxLayout>
 #include <QHeaderView>
 #include "messages.h"
+#include "weekcycle.h"
+#include <QCalendarWidget>
 #include <QScrollArea>
 #include <QPainter>
 #include <algorithm>
@@ -88,17 +90,35 @@ WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
     for (int w = 1; w <= 4; ++w) {
         m_weekCombo->addItem(weekTypeName(w), w);
     }
-
+    m_weekCombo->addItem("Фактично проведено за період", ActualPeriod);
     m_metricCombo = new QComboBox(this);
-    m_metricCombo->addItem("Годин на тиждень", 0);
-    m_metricCombo->addItem("Пар на тиждень", 1);
-    m_metricCombo->addItem("Вікон на тиждень", 2);
+    fillMetrics();
+
+    const QDate today = QDate::currentDate(), start = WeekCycle::semesterStart();
+    const QDate end = WeekCycle::lastDay(start, DatabaseManager::instance().studyBreaks());
+    m_periodPanel = new QWidget(this);
+    auto *periodLayout = new QHBoxLayout(m_periodPanel);
+    periodLayout->setContentsMargins(0, 0, 0, 0);
+    const auto addDate = [&](const QString &text, const QDate &date) {
+        auto *edit = new QDateEdit(date, m_periodPanel);
+        edit->setCalendarPopup(true);
+        edit->calendarWidget()->setMinimumSize(300, 240);
+        edit->setDisplayFormat("dd.MM.yyyy");
+        periodLayout->addWidget(new QLabel(text, m_periodPanel));
+        periodLayout->addWidget(edit);
+        connect(edit, &QDateEdit::dateChanged, this, &WorkloadDialog::reload);
+        return edit;
+    };
+    m_fromEdit = addDate("з", start);
+    // До сьогодні: далі пари ще не відбулися. Після кінця семестру їх немає.
+    m_toEdit = addDate("до", qMax(start, qMin(today, end)));
+    m_periodPanel->hide();
 
     m_infoLabel = new QLabel(this);
     m_infoLabel->setWordWrap(true);
 
     m_tableWidget = new QTableWidget(0, 5, this);
-    m_tableWidget->setHorizontalHeaderLabels({"Викладач", "Кафедра", "Пар / тиждень", "Годин / тиждень", "Вікон / тиждень"});
+    m_tableWidget->setHorizontalHeaderLabels(headers());
     m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -117,6 +137,7 @@ WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
     auto *topLayout = new QHBoxLayout();
     topLayout->addWidget(new QLabel("Тиждень:", this));
     topLayout->addWidget(m_weekCombo);
+    topLayout->addWidget(m_periodPanel);
     topLayout->addWidget(new QLabel("Діаграма:", this));
     topLayout->addWidget(m_metricCombo);
     topLayout->addStretch(1);
@@ -134,13 +155,38 @@ WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
     mainLayout->addWidget(scroll, 3);
     mainLayout->addLayout(bottomLayout);
 
-    connect(m_weekCombo, &QComboBox::currentIndexChanged, this, &WorkloadDialog::reload);
+    connect(m_weekCombo, &QComboBox::currentIndexChanged, this, [this] {
+        m_periodPanel->setVisible(isActual());
+        fillMetrics();
+        reload();
+    });
     connect(m_metricCombo, &QComboBox::currentIndexChanged, this, &WorkloadDialog::updateChart);
     connect(scheduleBtn, &QPushButton::clicked, this, &WorkloadDialog::onShowScheduleClicked);
     connect(m_tableWidget, &QTableWidget::cellDoubleClicked, this, &WorkloadDialog::onShowScheduleClicked);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
 
     reload();
+}
+
+QStringList WorkloadDialog::headers() const {
+    return QStringList{"Викладач", "Кафедра"} + (isActual() ? QStringList{"Проведено пар", "Проведено годин", "Годин за розкладом"}
+                                                            : QStringList{"Пар / тиждень", "Годин / тиждень", "Вікон / тиждень"});
+}
+
+QString WorkloadDialog::periodText() const {
+    return m_fromEdit->date().toString("dd.MM.yyyy") + " - " + m_toEdit->date().toString("dd.MM.yyyy");
+}
+
+// Дані кожного пункту - номер числового стовпця.
+void WorkloadDialog::fillMetrics() {
+    const QSignalBlocker blocker(m_metricCombo);
+    const int index = qMax(0, m_metricCombo->currentIndex());
+    m_metricCombo->clear();
+    const bool actual = isActual();
+    m_metricCombo->addItem(actual ? "Проведено годин" : "Годин на тиждень", 1);
+    m_metricCombo->addItem(actual ? "Проведено пар" : "Пар на тиждень", 0);
+    m_metricCombo->addItem(actual ? "Годин за розкладом" : "Вікон на тиждень", 2);
+    m_metricCombo->setCurrentIndex(index);
 }
 
 void WorkloadDialog::reload() {
@@ -151,14 +197,19 @@ void WorkloadDialog::reload() {
 
     QMap<int, QList<ScheduleRecord>> records;
     int cycle = 1;
+    const bool actual = isActual();
     for (const auto &t : teachers) {
+        if (actual) break;
         records[t.id] = db.getScheduleForTeacher(t.id, 0);
         cycle = qMax(cycle, ScheduleAnalyzer::cycleLength(records[t.id]));
     }
+    const QDate from = m_fromEdit->date(), to = m_toEdit->date();
+    const bool wrongPeriod = actual && (from > to || from.addYears(1) < to);
+    const auto held = actual && !wrongPeriod ? StudyCalendar::load().actualLoad(from, to, hours) : QMap<int, ActualLoad>();
 
     // Після збою в таблиці лишаються попередні числа: нові були б заниженими.
     const bool failed = !db.readError().isEmpty();
-    ThemeManager::setRole(m_infoLabel, failed ? "error" : "secondary");
+    ThemeManager::setRole(m_infoLabel, failed || wrongPeriod ? "error" : "secondary");
     m_reportButtons->setEnabled(!failed);
     if (failed) {
         m_infoLabel->setText(Messages::readFailure(db.readError()));
@@ -172,7 +223,17 @@ void WorkloadDialog::reload() {
         row.teacherId = t.id;
         row.name = t.name;
         row.department = t.department;
-        row.load = ScheduleAnalyzer::computeLoad(records[t.id], hours, week, cycle);
+        if (actual) {
+            const ActualLoad load = held.value(t.id);
+            row.values[0] = load.lessons;
+            row.values[1] = load.hours;
+            row.values[2] = load.plannedHours;
+        } else {
+            const auto load = ScheduleAnalyzer::computeLoad(records[t.id], hours, week, cycle);
+            row.values[0] = load.lessons;
+            row.values[1] = load.hours;
+            row.values[2] = load.windows;
+        }
         m_rows.append(row);
     }
 
@@ -182,6 +243,7 @@ void WorkloadDialog::reload() {
         return item;
     };
 
+    m_tableWidget->setHorizontalHeaderLabels(headers());
     m_tableWidget->clearContents();
     m_tableWidget->setRowCount(m_rows.size());
     for (int i = 0; i < m_rows.size(); ++i) {
@@ -190,35 +252,39 @@ void WorkloadDialog::reload() {
         nameItem->setData(Qt::UserRole, r.teacherId);
         m_tableWidget->setItem(i, 0, nameItem);
         m_tableWidget->setItem(i, 1, new QTableWidgetItem(r.department));
-        m_tableWidget->setItem(i, 2, numberItem(r.load.lessons));
-        m_tableWidget->setItem(i, 3, numberItem(r.load.hours));
-        m_tableWidget->setItem(i, 4, numberItem(r.load.windows));
+        for (int value = 0; value < 3; ++value) m_tableWidget->setItem(i, 2 + value, numberItem(r.values[value]));
     }
 
-    m_infoLabel->setText(QString("Довжина циклу тижнів у розкладі: %1. Година = реальна тривалість пар за розкладом дзвінків.").arg(cycle));
-    m_reportButtons->setEnabled(!m_rows.isEmpty());
+    const QString hour = " Година = реальна тривалість пар за розкладом дзвінків.";
+    if (wrongPeriod) {
+        m_infoLabel->setText(from > to ? "Кінець періоду раніше за початок." : "Період довший за рік.");
+    } else if (actual) {
+        m_infoLabel->setText("Враховано заміни, скасовані й перенесені пари, свята та навчальні суботи: пару зараховано тому, хто її провів."
+                             + (to > QDate::currentDate() ? QString(" Пари після сьогодні ще не відбулися, їх пораховано наперед.") : QString()) + hour);
+    } else {
+        m_infoLabel->setText(QString("Довжина циклу тижнів у розкладі: %1.").arg(cycle) + hour);
+    }
+    m_reportButtons->setEnabled(!m_rows.isEmpty() && !wrongPeriod);
     updateChart();
 }
 
 Report WorkloadDialog::report() const {
     Report report;
     report.title = windowTitle();
-    report.subtitle = m_weekCombo->currentText() + ", станом на " + QDate::currentDate().toString("dd.MM.yyyy");
-    report.headers = QStringList{"Викладач", "Кафедра", "Пар / тиждень", "Годин / тиждень", "Вікон / тиждень"};
+    report.subtitle = m_weekCombo->currentText() + (isActual() ? " " + periodText() : QString()) + ", станом на " + QDate::currentDate().toString("dd.MM.yyyy");
+    report.headers = headers();
     report.centered = report.decimals = {2, 3, 4};
     report.note = m_infoLabel->text();
-    report.fileName = report.title + ", " + m_weekCombo->currentText();
+    report.fileName = report.title + ", " + (isActual() ? periodText() : m_weekCombo->currentText());
     for (const auto &r : m_rows) {
-        report.rows << QStringList{r.name, r.department, QString::number(r.load.lessons, 'f', 1), QString::number(r.load.hours, 'f', 1), QString::number(r.load.windows, 'f', 1)};
+        report.rows << QStringList{r.name, r.department, QString::number(r.values[0], 'f', 1), QString::number(r.values[1], 'f', 1), QString::number(r.values[2], 'f', 1)};
     }
     return report;
 }
 
 void WorkloadDialog::updateChart() {
     const int metric = m_metricCombo->currentData().toInt();
-    auto valueOf = [metric](const Row &r) {
-        return metric == 0 ? r.load.hours : (metric == 1 ? r.load.lessons : r.load.windows);
-    };
+    auto valueOf = [metric](const Row &r) { return r.values[metric]; };
 
     QList<Row> sorted = m_rows;
     std::sort(sorted.begin(), sorted.end(), [&](const Row &a, const Row &b) {

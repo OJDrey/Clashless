@@ -48,7 +48,7 @@ SubstitutionEditor::SubstitutionEditor(const QDate &date, int teacherId, QWidget
     m_bells = db.getBellSchedule();
     for (const auto &r : db.getAllScheduleRecords()) m_subjectTeachers[r.subjectId].insert(r.teacherId);
     for (const auto &item : db.getPlanItems()) m_subjectTeachers[item.subjectId].insert(item.teacherId);
-    for (const auto &teacher : m_teachers) m_wishes.insert(teacher.id, db.getTeacherBusyTimes(teacher.id));
+    for (const auto &teacher : m_teachers) m_wishes.insert(teacher.id, db.getTeacherWishes(teacher.id));
 
     m_dateEdit = new QDateEdit(qMax(date, m_calendar.semesterStart()), this);
     m_dateEdit->setCalendarPopup(true);
@@ -116,7 +116,7 @@ bool SubstitutionEditor::showFor(const QDate &date, int teacherId, QWidget *pare
     return dlg.exec() == QDialog::Accepted;
 }
 
-// Спершу вільні, хто вже веде цей предмет, далі решта вільних. Зайнятих видно разом із причиною, але вибрати їх не можна.
+// Спершу вільні, хто вже веде цей предмет, далі решта вільних, а потім ті, хто за побажаннями не може. Зайнятих видно разом із причиною, але вибрати їх не можна.
 NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidget *parent) {
     const QDate date = m_dateEdit->date();
     struct Option {
@@ -132,8 +132,9 @@ NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidge
         const bool teaches = m_subjectTeachers.value(lesson.record.subjectId).contains(teacher.id);
         if (!busy.isEmpty()) notes << busy;
         else if (teaches) notes << "веде цей предмет";
-        if (busy.isEmpty() && containsTime(m_wishes.value(teacher.id), date.dayOfWeek(), lesson.record.pairNumber)) notes << "просить не ставити пар у цей час";
-        options.append({!busy.isEmpty() ? 2 : teaches ? 0 : 1, teacher.id,
+        const WishLevel wish = busy.isEmpty() ? m_wishes.value(teacher.id).at(date.dayOfWeek(), lesson.record.pairNumber) : WishLevel::None;
+        if (wish != WishLevel::None) notes << (wish == WishLevel::Busy ? "за побажаннями не може в цей час" : "просить не ставити пар у цей час");
+        options.append({!busy.isEmpty() ? 3 : wish == WishLevel::Busy ? 2 : teaches ? 0 : 1, teacher.id,
                         teacher.name + (notes.isEmpty() ? QString() : " (" + notes.join("; ") + ")")});
     }
     std::stable_sort(options.begin(), options.end(), [](const Option &a, const Option &b) { return a.rank < b.rank; });
@@ -143,7 +144,7 @@ NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidge
     auto *model = qobject_cast<QStandardItemModel *>(combo->model());
     for (const auto &option : options) {
         combo->addItem(option.text, option.id);
-        if (option.rank == 2 && model) model->item(combo->count() - 1)->setEnabled(false);
+        if (option.rank == 3 && model) model->item(combo->count() - 1)->setEnabled(false);
     }
     combo->setCurrentIndex(qMax(0, combo->findData(lesson.substituteId)));
     connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, lesson] {

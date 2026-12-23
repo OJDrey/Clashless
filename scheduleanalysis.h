@@ -242,9 +242,10 @@ inline QList<Conflict> findRemarks(const QList<ScheduleRecord> &records) {
                                          (allKnown ? "" : "щонайменше ") + QString::number(students), groupsText(lesson)),
                                 lesson.groupId, true});
     }
-    if (lesson.teacherUnavailable) {
+    if (lesson.wish != WishLevel::None) {
         remarks.append(Conflict{"Побажання", lesson.dayOfWeek, lesson.pairNumber,
-                                QString("%1 просить не ставити пари в цей час (%2).").arg(lesson.teacherName, groupsText(lesson)),
+                                QString(lesson.wish == WishLevel::Busy ? "%1 не може вести пари в цей час (%2)." : "%1 просить, якщо можна, не ставити пари в цей час (%2).")
+                                    .arg(lesson.teacherName, groupsText(lesson)),
                                 lesson.groupId, true});
     }
     return remarks;

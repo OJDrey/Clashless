@@ -50,6 +50,7 @@ private slots:
     void onGenerateSchedule();
     void onOpenSubstitutions();
     void onOpenLessonChanges();
+    void onOpenWeek();
     void onSetSemester();
     void onSetDaysOff();
     void onSetSaturdays();
