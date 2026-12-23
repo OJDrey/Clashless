@@ -15,6 +15,8 @@
 
 
 
+Як користуватися програмою, пояснює [інструкція для користувачів](docs/user-guide.md): встановлення, перші налаштування, складання розкладу, заміни, друк і резервні копії. У програмі її відкриває *Довідка → Інструкція* або F1.
+
 ## Можливості
 
 **Розклад**
@@ -245,10 +247,12 @@ SmartSchedule/
 ├── updater.*                # пошук нової версії на GitHub, завантаження й перевірка
 ├── updatemanager.*, updatedialog.*  # коли оновлювати й нагадувати, вікно оновлення
 ├── updatehelper.*, updateshared.h   # ClashlessUpdate.exe: встановлює оновлення після закриття програми
+├── userguide.*, guide.qrc   # вікно інструкції: docs/user-guide.md зі знімками, вкладена в програму
 ├── lineicon.*, icons/       # лінійні значки, що беруть колір із теми
 ├── db/schema.sql            # схема бази даних
 ├── tests/                   # автотести Qt Test
 ├── .github/workflows/       # збірка й тести в GitHub Actions
+├── docs/user-guide.md       # інструкція для користувачів
 ├── docs/test-protocol.md    # протокол тестування
 ├── cmake/Packaging.cmake    # CPack (NSIS, ZIP)
 └── deploy/deploy_windows.bat

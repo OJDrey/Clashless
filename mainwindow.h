@@ -24,6 +24,8 @@
 #include "schedulegrid.h"
 #include "filterbar.h"
 #include "updatemanager.h"
+#include "userguide.h"
+#include <QPointer>
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -54,6 +56,7 @@ private slots:
     void onSetSemester();
     void onSetDaysOff();
     void onSetSaturdays();
+    void onOpenUserGuide();
     void onOpenAboutDialog();
     void onExportPdf();
     void onExportAllGroupsPdf();
@@ -102,6 +105,7 @@ private:
     void addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig);
 
     UpdateManager *m_updates;
+    QPointer<UserGuideWindow> m_userGuide;
     QAction *m_undoAction;
     QAction *m_redoAction;
     QLabel *m_dateLabel;

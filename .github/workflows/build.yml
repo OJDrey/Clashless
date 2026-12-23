@@ -1,11 +1,12 @@
 name: Збірка й тести
 
+# Інструкцію та її знімки вкладено в програму, тому їхні зміни теж перевіряємо.
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    paths: ['**', '!**.md', '!docs/**', docs/user-guide.md, 'docs/screenshots/guide-*']
   pull_request:
-    paths-ignore: ['**.md', 'docs/**']
+    paths: ['**', '!**.md', '!docs/**', docs/user-guide.md, 'docs/screenshots/guide-*']
   workflow_dispatch:
 
 permissions:

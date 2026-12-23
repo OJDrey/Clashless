@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/guide">
+        <file alias="user-guide.md">docs/user-guide.md</file>
+        <file alias="screenshots/guide-main.png">docs/screenshots/guide-main.png</file>
+        <file alias="screenshots/guide-lesson.png">docs/screenshots/guide-lesson.png</file>
+        <file alias="screenshots/guide-generate.png">docs/screenshots/guide-generate.png</file>
+        <file alias="screenshots/guide-week.png">docs/screenshots/guide-week.png</file>
+    </qresource>
+</RCC>
