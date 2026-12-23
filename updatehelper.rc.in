@@ -10,9 +10,11 @@ BEGIN
     BEGIN
         BLOCK "042204B0"
         BEGIN
+            VALUE "CompanyName", "OJDrey"
             VALUE "FileDescription", "Clashless - Встановлення оновлень"
             VALUE "FileVersion", "@PROJECT_VERSION@.0"
             VALUE "InternalName", "ClashlessUpdate"
+            VALUE "LegalCopyright", "© 2026 OJDrey"
             VALUE "OriginalFilename", "ClashlessUpdate.exe"
             VALUE "ProductName", "Clashless"
             VALUE "ProductVersion", "@PROJECT_VERSION@.0"

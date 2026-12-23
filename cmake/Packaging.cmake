@@ -1,5 +1,5 @@
 set(CPACK_PACKAGE_NAME "Clashless")
-set(CPACK_PACKAGE_VENDOR "Clashless")
+set(CPACK_PACKAGE_VENDOR "OJDrey")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Clashless - class schedule automation")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "Clashless")
@@ -51,6 +51,26 @@ programRunning:
   Abort
 programClosed:
 " NSIS_TEXT "${NSIS_TEXT}")
+    endif()
+
+    # Шлях у реєстрі містить назву видавця. Лишаємо той, що був, поки видавцем вважався Clashless,
+    # інакше новий інсталятор не бачитиме записів попередніх версій.
+    string(REPLACE "Software\\@CPACK_PACKAGE_VENDOR@\\" "Software\\@CPACK_PACKAGE_NAME@\\" NSIS_TEXT "${NSIS_TEXT}")
+
+    # Шаблон CPack не вказує у властивостях файлу інсталятора ні видавця, ні версії.
+    set(NSIS_LEVEL "RequestExecutionLevel admin\n")
+    string(REPLACE "${NSIS_LEVEL}" "${NSIS_LEVEL}
+  VIProductVersion \"${PROJECT_VERSION}.0\"
+  VIFileVersion \"${PROJECT_VERSION}.0\"
+  VIAddVersionKey /LANG=1058 \"CompanyName\" \"${CPACK_PACKAGE_VENDOR}\"
+  VIAddVersionKey /LANG=1058 \"FileDescription\" \"Clashless - Інсталятор\"
+  VIAddVersionKey /LANG=1058 \"FileVersion\" \"${PROJECT_VERSION}.0\"
+  VIAddVersionKey /LANG=1058 \"LegalCopyright\" \"© 2026 ${CPACK_PACKAGE_VENDOR}\"
+  VIAddVersionKey /LANG=1058 \"ProductName\" \"Clashless\"
+  VIAddVersionKey /LANG=1058 \"ProductVersion\" \"${PROJECT_VERSION}.0\"
+" NSIS_TEXT "${NSIS_TEXT}")
+
+    if(NSIS_TEXT)
         file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/nsis/NSIS.template.in "${NSIS_TEXT}")
         list(PREPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_BINARY_DIR}/nsis)
     endif()
