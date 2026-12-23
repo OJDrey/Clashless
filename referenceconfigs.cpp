@@ -24,6 +24,9 @@ ReferenceConfig makeConfig(const QString &title,
     config.planUsage = [entity](int id) {
         return DatabaseManager::instance().countPlanItems(entity, id);
     };
+    config.changeUsage = [entity](int id) {
+        return DatabaseManager::instance().countLessonChanges(entity, id);
+    };
     return config;
 }
 }

@@ -103,6 +103,22 @@ CREATE TABLE IF NOT EXISTS substitutions (
     FOREIGN KEY(substitute_id) REFERENCES teachers(id) ON DELETE CASCADE
 );
 
+-- Разова зміна пари, позначеної так само, як у заміні: без нової дати пару скасовано, інакше вказано, коли вона відбудеться.
+-- Аудиторію вказано, лише якщо вона не та, що в розкладі.
+CREATE TABLE IF NOT EXISTS lesson_changes (
+    lesson_date TEXT NOT NULL CHECK(lesson_date LIKE '____-__-__'),
+    pair_number INTEGER NOT NULL CHECK(pair_number > 0),
+    teacher_id INTEGER NOT NULL,
+    new_date TEXT CHECK(new_date LIKE '____-__-__'),
+    new_pair INTEGER CHECK(new_pair > 0),
+    classroom_id INTEGER,
+    PRIMARY KEY(lesson_date, pair_number, teacher_id),
+    FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+    FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE CASCADE,
+    CHECK((new_date IS NULL) = (new_pair IS NULL)),
+    CHECK(new_date IS NOT NULL OR classroom_id IS NULL)
+);
+
 -- Свята й канікули: у ці дні, разом із першим і останнім, пар немає ні в кого.
 CREATE TABLE IF NOT EXISTS days_off (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

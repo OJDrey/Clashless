@@ -47,6 +47,9 @@ public:
     void setBells(const QList<BellItem> &bells, int days, const SaturdayPeriod &saturdays = {}, const StudyBreaks &breaks = {});
     void showRecords(const QList<ScheduleRecord> &records, ViewMode mode, const ScheduleFilter &filter,
                      bool showWindows, int weekType, const BusyTimes &unavailable = {});
+    // Показувати певний тиждень: дати й свята в заголовках днів. Недійсна дата повертає постійний розклад.
+    void setWeek(const QDate &monday);
+    static QStringList dayTitles(const QDate &monday, int days, const StudyBreaks &breaks);
     void refreshHighlight();
     // Стовпець сьогоднішнього дня або -1, якщо сьогодні немає занять.
     static int todayColumn(const QDate &today, int days, const SaturdayPeriod &saturdays, const StudyBreaks &breaks = {});
@@ -100,6 +103,7 @@ private:
     QList<BellItem> m_bells;
     SaturdayPeriod m_saturdays;
     StudyBreaks m_breaks;
+    QDate m_monday;
     QStringList m_pairHeaders;
     int m_windowsCount = 0;
 };

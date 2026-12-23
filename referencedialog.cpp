@@ -231,6 +231,8 @@ void ReferenceDialog::onDeleteClicked() {
     if (planRows > 0) question += kNewLine + QString("Зміниться й навчальний план, рядків: %1.").arg(planRows);
     const int substitutions = m_config.substitutionUsage ? m_config.substitutionUsage(id) : 0;
     if (substitutions > 0) question += kNewLine + QString("Зникнуть і заміни викладачів: %1.").arg(substitutions);
+    const int changes = m_config.changeUsage ? m_config.changeUsage(id) : 0;
+    if (changes > 0) question += kNewLine + QString("Зникнуть і разові зміни пар: %1.").arg(changes);
 
     if (Messages::question(this, "Підтвердження", question, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
         return;

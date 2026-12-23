@@ -18,10 +18,6 @@ bool sameLesson(const Substitution &a, const Substitution &b) {
     return a.date == b.date && a.pairNumber == b.pairNumber && a.teacherId == b.teacherId;
 }
 
-QString joinedGroups(const ScheduleRecord &r) {
-    return groupLabel(lessonGroups(r), r.subgroup);
-}
-
 QTableWidget *makeTable(const QStringList &headers, const QList<int> &wideColumns, QWidget *parent) {
     auto *table = new QTableWidget(0, static_cast<int>(headers.size()), parent);
     table->setHorizontalHeaderLabels(headers);
@@ -123,7 +119,6 @@ bool SubstitutionEditor::showFor(const QDate &date, int teacherId, QWidget *pare
 // Спершу вільні, хто вже веде цей предмет, далі решта вільних. Зайнятих видно разом із причиною, але вибрати їх не можна.
 NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidget *parent) {
     const QDate date = m_dateEdit->date();
-    const int pair = lesson.record.pairNumber;
     struct Option {
         int rank = 0;
         int id = 0;
@@ -132,12 +127,12 @@ NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidge
     QList<Option> options;
     for (const auto &teacher : m_teachers) {
         if (teacher.id == lesson.record.teacherId) continue;
-        const QString busy = teacher.id == lesson.substituteId ? QString() : m_calendar.busyReason(teacher.id, date, pair);
+        const QString busy = teacher.id == lesson.substituteId ? QString() : m_calendar.busyReason(teacher.id, lesson);
         QStringList notes;
         const bool teaches = m_subjectTeachers.value(lesson.record.subjectId).contains(teacher.id);
         if (!busy.isEmpty()) notes << busy;
         else if (teaches) notes << "веде цей предмет";
-        if (busy.isEmpty() && containsTime(m_wishes.value(teacher.id), date.dayOfWeek(), pair)) notes << "просить не ставити пар у цей час";
+        if (busy.isEmpty() && containsTime(m_wishes.value(teacher.id), date.dayOfWeek(), lesson.record.pairNumber)) notes << "просить не ставити пар у цей час";
         options.append({!busy.isEmpty() ? 2 : teaches ? 0 : 1, teacher.id,
                         teacher.name + (notes.isEmpty() ? QString() : " (" + notes.join("; ") + ")")});
     }
@@ -151,10 +146,10 @@ NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidge
         if (option.rank == 2 && model) model->item(combo->count() - 1)->setEnabled(false);
     }
     combo->setCurrentIndex(qMax(0, combo->findData(lesson.substituteId)));
-    connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, pair] {
+    connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, lesson] {
         const int id = combo->currentData().toInt();
         const auto teacher = std::find_if(m_teachers.cbegin(), m_teachers.cend(), [id](const TeacherItem &t) { return t.id == id; });
-        choose(pair, id, teacher == m_teachers.cend() ? QString() : teacher->name);
+        choose(lesson, id, teacher == m_teachers.cend() ? QString() : teacher->name);
     });
     return combo;
 }
@@ -178,8 +173,8 @@ void SubstitutionEditor::showLessons() {
         const auto &r = own[row].record;
         const auto bell = std::find_if(m_bells.cbegin(), m_bells.cend(), [&r](const BellItem &b) { return b.pairNumber == r.pairNumber; });
         setText(m_table, row, 0, QString::number(r.pairNumber) + (bell == m_bells.cend() ? QString() : QString(" (%1 - %2)").arg(bell->startTime, bell->endTime)));
-        setText(m_table, row, 1, r.subjectName);
-        setText(m_table, row, 2, joinedGroups(r));
+        setText(m_table, row, 1, r.subjectName + (own[row].isMoved() ? QString(" (перенесено з %1, %2 пара)").arg(own[row].plannedDate().toString("dd.MM")).arg(own[row].plannedPair()) : QString()));
+        setText(m_table, row, 2, lessonGroupsLabel(r));
         setText(m_table, row, 3, r.roomNumber);
         // Поле в клітинці має відступи: без них воно закриває її межі.
         auto *cell = new QWidget(m_table);
@@ -192,8 +187,8 @@ void SubstitutionEditor::showLessons() {
     updateState();
 }
 
-void SubstitutionEditor::choose(int pair, int substituteId, const QString &name) {
-    const Substitution changed{m_dateEdit->date(), pair, teacherId(), substituteId, m_teacherCombo->currentText(), name};
+void SubstitutionEditor::choose(const DatedLesson &lesson, int substituteId, const QString &name) {
+    const Substitution changed{lesson.plannedDate(), lesson.plannedPair(), teacherId(), substituteId, m_teacherCombo->currentText(), name};
     auto list = m_calendar.substitutions();
     list.removeIf([&changed](const Substitution &s) { return sameLesson(s, changed); });
     if (substituteId > 0) list << changed;
@@ -324,7 +319,7 @@ void SubstitutionsDialog::showSubstitutions() {
         setText(m_table, row, 2, s.teacherName);
         setText(m_table, row, 3, s.substituteName);
         setText(m_table, row, 4, lessons.isEmpty() ? problem : lessons.first().record.subjectName);
-        setText(m_table, row, 5, lessons.isEmpty() ? QString() : joinedGroups(lessons.first().record));
+        setText(m_table, row, 5, lessons.isEmpty() ? QString() : lessonGroupsLabel(lessons.first().record));
         setText(m_table, row, 6, lessons.isEmpty() ? QString() : lessons.first().record.roomNumber);
         if (problem.isEmpty()) continue;
         ++problems;
@@ -362,7 +357,9 @@ void SubstitutionsDialog::onEditClicked() {
         Messages::information(this, "Інформація", "Оберіть заміну для редагування.");
         return;
     }
-    if (SubstitutionEditor::showFor(m_shown[row].date, m_shown[row].teacherId, this)) reload();
+    // Перенесену пару видно в той день, коли вона відбудеться.
+    const auto lessons = m_calendar.lessonsOf(m_shown[row]);
+    if (SubstitutionEditor::showFor(lessons.isEmpty() ? m_shown[row].date : lessons.first().date, m_shown[row].teacherId, this)) reload();
 }
 
 void SubstitutionsDialog::onPrintClicked() {

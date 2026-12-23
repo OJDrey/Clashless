@@ -74,6 +74,11 @@ struct ScheduleRecord {
     int students = 0;        // скільки студентів цієї групи на парі; 0, якщо невідомо
     int roomCapacity = 0;
     bool teacherUnavailable = false;  // викладач просив не ставити пар у цей час
+
+    // Лише для перегляду за датами: чим пара цього дня відрізняється від розкладу.
+    QString note;          // коротко, для картки: «заміна», «скасовано»
+    QString noteDetails;   // докладно, для підказки й друку
+    bool dropped = false;  // стоїть у розкладі тут, але цього дня її не буде
 };
 
 inline constexpr int MaxPlanPairs = 60;
@@ -99,7 +104,7 @@ struct PlanItem {
 inline bool sameLesson(const ScheduleRecord &a, const ScheduleRecord &b)
 {
     return a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType && a.subgroup == b.subgroup
-           && a.subjectId == b.subjectId && a.teacherId == b.teacherId && a.classroomId == b.classroomId;
+           && a.subjectId == b.subjectId && a.teacherId == b.teacherId && a.classroomId == b.classroomId && a.dropped == b.dropped;
 }
 
 inline constexpr int MaxSubgroup = 4;
@@ -143,6 +148,27 @@ struct Substitution {
 
     QString teacherName;
     QString substituteName;
+};
+
+// Разова зміна пари: її скасовано, перенесено або проведено в іншій аудиторії. Пару позначено так само, як у заміні.
+struct LessonChange {
+    QDate date;           // коли пара мала бути за розкладом
+    int pairNumber = 0;
+    int teacherId = 0;
+    QDate newDate;        // коли вона відбудеться; недійсна, якщо пару скасовано
+    int newPair = 0;
+    int classroomId = 0;  // 0 - аудиторія за розкладом
+
+    QString teacherName;
+    QString roomNumber;   // нової аудиторії
+    int roomCapacity = 0;
+
+    bool isCancelled() const { return date.isValid() && !newDate.isValid(); }
+    bool isMoved() const { return newDate.isValid() && (newDate != date || newPair != pairNumber); }
+    bool isSameLesson(const LessonChange &other) const { return date == other.date && pairNumber == other.pairNumber && teacherId == other.teacherId; }
+    bool isSameChange(const LessonChange &other) const {
+        return isSameLesson(other) && newDate == other.newDate && newPair == other.newPair && classroomId == other.classroomId;
+    }
 };
 
 enum class Entity { Group, Teacher, Classroom, Subject };
@@ -227,6 +253,11 @@ public:
     // Усі зміни записуються разом або не записується жодна. Наявна заміна тієї самої пари замінюється новою.
     bool changeSubstitutions(const QList<Substitution> &saved, const QList<Substitution> &removed, QString &outErrorMessage);
     int countSubstitutions(int teacherId);  // де він за розкладом або замінює іншого; -1, якщо запит не вдався
+
+    QList<LessonChange> getLessonChanges();
+    // Так само разом або жодної. Наявна зміна тієї самої пари замінюється новою.
+    bool saveLessonChanges(const QList<LessonChange> &saved, const QList<LessonChange> &removed, QString &outErrorMessage);
+    int countLessonChanges(Entity entity, int id);  // для викладача чи нової аудиторії; -1, якщо запит не вдався
 
     BusyTimes getTeacherBusyTimes(int teacherId);
     bool saveTeacherBusyTimes(int teacherId, const BusyTimes &times, QString &outErrorMessage);

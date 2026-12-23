@@ -74,6 +74,7 @@ qt_add_executable(Clashless
     studycalendar.h studycalendar.cpp
     substitutionsdialog.h substitutionsdialog.cpp
     substitutionreportdialog.h substitutionreportdialog.cpp
+    lessonchangesdialog.h lessonchangesdialog.cpp
     report.h report.cpp
     reportoutput.h reportoutput.cpp
     schedulesite.h schedulesite.cpp

@@ -2,6 +2,7 @@
 #include "theme.h"
 #include "lineicon.h"
 #include "lessonactions.h"
+#include "lessonchangesdialog.h"
 #include "namecombo.h"
 #include "plandialog.h"
 #include "referenceconfigs.h"
@@ -179,6 +180,7 @@ void MainWindow::setupMenus() {
     dataMenu->addAction(LineIcon::get("plan"), "Навчальний план...", this, &MainWindow::onOpenPlan);
     dataMenu->addAction(LineIcon::get("generate"), "Скласти розклад...", this, &MainWindow::onGenerateSchedule);
     dataMenu->addAction(LineIcon::get("swap"), "Заміни викладачів...", this, &MainWindow::onOpenSubstitutions);
+    dataMenu->addAction(LineIcon::get("calendar-once"), "Разові зміни пар...", this, &MainWindow::onOpenLessonChanges);
     dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
 
     QMenu *reportsMenu = menuBar()->addMenu("Звіти");
@@ -548,6 +550,7 @@ void MainWindow::showLessonMenu(const QPoint &pos) {
         menu.addAction(LineIcon::get("pencil"), "Редагувати пару...", this, [this, recordId] { openEntryDialog(recordId, EntryPreset()); });
         menu.addAction(LineIcon::get("pin"), pinned ? "Відкріпити пару" : "Закріпити пару", this, [this, recordId] { togglePin(recordId); });
         menu.addAction(LineIcon::get("swap"), "Заміна викладача...", this, [this, recordId] { substituteTeacher(recordId); });
+        menu.addAction(LineIcon::get("calendar-once"), "Зміна на один день...", this, [this, recordId] { changeLessonOnce(recordId); });
         menu.addSeparator();
         menu.addAction(LineIcon::get("trash"), "Видалити пару...", this, [this, recordId] { deleteLesson(recordId); });
     } else {
@@ -568,6 +571,22 @@ void MainWindow::substituteTeacher(int recordId) {
         return;
     }
     if (!SubstitutionEditor::showFor(date, lesson.teacherId, this)) return;
+    refreshScheduleTable();
+    announceChange();
+}
+
+void MainWindow::changeLessonOnce(int recordId) {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    ScheduleRecord lesson;
+    const bool found = db.getScheduleRecord(recordId, lesson);
+    const QDate date = StudyCalendar::load().nextDate(lesson, QDate::currentDate());
+    if (!readSucceeded() || !found) return;
+    if (!date.isValid()) {
+        Messages::information(this, "Зміна на один день", "Ця пара більше не відбувається: семестр або період навчальних субот уже закінчився.");
+        return;
+    }
+    if (!LessonChangeEditor::showFor(date, lesson.teacherId, lesson.pairNumber, this)) return;
     refreshScheduleTable();
     announceChange();
 }
@@ -700,6 +719,14 @@ void MainWindow::onGenerateSchedule() {
 void MainWindow::onOpenSubstitutions() {
     DatabaseManager::instance().clearReadError();
     SubstitutionsDialog dlg(this);
+    if (!readSucceeded()) return;
+    dlg.exec();
+    refreshScheduleTable();
+}
+
+void MainWindow::onOpenLessonChanges() {
+    DatabaseManager::instance().clearReadError();
+    LessonChangesDialog dlg(this);
     if (!readSucceeded()) return;
     dlg.exec();
     refreshScheduleTable();

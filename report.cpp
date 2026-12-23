@@ -51,17 +51,41 @@ bool Report::save(const QString &path, QString &error) const {
 
 Report SubstitutionReport::forDay(const StudyCalendar &calendar, const QList<BellItem> &bells, const QDate &date) {
     Report report;
-    report.title = "Заміни на " + date.toString(kDateFormat);
     report.subtitle = dateDayName(date) + ", " + weekTypeName(calendar.week(date));
-    report.headers = QStringList{"Пара", "Групи", "Предмет", "Аудиторія", "За розкладом", "Замінює"};
     report.centered = {0, 3};
-    report.fileName = report.title;
     report.fontSize = 14;  // аркуш читають із дошки
+
+    struct Row {
+        int pair = 0;
+        QStringList cells;
+        QString change;
+    };
+    QList<Row> rows;
+    const auto add = [&](const ScheduleRecord &r, const QString &room, const QString &substitute, const QString &change) {
+        rows.append({r.pairNumber, {pairText(r.pairNumber, bells), lessonGroupsLabel(r), r.subjectName, room, r.teacherName, substitute}, change});
+    };
     for (const auto &lesson : calendar.lessonsOn(date)) {
-        if (lesson.substituteId <= 0) continue;
-        const auto &r = lesson.record;
-        report.rows << QStringList{pairText(r.pairNumber, bells), groupLabel(lessonGroups(r), r.subgroup), r.subjectName, r.roomNumber, r.teacherName, lesson.substituteName};
+        if (lesson.substituteId <= 0 && !lesson.isChanged()) continue;
+        QStringList change;
+        if (lesson.isMoved()) change << "перенесено з " + (lesson.plannedDate() == date ? QString() : lesson.plannedDate().toString(kDateFormat) + ", ")
+                                            + QString("%1 %2").arg(lesson.plannedPair()).arg(lesson.plannedDate() == date ? "пари" : "пара");
+        if (lesson.hasOtherRoom()) change << "замість ауд. " + lesson.plannedRoom;
+        add(lesson.record, lesson.record.roomNumber, lesson.substituteName, change.join(", "));
     }
+    // Пари, які студенти чекали б за розкладом саме тут.
+    if (calendar.closedReason(date).isEmpty()) {
+        for (const auto &change : calendar.changes()) {
+            if (change.date != date || (!change.isCancelled() && !change.isMoved())) continue;
+            for (const auto &lesson : calendar.scheduledLessons(change)) add(lesson.record, lesson.plannedRoom, QString(), changeText(change, lesson.plannedRoom));
+        }
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.pair < b.pair; });
+
+    const bool changed = std::any_of(rows.cbegin(), rows.cend(), [](const Row &row) { return !row.change.isEmpty(); });
+    report.title = report.fileName = (changed ? "Зміни в розкладі на " : "Заміни на ") + date.toString(kDateFormat);
+    report.headers = QStringList{"Пара", "Групи", "Предмет", "Аудиторія", "За розкладом", "Замінює"};
+    if (changed) report.headers << "Зміна";
+    for (const auto &row : rows) report.rows << (changed ? row.cells + QStringList{row.change} : row.cells);
     return report;
 }
 
@@ -82,8 +106,31 @@ Report SubstitutionReport::forList(const StudyCalendar &calendar, const QList<Be
         const auto lessons = calendar.lessonsOf(s);
         const ScheduleRecord r = lessons.isEmpty() ? ScheduleRecord() : lessons.first().record;
         QStringList row = {QString("%1, %2").arg(s.date.toString(kDateFormat), dateDayName(s.date).toLower()), pairText(s.pairNumber, bells),
-                           lessons.isEmpty() ? QString() : groupLabel(lessonGroups(r), r.subgroup), r.subjectName, r.roomNumber, s.teacherName, s.substituteName};
+                           lessons.isEmpty() ? QString() : lessonGroupsLabel(r), r.subjectName, r.roomNumber, s.teacherName, s.substituteName};
         if (remarks) row << calendar.problem(s);
+        report.rows << row;
+    }
+    return report;
+}
+
+Report SubstitutionReport::forChanges(const StudyCalendar &calendar, const QList<BellItem> &bells, const QList<LessonChange> &list) {
+    Report report;
+    report.title = report.fileName = "Разові зміни пар";
+    report.headers = QStringList{"За розкладом", "Пара", "Групи", "Предмет", "Викладач", "Зміна"};
+    report.centered = {0, 1};
+    if (list.isEmpty()) return report;
+
+    const auto [first, last] = std::minmax_element(list.cbegin(), list.cend(), [](const LessonChange &a, const LessonChange &b) { return a.date < b.date; });
+    report.subtitle = first->date == last->date ? first->date.toString(kDateFormat)
+                                                : first->date.toString(kDateFormat) + " - " + last->date.toString(kDateFormat);
+    const bool remarks = std::any_of(list.cbegin(), list.cend(), [&calendar](const LessonChange &c) { return !calendar.problem(c).isEmpty(); });
+    if (remarks) report.headers << "Зауваження";
+    for (const auto &c : list) {
+        const auto lessons = calendar.scheduledLessons(c);
+        const DatedLesson lesson = lessons.isEmpty() ? DatedLesson() : lessons.first();
+        QStringList row = {QString("%1, %2").arg(c.date.toString(kDateFormat), dateDayName(c.date).toLower()), pairText(c.pairNumber, bells),
+                           lessonGroupsLabel(lesson.record), lesson.record.subjectName, c.teacherName, changeText(c, lesson.plannedRoom)};
+        if (remarks) row << calendar.problem(c);
         report.rows << row;
     }
     return report;
@@ -93,6 +140,12 @@ QDate SubstitutionReport::suggestedDay(const StudyCalendar &calendar, const QDat
     QDate nearest;
     for (const auto &s : calendar.substitutions()) {
         if (s.date > today && (!nearest.isValid() || s.date < nearest) && !calendar.lessonsOf(s).isEmpty()) nearest = s.date;
+    }
+    for (const auto &c : calendar.changes()) {
+        if (calendar.scheduledLessons(c).isEmpty()) continue;
+        for (const QDate &date : {c.date, c.newDate}) {
+            if (date > today && (!nearest.isValid() || date < nearest) && calendar.closedReason(date).isEmpty()) nearest = date;
+        }
     }
     return nearest.isValid() ? nearest : today.addDays(1);
 }

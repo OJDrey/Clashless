@@ -144,17 +144,19 @@ void CalendarExportDialog::updateState() {
     } else if (from.addYears(1) < to) {
         error = "Період довший за рік.";
     } else {
-        int lessons = 0, files = 0, substitutions = 0, withoutTime = 0;
+        int lessons = 0, files = 0, substitutions = 0, changed = 0, withoutTime = 0;
         for (const auto &owner : list) {
             const auto result = build(owner);
             lessons += result.lessons;
             files += result.lessons > 0;
             substitutions += result.substitutions;
+            changed += result.changed;
             withoutTime += result.withoutTime;
         }
         if (lessons == 0) error = "У цей період пар немає.";
         else info << (list.size() > 1 ? QString("Файлів: %1, пар у них: %2.").arg(files).arg(lessons) : QString("Пар у файлі: %1.").arg(lessons));
         if (substitutions > 0) info << QString("Із заміною викладача: %1.").arg(substitutions);
+        if (changed > 0) info << QString("Перенесено або проведено в іншій аудиторії: %1.").arg(changed);
         int daysOff = 0;
         for (QDate date = from; date <= to; date = date.addDays(1)) daysOff += date.dayOfWeek() < Qt::Saturday && m_calendar.breaks().includes(date);
         if (daysOff > 0 && lessons > 0) info << QString("Будніх днів без пар через свята, канікули чи кінець семестру: %1.").arg(daysOff);
