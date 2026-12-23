@@ -3214,6 +3214,105 @@ private slots:
         QVERIFY(QDir(exports).removeRecursively());
         QCOMPARE(FileDialogs::startFolder(store), initial);
     }
+    void T123_daysOffAreStoredAndUndone() {
+        QString err;
+        const DayOff holiday{QDate(2026, 12, 25), QDate(2026, 12, 25), "Різдво"};
+        const DayOff vacation{QDate(2026, 12, 28), QDate(2027, 1, 10), "Зимові канікули"};
+        const QString before = dump();
+        {
+            const UndoStep step("свята");
+            QVERIFY2(db.saveDaysOff({vacation, holiday}, err), qPrintable(err));
+        }
+        QCOMPARE(db.getDaysOff(), QList<DayOff>({holiday, vacation}));
+        const QString saved = dump();
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), before);
+        QCOMPARE(db.undoLog().redo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), saved);
+
+        // Один хибний рядок, і попередній список лишається цілим.
+        for (const DayOff &wrong : {DayOff{holiday.to, holiday.from.addDays(-1), "Навпаки"}, DayOff{holiday.from, holiday.to, "  "},
+                                    DayOff{QDate(), holiday.to, "Без дати"}}) {
+            err.clear();
+            QVERIFY(!db.saveDaysOff({vacation, wrong}, err));
+            QVERIFY(!err.isEmpty());
+            QCOMPARE(dump(), saved);
+        }
+
+        // Дати семестру та свята переносяться разом із резервною копією.
+        QVERIFY(db.saveSetting("semesterStart", "2026-09-07"));
+        QVERIFY(!db.studyBreaks().semesterEnd.isValid());
+        QVERIFY(db.saveSetting("semesterEnd", "2026-12-27"));
+        const QString backup = m_dir.filePath("days-off.db");
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+        QVERIFY(db.saveSetting("semesterEnd", ""));
+        QVERIFY(db.saveDaysOff({}, err));
+        QVERIFY(!db.studyBreaks().semesterEnd.isValid() && db.studyBreaks().daysOff.isEmpty());
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        QCOMPARE(db.studyBreaks().semesterEnd, QDate(2026, 12, 27));
+        QCOMPARE(db.studyBreaks().daysOff.size(), 2);
+
+        // Новий початок, записаний попередньою версією: старий кінець не діє.
+        QVERIFY(db.saveSetting("semesterStart", "2027-02-01"));
+        QVERIFY(!db.studyBreaks().semesterEnd.isValid());
+
+        // База попередньої версії цієї таблиці не має, і програма її додає.
+        QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("DROP TABLE days_off;"));
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_path));
+        db.clearReadError();
+        QVERIFY(db.getDaysOff().isEmpty() && db.readError().isEmpty());
+    }
+    void T124_noLessonsOnDaysOff() {
+        QString err;
+        const QDate start(2026, 9, 7);  // понеділок
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err));     // щопонеділка
+        QVERIFY(db.addScheduleRecord(rec(2, 2, 2, 1, 1, 1), err));  // понеділок чисельника
+        const auto schedule = db.getAllScheduleRecords();
+        const Substitution lost{QDate(2026, 9, 14), 1, 1, 2, "Перший", "Другий"};
+        const StudyBreaks breaks{QDate(2026, 10, 11), {{QDate(2026, 9, 14), QDate(2026, 9, 14), "Свято"},
+                                                       {QDate(2026, 9, 21), QDate(2026, 9, 27), "Канікули"}}};
+        const StudyCalendar calendar(start, {}, schedule, {lost}, breaks);
+        const auto lessons = [&calendar](int month, int day) { return calendar.lessonsOn(QDate(2026, month, day)).size(); };
+
+        QCOMPARE(lessons(9, 7), 2);
+        QCOMPARE(lessons(9, 14), 0);
+        QCOMPARE(lessons(9, 21), 0);
+        QCOMPARE(lessons(9, 28), 1);  // знаменник: канікули не зсувають тижнів
+        QCOMPARE(lessons(10, 5), 2);
+        QCOMPARE(lessons(10, 12), 0);
+        QVERIFY(calendar.emptyReason(QDate(2026, 9, 14)).contains("Свято (14.09.2026)"));
+        QVERIFY(calendar.emptyReason(QDate(2026, 9, 27)).contains("Канікули (21.09.2026 - 27.09.2026)"));
+        QVERIFY(calendar.emptyReason(QDate(2026, 10, 12)).contains("закінчився 11.10.2026"));
+        QCOMPARE(calendar.emptyReason(QDate(2026, 9, 8)), QString("Цього дня пар немає."));
+
+        // Найближча пара минає свято й канікули, а після кінця семестру її немає.
+        QCOMPARE(calendar.nextLessonDate(1, QDate(2026, 9, 8)), QDate(2026, 9, 28));
+        QCOMPARE(calendar.nextLessonDate(2, QDate(2026, 9, 8)), QDate(2026, 10, 5));
+        QVERIFY(!calendar.nextLessonDate(1, QDate(2026, 10, 6)).isValid());
+
+        // Заміна, призначена раніше, ніж день став вихідним.
+        QVERIFY(calendar.lessonsOf(lost).isEmpty());
+        QVERIFY(calendar.problem(lost).contains("Свято"));
+
+        const auto file = [&](const StudyCalendar &source) {
+            return ICalendar::build(source, {ViewMode::Group, 1, "КІ-106", 0}, start, QDate(2026, 12, 27), db.getBellSchedule(), ICalendar::zone(),
+                                    QDateTime(start, QTime(12, 0), QTimeZone::utc()));
+        };
+        QCOMPARE(file(StudyCalendar(start, {}, schedule, {})).lessons, 16);
+        QCOMPARE(file(calendar).lessons, 3);
+        QVERIFY(!file(calendar).data.contains("DTSTART:20260914"));
+
+        // У вихідний сьогоднішній стовпець не підсвічується.
+        QCOMPARE(ScheduleGrid::todayColumn(QDate(2026, 9, 14), 5, {}), 0);
+        QCOMPARE(ScheduleGrid::todayColumn(QDate(2026, 9, 14), 5, {}, breaks), -1);
+        QCOMPARE(ScheduleGrid::todayColumn(QDate(2026, 9, 28), 5, {}, breaks), 0);
+        QCOMPARE(ScheduleGrid::todayColumn(QDate(2026, 10, 12), 5, {}, breaks), -1);
+
+        // Кінець для полів із датами: вказаний або типовий, 16 тижнів.
+        QCOMPARE(WeekCycle::lastDay(start, breaks), QDate(2026, 10, 11));
+        QCOMPARE(WeekCycle::lastDay(start, {}), QDate(2026, 12, 27));
+    }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);

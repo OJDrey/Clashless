@@ -18,20 +18,21 @@ struct DatedLesson {
     QString teacherName() const { return substituteId > 0 ? substituteName : record.teacherName; }
 };
 
-// Розклад за датами: враховує тиждень циклу, навчальні суботи й заміни викладачів.
+// Розклад за датами: враховує тиждень циклу, навчальні суботи, свята, канікули, кінець семестру й заміни викладачів.
 // Заміни та експорт у календар беруть пари звідси, тому завжди показують те саме.
 class StudyCalendar {
 public:
     StudyCalendar() = default;
     // schedule - увесь розклад: від нього залежить довжина циклу.
     StudyCalendar(const QDate &semesterStart, const SaturdayPeriod &saturdays, const QList<ScheduleRecord> &schedule,
-                  const QList<Substitution> &substitutions);
+                  const QList<Substitution> &substitutions, const StudyBreaks &breaks = {});
     static StudyCalendar load();  // після збою читання його видно в DatabaseManager::readError()
 
     QDate semesterStart() const { return m_start; }
+    const StudyBreaks &breaks() const { return m_breaks; }
     int cycle() const { return m_cycle; }
     int week(const QDate &date) const;  // номер тижня в циклі, від 1
-    QList<DatedLesson> lessonsOn(const QDate &date) const;  // за номером пари; до початку семестру пар немає
+    QList<DatedLesson> lessonsOn(const QDate &date) const;  // за номером пари; поза семестром, у свята й канікули пар немає
     QString emptyReason(const QDate &date) const;           // чому цього дня немає пар
     // Найближча дата, від from, коли ця пара відбувається; недійсна, якщо такої немає.
     QDate nextDate(const ScheduleRecord &lesson, const QDate &from) const;
@@ -49,6 +50,7 @@ public:
 private:
     QDate m_start;
     SaturdayPeriod m_saturdays;
+    StudyBreaks m_breaks;
     int m_cycle = 2;
     QList<DatedLesson> m_lessons;  // потокова пара один раз
     QList<Substitution> m_substitutions;

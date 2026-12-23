@@ -103,6 +103,15 @@ CREATE TABLE IF NOT EXISTS substitutions (
     FOREIGN KEY(substitute_id) REFERENCES teachers(id) ON DELETE CASCADE
 );
 
+-- Свята й канікули: у ці дні, разом із першим і останнім, пар немає ні в кого.
+CREATE TABLE IF NOT EXISTS days_off (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    first_date TEXT NOT NULL CHECK(first_date LIKE '____-__-__'),
+    last_date TEXT NOT NULL CHECK(last_date LIKE '____-__-__'),
+    name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 100),
+    CHECK(last_date >= first_date)
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teachers_name ON teachers(full_name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_subjects_name ON subjects(name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type, subgroup);

@@ -176,7 +176,7 @@ QPushButton:disabled { color: @muted; background: @window; }
 QPushButton[role="primary"], QDialogButtonBox QPushButton:default { background: @accent; color: @onAccent; border-color: @accent; }
 QPushButton[role="primary"]:hover, QDialogButtonBox QPushButton:default:hover { background: @accentHover; }
 QPushButton[role="primary"]:focus, QDialogButtonBox QPushButton:default:focus { border-color: @text; }
-QPushButton[role="primary"]:disabled { background: @window; color: @muted; border-color: @line; }
+QPushButton[role="primary"]:disabled, QDialogButtonBox QPushButton:default:disabled { background: @window; color: @muted; border-color: @line; }
 QDialogButtonBox QPushButton { min-width: 72px; }
 
 QLineEdit, QComboBox, QAbstractSpinBox { background: @base; color: @text; border: 1px solid @line; border-radius: 8px; padding: 5px 10px; min-height: 20px; selection-background-color: @accent; selection-color: @onAccent; }
