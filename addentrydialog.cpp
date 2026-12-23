@@ -2,6 +2,7 @@
 #include "theme.h"
 #include "lineicon.h"
 #include "lessonactions.h"
+#include "scheduleanalysis.h"
 #include "schedulefilter.h"
 #include <QSet>
 #include <algorithm>
@@ -59,6 +60,12 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     for (int w = 0; w <= 4; ++w) {
         m_weekTypeCombo->addItem(weekTypeName(w), w);
     }
+    m_weekHint = new QLabel(this);
+    m_weekHint->setWordWrap(true);
+    ThemeManager::setRole(m_weekHint, "secondary");
+    for (const auto &r : db.getAllScheduleRecords()) {
+        if (!hasExisting || !sameLesson(r, existing)) m_otherWeeks = qMax(m_otherWeeks, r.weekType);
+    }
 
     m_subjectCombo = new SubjectCombo(this);
     m_subjectCombo->setSubjects(db.getSubjects(), Curriculum::subjectsWithPlan(db.getGroupSubjects(), db.getPlanItems()));
@@ -103,7 +110,11 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     formLayout->addRow("Підгрупа:", m_subgroupCombo);
     formLayout->addRow("День тижня:", m_dayCombo);
     formLayout->addRow("Номер пари:", m_pairCombo);
-    formLayout->addRow("Цикл тижня:", m_weekTypeCombo);
+    auto *weekColumn = new QVBoxLayout();
+    weekColumn->setSpacing(4);
+    weekColumn->addWidget(m_weekTypeCombo);
+    weekColumn->addWidget(m_weekHint);
+    formLayout->addRow("Цикл тижня:", weekColumn);
     formLayout->addRow("Предмет:", m_subjectCombo);
     formLayout->addRow("Викладач:", m_teacherCombo);
     formLayout->addRow("Аудиторія:", roomRow);
@@ -126,9 +137,11 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
                          && m_teacherCombo->count() && m_roomCombo->count()
                          && m_groupList->count();
     m_saveBtn->setEnabled(hasData);
+    updateWeekHint();
 
     connect(m_groupList, &QListWidget::itemChanged, this, &AddEntryDialog::updateGroups);
     connect(m_subgroupCombo, &QComboBox::currentIndexChanged, this, &AddEntryDialog::updateGroups);
+    connect(m_weekTypeCombo, &QComboBox::currentIndexChanged, this, &AddEntryDialog::updateWeekHint);
     connect(m_saveBtn, &QPushButton::clicked, this, &AddEntryDialog::onSaveClicked);
     connect(m_findRoomBtn, &QPushButton::clicked, this, &AddEntryDialog::onFindRoomClicked);
     connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
@@ -183,6 +196,13 @@ void AddEntryDialog::updateGroups() {
     QString text = names.size() > 1 ? "Потік: " + names.join(", ") : QString("Для потокової пари позначте кілька груп");
     if (students > 0) text += QString(". Студентів: %1%2").arg(allKnown ? "" : "щонайменше ").arg(students);
     m_groupsHint->setText(text);
+}
+
+void AddEntryDialog::updateWeekHint() {
+    const int type = m_weekTypeCombo->currentData().toInt();
+    QString text = "Пара проходить " + ScheduleAnalyzer::weekFrequency(type, ScheduleAnalyzer::cycleLength(qMax(type, m_otherWeeks)));
+    if ((type == 1 || type == 2) && m_otherWeeks > 2) text += ", бо в розкладі є пари 3-го чи 4-го тижня";
+    m_weekHint->setText(text);
 }
 
 void AddEntryDialog::onSaveClicked() {

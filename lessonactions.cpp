@@ -43,6 +43,19 @@ bool LessonActions::save(QWidget *parent, const QString &action, const ScheduleR
         });
         if (!known) remarks << remark.description;
     }
+    // Одна пара 3-го чи 4-го тижня змінює цикл усього розкладу, і без попередження цього не видно.
+    const auto unusual = [](const ScheduleRecord &r) { return r.weekType > 2; };
+    if (std::any_of(planned.cbegin(), planned.cend(), unusual) || std::any_of(previous.cbegin(), previous.cend(), unusual)) {
+        const auto all = db.getAllScheduleRecords();
+        auto changed = all;
+        changed.removeIf([&replacedIds](const ScheduleRecord &r) { return replacedIds.contains(r.id); });
+        const QString cycle = ScheduleAnalyzer::cycleChange(all, changed + planned);
+        if (!db.readError().isEmpty()) {
+            Messages::critical(parent, "Помилка", Messages::readFailure(db.readError()));
+            return false;
+        }
+        if (!cycle.isEmpty()) remarks << cycle;
+    }
     if (!remarks.isEmpty()
         && Messages::choose(parent, "Зауваження", remarks.join(kNewLine) + kNewLine + kNewLine + "Зберегти пару попри це?",
                             {"Зберегти"}) != 0) {

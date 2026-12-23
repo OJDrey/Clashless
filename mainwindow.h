@@ -91,6 +91,7 @@ private:
     QAction *m_undoAction;
     QAction *m_redoAction;
     QLabel *m_dateLabel;
+    QLabel *m_weekCaption;
     QLabel *m_weekLabels[4];
     QLabel *m_readErrorLabel;
     QComboBox *m_modeCombo;

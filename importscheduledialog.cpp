@@ -2,6 +2,7 @@
 #include "theme.h"
 #include "lineicon.h"
 #include "tablefile.h"
+#include "scheduleanalysis.h"
 #include "schedulefilter.h"
 #include "themepalette.h"
 #include <QFileDialog>
@@ -145,8 +146,21 @@ void ImportScheduleDialog::refreshPreview() {
     const bool blocked = m_replaceCheck->isChecked() && broken > 0;
     QString summary = QString("Рядків: %1 | готово до імпорту: %2 | з помилками: %3").arg(m_rows.size()).arg(ready).arg(broken);
     if (blocked) summary += QString(kNewLine) + "Щоб замінити розклад, спочатку виправте рядки з помилками.";
+    const QString cycle = cycleChange();
+    if (!cycle.isEmpty()) summary += kNewLine + cycle;
     m_summaryLabel->setText(summary);
     m_importBtn->setEnabled(ready > 0 && !blocked);
+}
+
+QString ImportScheduleDialog::cycleChange() const {
+    const auto before = DatabaseManager::instance().getAllScheduleRecords();
+    auto after = before;
+    for (const auto &row : m_rows) {
+        if (!row.error.isEmpty() || (!row.missing.isEmpty() && !m_createCheck->isChecked())) continue;
+        if (m_replaceCheck->isChecked()) after.removeIf([&row](const ScheduleRecord &r) { return r.id > 0 && r.groupId == row.record.groupId; });
+        after.append(row.record);
+    }
+    return ScheduleAnalyzer::cycleChange(before, after);
 }
 
 void ImportScheduleDialog::onImportClicked() {

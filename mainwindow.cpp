@@ -47,9 +47,9 @@ void MainWindow::setupUi() {
     ThemeManager::setRole(m_dateLabel, "title");
     auto *statusLayout = new QHBoxLayout();
     statusLayout->addWidget(m_dateLabel, 1);
-    auto *weekCaption = new QLabel("Поточний тиждень:", this);
-    ThemeManager::setRole(weekCaption, "secondary");
-    statusLayout->addWidget(weekCaption);
+    m_weekCaption = new QLabel(this);
+    ThemeManager::setRole(m_weekCaption, "secondary");
+    statusLayout->addWidget(m_weekCaption);
     for (int i = 0; i < 4; ++i) {
         m_weekLabels[i] = new QLabel(weekTypeName(i + 1), this);
         statusLayout->addWidget(m_weekLabels[i]);
@@ -296,7 +296,14 @@ void MainWindow::updateCurrentWeekInfo() {
     const int week = WeekCycle::weekNumber(today, WeekCycle::semesterStart(), cycle);
     if (!db.readError().isEmpty()) return;
 
+    m_weekCaption->setText(cycle > 2 ? "Поточний тиждень із чотирьох:" : "Поточний тиждень:");
+    const QString hint = cycle > 2 ? "<p>У розкладі є пари 3-го чи 4-го тижня, тому цикл триває чотири тижні. Пари чисельника проходять "
+                                     "лише 1-го тижня з чотирьох, а пари знаменника лише 2-го.</p>"
+                                   : "<p>Чисельник і знаменник чергуються. Якщо додати пару 3-го чи 4-го тижня, цикл стане чотиритижневим "
+                                     "для всього розкладу.</p>";
+    m_weekCaption->setToolTip(hint);
     for (int i = 0; i < 4; ++i) {
+        m_weekLabels[i]->setToolTip(hint);
         ThemeManager::setRole(m_weekLabels[i], i + 1 == week ? "weekNow" : "week");
         m_weekLabels[i]->setVisible(i < cycle);
     }
@@ -419,20 +426,29 @@ void MainWindow::onDeleteEntryClicked() {
     QList<int> ids = {recordId};
     ScheduleRecord lesson;
     const auto records = db.getScheduleRecord(recordId, lesson) ? db.getLessonRecords(lesson) : QList<ScheduleRecord>();
+    QList<int> all;
+    for (const auto &r : records) all << r.id;
+    // Без останньої пари 3-го чи 4-го тижня решта пар проходитиме частіше.
+    const auto before = db.getAllScheduleRecords();
+    auto after = before;
+    after.removeIf([&all](const ScheduleRecord &r) { return all.contains(r.id); });
+    const QString cycle = ScheduleAnalyzer::cycleChange(before, after);
     if (!readSucceeded()) return;
 
     if (!records.isEmpty() && isStream(records.first())) {
-        QList<int> all;
-        for (const auto &r : records) all << r.id;
         QStringList actions = {"В усіх груп"};
         if (currentMode() == ViewMode::Group) actions.prepend("Лише в " + m_entityCombo->currentText());
         const int action = Messages::choose(this, "Видалення",
                                             "Це потокова пара: " + lessonGroups(records.first()) + ". У кого її видалити?", actions);
         if (action < 0) return;
-        if (action == actions.size() - 1) ids = all;
+        if (action == actions.size() - 1) {
+            ids = all;
+            if (!cycle.isEmpty() && Messages::question(this, "Підтвердження", cycle + " Видалити пару?") != QMessageBox::Yes) return;
+        }
     } else {
         const auto answer = Messages::question(this, "Підтвердження",
-                                               "Ви дійсно бажаєте видалити обране заняття з розкладу?",
+                                               "Ви дійсно бажаєте видалити обране заняття з розкладу?"
+                                                   + (cycle.isEmpty() ? QString() : QString(kNewLine) + kNewLine + cycle),
                                                QMessageBox::Yes | QMessageBox::No);
         if (answer != QMessageBox::Yes) return;
     }
@@ -589,7 +605,8 @@ void MainWindow::onSetSemesterStart() {
     dlg.setWindowTitle("Початок семестру");
     dlg.setMinimumWidth(360);
 
-    auto *hint = new QLabel("Тиждень із цією датою вважається 1-м (чисельником), далі тижні чергуються.", &dlg);
+    auto *hint = new QLabel("Тиждень із цією датою вважається 1-м (чисельником), далі тижні чергуються. Цикл триває два тижні, "
+                             "а якщо в розкладі є пари 3-го чи 4-го тижня, то чотири.", &dlg);
     hint->setWordWrap(true);
     auto *edit = new QDateEdit(start, &dlg);
     edit->setCalendarPopup(true);

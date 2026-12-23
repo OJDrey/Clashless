@@ -2707,6 +2707,31 @@ private slots:
         QCOMPARE(actual.keys(), expected.keys());
         for (auto it = expected.cbegin(); it != expected.cend(); ++it) QCOMPARE(actual.value(it.key()), it.value());
     }
+    void T113_cycleChangeIsExplained() {
+        QCOMPARE(ScheduleAnalyzer::weekFrequency(0, 4), QString("щотижня"));
+        QCOMPARE(ScheduleAnalyzer::weekFrequency(1, 2), QString("через тиждень"));
+        QCOMPARE(ScheduleAnalyzer::weekFrequency(2, 4), QString("раз на чотири тижні"));
+        QCOMPARE(ScheduleAnalyzer::weekFrequency(3, 4), QString("раз на чотири тижні"));
+
+        // Потік із двох груп на чисельнику, пара знаменника й щотижнева: зміниться частота двох пар.
+        QString err;
+        QVERIFY(db.saveLesson(rec(0, 1, 1, 1, 1, 1), {1, 2}, {}, err));
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1, 2), err));
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 2, 1), err));
+        const auto twoWeeks = db.getAllScheduleRecords();
+        QVERIFY(db.addScheduleRecord(rec(3, 2, 2, 3, 1, 3), err));
+        const auto fourWeeks = db.getAllScheduleRecords();
+
+        const QString longer = ScheduleAnalyzer::cycleChange(twoWeeks, fourWeeks);
+        QVERIFY2(longer.contains("чотиритижневим") && longer.contains("(їх 2)"), qPrintable(longer));
+        const QString shorter = ScheduleAnalyzer::cycleChange(fourWeeks, twoWeeks);
+        QVERIFY2(shorter.contains("двотижневим") && shorter.contains("(їх 2)"), qPrintable(shorter));
+
+        // Попереджати немає про що, коли цикл той самий або пар чисельника й знаменника ще немає.
+        QVERIFY(ScheduleAnalyzer::cycleChange(fourWeeks, fourWeeks + QList<ScheduleRecord>{rec(1, 1, 1, 5, 1, 4)}).isEmpty());
+        QVERIFY(ScheduleAnalyzer::cycleChange({}, twoWeeks).isEmpty());
+        QVERIFY(ScheduleAnalyzer::cycleChange({}, {rec(1, 1, 1, 1, 1, 3), rec(1, 1, 1, 1, 1, 1)}).isEmpty());
+    }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);

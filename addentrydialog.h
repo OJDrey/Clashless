@@ -34,6 +34,7 @@ private slots:
     void onSaveClicked();
     void onFindRoomClicked();
     void updateGroups();
+    void updateWeekHint();
 
 private:
     QList<ScheduleRecord> plannedRecords(const ScheduleRecord &lesson) const;
@@ -46,6 +47,8 @@ private:
     QComboBox *m_dayCombo;
     QComboBox *m_pairCombo;
     QComboBox *m_weekTypeCombo;
+    QLabel *m_weekHint;
+    int m_otherWeeks = 0;  // найбільший тип тижня серед решти пар розкладу
     SubjectCombo *m_subjectCombo;
     QComboBox *m_teacherCombo;
     QComboBox *m_roomCombo;

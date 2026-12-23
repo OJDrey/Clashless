@@ -20,6 +20,8 @@ private slots:
     void onImportClicked();
 
 private:
+    QString cycleChange() const;  // попередження, якщо імпорт змінить цикл тижнів
+
     QLabel *m_fileLabel;
     QLabel *m_summaryLabel;
     QTableWidget *m_tableWidget;

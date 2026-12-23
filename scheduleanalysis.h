@@ -43,6 +43,33 @@ inline int cycleLength(const QList<ScheduleRecord> &records) {
     return cycleLength(maxType);
 }
 
+// Як часто буває пара. Цикл спільний для всього розкладу: щойно в ньому є пара 3-го чи 4-го тижня,
+// чисельник означає лише 1-й тиждень із чотирьох, а не кожен непарний.
+inline QString weekFrequency(int weekType, int cycle) {
+    if (weekType == 0) return "щотижня";
+    return cycle > 2 || weekType > 2 ? "раз на чотири тижні" : "через тиждень";
+}
+
+// Попередження, якщо зі зміною розкладу наявні пари чисельника й знаменника проходитимуть рідше або частіше.
+// before і after - увесь розклад до зміни й після неї.
+inline QString cycleChange(const QList<ScheduleRecord> &before, const QList<ScheduleRecord> &after) {
+    const bool wasLong = cycleLength(before) > 2, isLong = cycleLength(after) > 2;
+    if (wasLong == isLong) return QString();
+
+    QSet<int> known;
+    for (const auto &r : before) known.insert(r.id);
+    QSet<QList<int>> lessons;  // потокову пару рахуємо один раз
+    for (const auto &r : after) {
+        if (!known.contains(r.id) || (r.weekType != 1 && r.weekType != 2)) continue;
+        lessons.insert({r.dayOfWeek, r.pairNumber, r.weekType, r.subgroup, r.subjectId, r.teacherId, r.classroomId});
+    }
+    if (lessons.isEmpty()) return QString();
+    return (isLong ? QString("З парою 3-го чи 4-го тижня цикл стане чотиритижневим для всього розкладу. "
+                             "Пари чисельника й знаменника (їх %1) проходитимуть раз на чотири тижні, а не через тиждень.")
+                   : QString("У розкладі не лишиться пар 3-го й 4-го тижня, і цикл знову стане двотижневим. "
+                             "Пари чисельника й знаменника (їх %1) проходитимуть через тиждень, а не раз на чотири тижні.")).arg(lessons.size());
+}
+
 // Викладач і аудиторія зайняті потоковою парою один раз, скільки б груп на ній не було.
 inline QList<ScheduleRecord> mergeStreams(const QList<ScheduleRecord> &records) {
     QList<ScheduleRecord> lessons;

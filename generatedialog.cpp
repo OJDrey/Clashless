@@ -238,6 +238,8 @@ void GenerateDialog::showResult() {
     m_summaryLabel->setText(QString("Поставлено пар на тиждень: %1 з %2. ").arg(Curriculum::pairsText(m_result.placedPairs),
                                                                               Curriculum::pairsText(m_result.placedPairs + unplaced))
                             + windowsSummary());
+    const QString cycle = ScheduleAnalyzer::cycleChange(m_input.schedule, m_result.kept + m_result.lessons);
+    if (!cycle.isEmpty()) m_summaryLabel->setText(m_summaryLabel->text() + kNewLine + cycle);
 }
 
 void GenerateDialog::showGroup() {
