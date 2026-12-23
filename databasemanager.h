@@ -198,6 +198,7 @@ public:
 
     bool connectToDatabase(const QString &dbPath);
     void closeDatabase();
+    QString path() const { return m_dbPath; }
 
     QList<GroupItem> getGroups();
     QList<TeacherItem> getTeachers();
@@ -272,6 +273,7 @@ public:
     void rollbackTransaction();
 
     bool backupTo(const QString &path, QString &outErrorMessage);
+    bool isValidBackup(const QString &path);  // чи це ціла база програми
     bool restoreFrom(const QString &path, QString &outErrorMessage, QString *outPreviousPath = nullptr);
 
 private:
@@ -292,7 +294,6 @@ private:
     bool runSave(int id, const QString &insertSql, const QString &updateSql, const QVariantMap &values,
                  const QString &duplicateMessage, QString &outErrorMessage);
     QString findConflict(const ScheduleRecord &record);
-    bool isValidBackup(const QString &path);
     QList<ScheduleRecord> loadSchedule(const QString &filterColumn, int filterId, int weekType);
 
     QSqlDatabase m_db;

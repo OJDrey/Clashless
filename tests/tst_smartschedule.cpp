@@ -14,6 +14,7 @@
 #include <QTcpSocket>
 #include <private/qzipreader_p.h>
 #include <private/qzipwriter_p.h>
+#include "autobackup.h"
 #include "databasemanager.h"
 #include "filedialogs.h"
 #include "scheduleimporter.h"
@@ -3312,6 +3313,86 @@ private slots:
         // Кінець для полів із датами: вказаний або типовий, 16 тижнів.
         QCOMPARE(WeekCycle::lastDay(start, breaks), QDate(2026, 10, 11));
         QCOMPARE(WeekCycle::lastDay(start, {}), QDate(2026, 12, 27));
+    }
+    void T125_dailyCopiesAreRotated() {
+        QString err;
+        const QString folder = m_dir.filePath("daily/backups");
+        const QDate day(2026, 12, 23);
+        const auto run = [&](int offset, int keep = 3) { return AutoBackup::run(folder, keep, day.addDays(offset), err); };
+        const auto days = [&] {
+            QStringList list;
+            for (const auto &copy : AutoBackup::copies(folder)) list << copy.date.toString("dd.MM");
+            return list;
+        };
+        const auto change = [&](int pair) { return db.addScheduleRecord(rec(1, 1, 1, 1 + pair / 5, 1 + pair % 5), err); };
+
+        QVERIFY(AutoBackup::copies(folder).isEmpty());
+        QCOMPARE(run(0), AutoBackup::Result::Created);
+        QVERIFY(change(0));
+        QCOMPARE(run(0), AutoBackup::Result::NotNeeded);  // сьогоднішня вже є
+        QCOMPARE(run(1), AutoBackup::Result::Created);
+        // Дані ті самі: нової копії немає, навіть після закриття бази.
+        QCOMPARE(run(2), AutoBackup::Result::NotNeeded);
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_path));
+        QCOMPARE(run(3), AutoBackup::Result::NotNeeded);
+        QCOMPARE(days(), QStringList({"24.12", "23.12"}));
+
+        // Чужі файли в теці, зокрема перейменовані копії, не рахуються й не зникають.
+        const QStringList foreign = {"schedule-auto-2026-01-01 потрібна.db", "schedule-auto-2026-13-01.db", "schedule-auto-.db", "нотатки.txt"};
+        for (const QString &name : foreign) {
+            QFile file(QDir(folder).filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("x") == 1);
+        }
+        for (int i = 4; i <= 6; ++i) {
+            QVERIFY(change(i));
+            QCOMPARE(run(i), AutoBackup::Result::Created);
+        }
+        QCOMPARE(days(), QStringList({"29.12", "28.12", "27.12"}));
+        for (const QString &name : foreign) QVERIFY2(QFile::exists(QDir(folder).filePath(name)), qPrintable(name));
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 3 + foreign.size());  // тимчасових файлів не лишилося
+
+        // Копія містить дані того дня.
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 4);
+        QVERIFY2(db.restoreFrom(AutoBackup::copies(folder).last().path, err), qPrintable(err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule"), 2);
+
+        // Годинник переведено назад: щойно створена копія лишається.
+        QCOMPARE(run(-30, 1), AutoBackup::Result::Created);
+        QCOMPARE(days(), QStringList({"23.11"}));
+    }
+    void T126_badCopyKeepsGoodOnes() {
+        QString err;
+        const QString folder = m_dir.filePath("bad/backups");
+        const QDate day(2026, 12, 23);
+        QCOMPARE(AutoBackup::run(folder, 1, day, err), AutoBackup::Result::Created);
+        const QByteArray good = readAll(AutoBackup::copies(folder).first().path);
+        // Бракує таблиці: така копія не витісняє справної.
+        QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("DROP TABLE bells;"));
+        QCOMPARE(AutoBackup::run(folder, 1, day.addDays(1), err), AutoBackup::Result::Failed);
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(AutoBackup::copies(folder).size(), 1);
+        QCOMPARE(readAll(AutoBackup::copies(folder).first().path), good);
+
+        // На місці теки лежить файл.
+        QFile file(m_dir.filePath("occupied"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        err.clear();
+        QCOMPARE(AutoBackup::run(file.fileName(), 1, day, err), AutoBackup::Result::Failed);
+        QVERIFY(!err.isEmpty());
+
+        QCOMPARE(AutoBackup::folder(), QFileInfo(m_path).absoluteDir().filePath("backups"));
+
+        QSettings store(m_dir.filePath("copies.ini"), QSettings::IniFormat);
+        QVERIFY(AutoBackup::Settings::load(store).enabled);
+        QCOMPARE(AutoBackup::Settings::load(store).keep, 10);
+        AutoBackup::Settings{false, 25}.save(store);
+        QVERIFY(!AutoBackup::Settings::load(store).enabled);
+        QCOMPARE(AutoBackup::Settings::load(store).keep, 25);
+        for (const auto &[saved, expected] : {std::pair<QVariant, int>{0, 1}, {-5, 1}, {100000, AutoBackup::kMaxKeep}, {"багато", 1}}) {
+            store.setValue("autoBackup/keep", saved);
+            QCOMPARE(AutoBackup::Settings::load(store).keep, expected);
+        }
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

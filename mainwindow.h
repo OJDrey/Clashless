@@ -31,6 +31,7 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     UpdateManager *updates() const { return m_updates; }
+    void makeDailyCopy();  // автоматична копія бази; далі програма повторює її щодня сама
 
 private slots:
     void onModeChanged();
@@ -65,6 +66,7 @@ private slots:
     void onShowConflicts();
     void onBackupDatabase();
     void onRestoreDatabase();
+    void onOpenAutoBackups();
     void refreshScheduleTable();
     void updateCurrentWeekInfo();
 
@@ -87,6 +89,7 @@ private:
     void afterUndo(UndoLog::Result result, const QString &message, const QString &error);
     void updateUndoActions();
     void announceChange();
+    void restoreDatabase(const QString &path);
     QString weekFilterTitle() const;
     QString currentHtml() const;
     QStringList allGroupsHtml() const;
@@ -121,6 +124,8 @@ private:
     QList<ScheduleRecord> m_records;
     int m_lastIds[3] = {0, 0, 0};
     int m_previousMode = 0;
+    QDate m_copyDay;      // коли востаннє перевіряли, чи потрібна копія
+    QString m_copyError;  // чому її не створено
 };
 
 #endif // MAINWINDOW_H
