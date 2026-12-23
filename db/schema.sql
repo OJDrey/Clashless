@@ -81,6 +81,15 @@ CREATE TABLE IF NOT EXISTS plan_groups (
     FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE
 );
 
+-- Предмети, які має вивчати група, навіть якщо їх ще немає в плані.
+CREATE TABLE IF NOT EXISTS group_subjects (
+    group_id INTEGER NOT NULL,
+    subject_id INTEGER NOT NULL,
+    PRIMARY KEY(group_id, subject_id),
+    FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
+    FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teachers_name ON teachers(full_name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_subjects_name ON subjects(name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_schedule_cell ON schedule(group_id, day_of_week, pair_number, week_type, subgroup);

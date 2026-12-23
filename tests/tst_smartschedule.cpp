@@ -2673,6 +2673,40 @@ private slots:
         combo.choose(777);
         QCOMPARE(combo.currentData().toInt(), 1);
     }
+    void T112_schemaScriptMatchesProgram() {
+        // Описи таблиць та індексів без пробілів: оформлення у скрипті й у програмі різне.
+        const auto schema = [](const QSqlDatabase &base) {
+            QMap<QString, QString> objects;
+            QSqlQuery q("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%';", base);
+            while (q.next()) objects.insert(q.value(0).toString(), q.value(1).toString().remove(QRegularExpression("\\s+")));
+            return objects;
+        };
+
+        QFile file(SCHEMA_SQL);
+        QVERIFY2(file.open(QIODevice::ReadOnly), SCHEMA_SQL);
+        const QString script = QString::fromUtf8(file.readAll()).remove(QRegularExpression("--[^\n]*"));
+        const QString connection = "schema_script";
+        QMap<QString, QString> expected, actual = schema(QSqlDatabase::database());
+        {
+            QSqlDatabase base = QSqlDatabase::addDatabase("QSQLITE", connection);
+            base.setDatabaseName(":memory:");
+            QVERIFY(base.open());
+            QSqlQuery q(base);
+            // Удруге скрипт нічого не змінює і не дає помилок.
+            for (const QString &statement : script.split(';') + script.split(';')) {
+                if (!statement.trimmed().isEmpty()) QVERIFY2(q.exec(statement), qPrintable(q.lastError().text() + statement));
+            }
+            expected = schema(base);
+            QVERIFY(q.exec("SELECT (SELECT COUNT(*) FROM groups), (SELECT COUNT(*) FROM bells)") && q.next());
+            QCOMPARE(q.value(0).toInt(), 1);
+            QCOMPARE(q.value(1).toInt(), 5);
+        }
+        QSqlDatabase::removeDatabase(connection);
+
+        QVERIFY(expected.contains("group_subjects"));
+        QCOMPARE(actual.keys(), expected.keys());
+        for (auto it = expected.cbegin(); it != expected.cend(); ++it) QCOMPARE(actual.value(it.key()), it.value());
+    }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.
         QCOMPARE(ThemePalette::info(0).id, Theme::System);
