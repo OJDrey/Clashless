@@ -53,6 +53,7 @@ private:
     void onDownloaded(QNetworkReply *reply);
     QString installerPath() const;
     QString attemptPath() const;
+    void clearCache();
 
     Source m_source;
     QString m_cacheDir;

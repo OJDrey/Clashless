@@ -15,6 +15,7 @@
 #include <private/qzipreader_p.h>
 #include <private/qzipwriter_p.h>
 #include "databasemanager.h"
+#include "filedialogs.h"
 #include "scheduleimporter.h"
 #include "scheduleanalysis.h"
 #include "curriculum.h"
@@ -1408,11 +1409,24 @@ private slots:
         // Другого разу взято вже завантажений файл.
         QCOMPARE(downloads, 1);
 
-        // Після оновлення завантажене прибирається.
+        // Після оновлення завантажене прибирається, а файл, який поруч зберіг користувач, лишається.
         QCoreApplication::setApplicationVersion("1.10.0");
-        Updater updater({QUrl(root + "latest"), root}, cache);
-        updater.check();
-        QTRY_COMPARE(updater.state(), Updater::State::Latest);
+        const QStringList own = {"attempt-1.10.0", "Clashless-1.9.1-Windows.exe", "Clashless-1.10.0-Windows.exe.part", "ClashlessUpdate.exe"};
+        const QString saved = "КІ-405.pdf";
+        for (const auto &name : own + QStringList{saved}) {
+            QFile f(cache + "/" + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        const auto checkLatest = [&] {
+            Updater updater({QUrl(root + "latest"), root}, cache);
+            updater.check();
+            QTRY_COMPARE(updater.state(), Updater::State::Latest);
+        };
+        checkLatest();
+        QCOMPARE(QDir(cache).entryList(QDir::Files), QStringList{saved});
+
+        QVERIFY(QFile::remove(cache + "/" + saved));
+        checkLatest();
         QVERIFY(!QDir(cache).exists());
         QCoreApplication::setApplicationVersion(previousVersion);
     }
@@ -3172,6 +3186,33 @@ private slots:
         QCOMPARE(file.readAll(), QByteArray("BEGIN:VCALENDAR\r\n"));
         QVERIFY(!ICalendar::save(m_dir.filePath("немає/calendar.ics"), "x", err));
         QVERIFY(!err.isEmpty());
+    }
+    void T122_fileDialogsOpenInLastFolder() {
+        QSettings store(m_dir.filePath("folders.ini"), QSettings::IniFormat);
+        const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        const QString initial = QFileInfo(documents).isDir() ? documents : QDir::homePath();
+
+        // Робочу теку програми не пропонуємо ніколи: після оновлення це тека із завантаженим інсталятором.
+        const QString previous = QDir::currentPath();
+        const QString working = m_dir.filePath("update folder");
+        QVERIFY(QDir().mkpath(working) && QDir::setCurrent(working));
+        QCOMPARE(FileDialogs::startFolder(store), initial);
+        QVERIFY(QDir::setCurrent(previous));
+
+        // Запам'ятовується тека файлу, навіть якщо його ще немає, або вибрана тека.
+        const QString exports = m_dir.filePath("Експорт");
+        QVERIFY(QDir().mkpath(exports + "/Групи"));
+        FileDialogs::rememberFolder(store, exports + "/КІ-405.pdf");
+        QCOMPARE(FileDialogs::startFolder(store), exports);
+        FileDialogs::rememberFolder(store, exports + "/Групи");
+        QCOMPARE(FileDialogs::startFolder(store), exports + "/Групи");
+        // Скасований вибір нічого не змінює.
+        FileDialogs::rememberFolder(store, QString());
+        QCOMPARE(FileDialogs::startFolder(store), exports + "/Групи");
+
+        // Вилучена флешка або видалена тека.
+        QVERIFY(QDir(exports).removeRecursively());
+        QCOMPARE(FileDialogs::startFolder(store), initial);
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

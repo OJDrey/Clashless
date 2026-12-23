@@ -1,8 +1,8 @@
 #include "referencedialog.h"
 #include "theme.h"
 #include "lineicon.h"
+#include "filedialogs.h"
 #include "tablefile.h"
-#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QFormLayout>
@@ -255,8 +255,7 @@ void ReferenceDialog::onExtraClicked() {
 }
 
 void ReferenceDialog::onImportClicked() {
-    const QString path = QFileDialog::getOpenFileName(this, "Імпорт довідника", QString(),
-                                                      "Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)");
+    const QString path = FileDialogs::openFile(this, "Імпорт довідника", "Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)");
     if (path.isEmpty()) return;
 
     QString error;
@@ -319,8 +318,7 @@ void ReferenceDialog::onImportClicked() {
 
 void ReferenceDialog::onExportClicked() {
     QString selectedFilter;
-    QString path = QFileDialog::getSaveFileName(this, "Експорт довідника", m_config.title + ".xlsx",
-                                                "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
+    QString path = FileDialogs::saveFile(this, "Експорт довідника", m_config.title + ".xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
 

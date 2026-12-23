@@ -65,13 +65,22 @@ void Updater::onChecked(QNetworkReply *reply) {
         break;
     case UpdatePolicy::Answer::Latest:
         // Завантажене раніше вже встановлено.
-        QDir(m_cacheDir).removeRecursively();
+        clearCache();
         setState(State::Latest);
         break;
     case UpdatePolicy::Answer::Newer:
         setState(State::Available);
         break;
     }
+}
+
+// Лише власні файли: версії 1.10-1.15 після оновлення самі пропонували цю теку для експорту й копій бази.
+void Updater::clearCache() {
+    QDir dir(m_cacheDir);
+    const QStringList own = {"Clashless-*-Windows.exe", "Clashless-*-Windows.exe.part", "attempt-*", kHelperName};
+    for (const auto &name : dir.entryList(own, QDir::Files)) dir.remove(name);
+    // Непорожню теку Windows не видаляє.
+    QDir().rmdir(m_cacheDir);
 }
 
 QString Updater::installerPath() const {

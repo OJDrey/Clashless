@@ -220,6 +220,7 @@ SmartSchedule/
 ├── importscheduledialog.*   # діалог імпорту
 ├── schedulehtml.*           # HTML для PDF та друку
 ├── csvutils.h, tablefile.h  # CSV та Excel
+├── filedialogs.h            # вибір файлу: остання вибрана тека або «Документи»
 ├── weekcycle.h              # чергування чисельника і знаменника, початок семестру
 ├── messages.h               # вікна повідомлень
 ├── themepalette.h, theme.*  # палітри тем, спільний стиль вікон

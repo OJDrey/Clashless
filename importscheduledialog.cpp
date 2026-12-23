@@ -1,11 +1,11 @@
 #include "importscheduledialog.h"
 #include "theme.h"
 #include "lineicon.h"
+#include "filedialogs.h"
 #include "tablefile.h"
 #include "scheduleanalysis.h"
 #include "schedulefilter.h"
 #include "themepalette.h"
-#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QHeaderView>
@@ -65,8 +65,7 @@ ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
 }
 
 void ImportScheduleDialog::onChooseFile() {
-    const QString path = QFileDialog::getOpenFileName(this, "Імпорт розкладу", QString(),
-                                                      "Таблиці (*.xlsx *.csv);;Excel (*.xlsx);;CSV (*.csv)");
+    const QString path = FileDialogs::openFile(this, "Імпорт розкладу", "Таблиці (*.xlsx *.csv);;Excel (*.xlsx);;CSV (*.csv)");
     if (path.isEmpty()) return;
 
     QString error;

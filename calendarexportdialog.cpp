@@ -1,11 +1,11 @@
 #include "calendarexportdialog.h"
+#include "filedialogs.h"
 #include "lineicon.h"
 #include "messages.h"
 #include "tablefile.h"
 #include "theme.h"
 #include <QCalendarWidget>
 #include <QDir>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QSignalBlocker>
@@ -164,13 +164,13 @@ void CalendarExportDialog::updateState() {
 void CalendarExportDialog::onSaveClicked() {
     const auto list = owners();
     if (list.size() > 1) {
-        const QString folder = QFileDialog::getExistingDirectory(this, "Тека для файлів календаря");
+        const QString folder = FileDialogs::chooseFolder(this, "Тека для файлів календаря");
         if (!folder.isEmpty() && saveAll(list, folder)) accept();
         return;
     }
     const auto &owner = list.first();
     const QString suggested = TableFile::safeFileName(owner.name + (owner.subgroup > 0 ? QString("_%1_підгрупа").arg(owner.subgroup) : QString())) + ".ics";
-    const QString path = QFileDialog::getSaveFileName(this, "Експорт у календар", suggested, "Календар (*.ics)");
+    const QString path = FileDialogs::saveFile(this, "Експорт у календар", suggested, "Календар (*.ics)");
     if (path.isEmpty()) return;
 
     QString error;

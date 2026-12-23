@@ -174,7 +174,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 
     // Доки м'ютекс існує, програма не відкривається.
     CloseHandle(updating);
+    // Без теки програма успадкувала б нашу, де лежить завантажене оновлення.
     if (restart && GetFileAttributesW(program.c_str()) != INVALID_FILE_ATTRIBUTES)
-        ShellExecuteW(nullptr, L"open", program.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(nullptr, L"open", program.c_str(), nullptr, directory.c_str(), SW_SHOWNORMAL);
     return result == Result::Installed ? 0 : 1;
 }

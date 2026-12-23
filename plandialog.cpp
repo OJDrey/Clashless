@@ -1,5 +1,6 @@
 #include "plandialog.h"
 #include "curriculum.h"
+#include "filedialogs.h"
 #include "generatedialog.h"
 #include "groupchecklist.h"
 #include "lineicon.h"
@@ -10,7 +11,6 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -368,8 +368,7 @@ void PlanDialog::onTakeClicked() {
 }
 
 void PlanDialog::onImportClicked() {
-    const QString path = QFileDialog::getOpenFileName(this, "Імпорт навчального плану", QString(),
-                                                      "Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)");
+    const QString path = FileDialogs::openFile(this, "Імпорт навчального плану", "Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)");
     if (path.isEmpty()) return;
 
     QString error;
@@ -409,7 +408,7 @@ void PlanDialog::onImportClicked() {
 
 void PlanDialog::onExportClicked() {
     QString selectedFilter;
-    QString path = QFileDialog::getSaveFileName(this, "Експорт навчального плану", "Навчальний план.xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
+    QString path = FileDialogs::saveFile(this, "Експорт навчального плану", "Навчальний план.xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
 

@@ -1,12 +1,12 @@
 // Файл головного вікна з усім, що є в меню «Файл»: експорт, імпорт, друк і копії бази.
 #include "mainwindow.h"
 #include "calendarexportdialog.h"
+#include "filedialogs.h"
 #include "tablefile.h"
 #include "schedulehtml.h"
 #include "scheduleimporter.h"
 #include "importscheduledialog.h"
 #include <QDir>
-#include <QFileDialog>
 #include <QPrinter>
 #include <QPrintPreviewDialog>
 
@@ -52,7 +52,7 @@ void MainWindow::showPrintPreview(const QStringList &schedules) {
 void MainWindow::onExportPdf() {
     if (!ensureEntitySelected()) return;
 
-    const QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".pdf", "PDF (*.pdf)");
+    const QString path = FileDialogs::saveFile(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".pdf", "PDF (*.pdf)");
     if (path.isEmpty()) return;
 
     if (ScheduleHtml::savePdf({currentHtml()}, path)) {
@@ -70,7 +70,7 @@ void MainWindow::onExportAllGroupsPdf() {
         return;
     }
 
-    const QString path = QFileDialog::getSaveFileName(this, "Експорт розкладів усіх груп", "Розклади_всіх_груп.pdf", "PDF (*.pdf)");
+    const QString path = FileDialogs::saveFile(this, "Експорт розкладів усіх груп", "Розклади_всіх_груп.pdf", "PDF (*.pdf)");
     if (path.isEmpty()) return;
 
     if (ScheduleHtml::savePdf(schedules, path)) {
@@ -184,8 +184,7 @@ void MainWindow::onExportTable() {
     if (!readSucceeded()) return;
 
     QString selectedFilter;
-    QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".xlsx",
-                                                "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
+    QString path = FileDialogs::saveFile(this, "Експорт розкладу", TableFile::safeFileName(m_entityCombo->currentText()) + ".xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
 
@@ -216,8 +215,7 @@ void MainWindow::onExportAllData() {
     }
 
     QString selectedFilter;
-    QString path = QFileDialog::getSaveFileName(this, "Експорт розкладу всіх груп", "Розклад_всіх_груп.xlsx",
-                                                "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
+    QString path = FileDialogs::saveFile(this, "Експорт розкладу всіх груп", "Розклад_всіх_груп.xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
 
@@ -240,8 +238,7 @@ void MainWindow::onImportSchedule() {
 void MainWindow::onBackupDatabase() {
     const QString defaultName = QString("schedule_backup_%1.db")
                                     .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmm"));
-    const QString path = QFileDialog::getSaveFileName(this, "Резервна копія бази даних", defaultName,
-                                                      "База Clashless (*.db)");
+    const QString path = FileDialogs::saveFile(this, "Резервна копія бази даних", defaultName, "База Clashless (*.db)");
     if (path.isEmpty()) return;
 
     QString error;
@@ -253,8 +250,7 @@ void MainWindow::onBackupDatabase() {
 }
 
 void MainWindow::onRestoreDatabase() {
-    const QString path = QFileDialog::getOpenFileName(this, "Відновлення з копії", QString(),
-                                                      "База Clashless (*.db *.sqlite)");
+    const QString path = FileDialogs::openFile(this, "Відновлення з копії", "База Clashless (*.db *.sqlite)");
     if (path.isEmpty()) return;
 
     const QString warning = QString("Усі поточні дані буде замінено даними з копії.") + kNewLine

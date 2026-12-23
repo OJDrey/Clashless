@@ -61,6 +61,7 @@ qt_add_executable(Clashless
     referenceconfigs.h referenceconfigs.cpp
     csvutils.h
     messages.h
+    filedialogs.h
     weekcycle.h
     tablefile.h
     themepalette.h
@@ -179,7 +180,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         schedulehtml.h schedulehtml.cpp
         schedulegrid.h schedulegrid.cpp
         lineicon.h lineicon.cpp icons.qrc
-        csvutils.h tablefile.h weekcycle.h themepalette.h
+        csvutils.h tablefile.h filedialogs.h weekcycle.h themepalette.h
         updatepolicy.h updateshared.h
         updater.h updater.cpp
         ${QXLSX_SOURCES}
