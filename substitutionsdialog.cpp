@@ -2,6 +2,7 @@
 #include "lineicon.h"
 #include "messages.h"
 #include "schedulefilter.h"
+#include "substitutionreportdialog.h"
 #include "theme.h"
 #include <QCalendarWidget>
 #include <QHBoxLayout>
@@ -15,10 +16,6 @@ const QString kDateFormat = "dd.MM.yyyy";
 
 bool sameLesson(const Substitution &a, const Substitution &b) {
     return a.date == b.date && a.pairNumber == b.pairNumber && a.teacherId == b.teacherId;
-}
-
-QString dayName(const QDate &date) {
-    return date.dayOfWeek() == Qt::Sunday ? QString("Неділя") : scheduleDayNames().value(date.dayOfWeek() - 1);
 }
 
 QString joinedGroups(const ScheduleRecord &r) {
@@ -164,7 +161,7 @@ NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidge
 
 void SubstitutionEditor::showLessons() {
     const QDate date = m_dateEdit->date();
-    m_dayLabel->setText(dayName(date) + ", " + weekTypeName(m_calendar.week(date)));
+    m_dayLabel->setText(dateDayName(date) + ", " + weekTypeName(m_calendar.week(date)));
 
     const auto lessons = m_calendar.lessonsOn(date);
     QList<DatedLesson> own;
@@ -229,7 +226,7 @@ void SubstitutionEditor::updateState() {
         const QDate date = m_dateEdit->date();
         info << (m_calendar.lessonsOn(date).isEmpty() ? m_calendar.emptyReason(date) : QString("Цього дня у викладача пар немає."));
         const QDate next = m_calendar.nextLessonDate(teacherId(), date.addDays(1));
-        info << (next.isValid() ? QString("Найближчий день із парами: %1 (%2).").arg(next.toString(kDateFormat), dayName(next).toLower())
+        info << (next.isValid() ? QString("Найближчий день із парами: %1 (%2).").arg(next.toString(kDateFormat), dateDayName(next).toLower())
                                 : QString("Далі в розкладі пар теж немає."));
     } else {
         info << "Заміна діє лише цього дня, постійний розклад не змінюється.";
@@ -257,11 +254,13 @@ SubstitutionsDialog::SubstitutionsDialog(QWidget *parent) : QDialog(parent) {
     auto *addBtn = new QPushButton(LineIcon::get("plus"), "Додати", this);
     m_editBtn = new QPushButton(LineIcon::get("pencil"), "Редагувати", this);
     m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити", this);
+    m_printBtn = new QPushButton(LineIcon::get("printer"), "Друк і збереження...", this);
     m_pastCheck = new QCheckBox("Показати минулі", this);
     auto *topLayout = new QHBoxLayout();
     topLayout->addWidget(addBtn);
     topLayout->addWidget(m_editBtn);
     topLayout->addWidget(m_deleteBtn);
+    topLayout->addWidget(m_printBtn);
     topLayout->addStretch(1);
     topLayout->addWidget(m_pastCheck);
 
@@ -285,6 +284,7 @@ SubstitutionsDialog::SubstitutionsDialog(QWidget *parent) : QDialog(parent) {
     connect(addBtn, &QPushButton::clicked, this, &SubstitutionsDialog::onAddClicked);
     connect(m_editBtn, &QPushButton::clicked, this, &SubstitutionsDialog::onEditClicked);
     connect(m_deleteBtn, &QPushButton::clicked, this, &SubstitutionsDialog::onDeleteClicked);
+    connect(m_printBtn, &QPushButton::clicked, this, &SubstitutionsDialog::onPrintClicked);
     connect(m_table, &QTableWidget::cellDoubleClicked, this, &SubstitutionsDialog::onEditClicked);
     connect(m_pastCheck, &QCheckBox::toggled, this, &SubstitutionsDialog::showSubstitutions);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
@@ -319,7 +319,7 @@ void SubstitutionsDialog::showSubstitutions() {
         const auto &s = m_shown[row];
         const auto lessons = m_calendar.lessonsOf(s);
         const QString problem = m_calendar.problem(s);
-        setText(m_table, row, 0, QString("%1, %2").arg(s.date.toString(kDateFormat), dayName(s.date).toLower()));
+        setText(m_table, row, 0, QString("%1, %2").arg(s.date.toString(kDateFormat), dateDayName(s.date).toLower()));
         setText(m_table, row, 1, QString::number(s.pairNumber));
         setText(m_table, row, 2, s.teacherName);
         setText(m_table, row, 3, s.substituteName);
@@ -336,6 +336,7 @@ void SubstitutionsDialog::showSubstitutions() {
     if (current >= 0 && m_table->rowCount() > 0) m_table->selectRow(qMin(current, m_table->rowCount() - 1));
     m_editBtn->setEnabled(!m_shown.isEmpty());
     m_deleteBtn->setEnabled(!m_shown.isEmpty());
+    m_printBtn->setEnabled(!m_calendar.substitutions().isEmpty());
 
     QStringList summary;
     if (m_shown.isEmpty()) summary << "Замін немає. Натисніть «Додати» або виберіть «Заміна викладача...» у меню правої кнопки на парі в розкладі.";
@@ -362,6 +363,10 @@ void SubstitutionsDialog::onEditClicked() {
         return;
     }
     if (SubstitutionEditor::showFor(m_shown[row].date, m_shown[row].teacherId, this)) reload();
+}
+
+void SubstitutionsDialog::onPrintClicked() {
+    SubstitutionReportDialog(m_calendar, m_shown, this).exec();
 }
 
 void SubstitutionsDialog::onDeleteClicked() {

@@ -26,7 +26,10 @@ private:
     };
 
     QComboBox *m_weekCombo;
+    Report report() const;
+
     QLabel *m_infoLabel;
+    ReportButtons *m_reportButtons;
     QTableWidget *m_tableWidget;
     BarChartWidget *m_chart;
     QList<Row> m_rows;

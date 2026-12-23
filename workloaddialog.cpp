@@ -111,6 +111,7 @@ WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
     scroll->setWidget(m_chart);
 
     auto *scheduleBtn = new QPushButton(LineIcon::get("calendar"), "Розклад викладача та вікна...", this);
+    m_reportButtons = new ReportButtons([this] { return report(); }, this);
     auto *closeBtn = new QPushButton("Закрити", this);
 
     auto *topLayout = new QHBoxLayout();
@@ -122,6 +123,7 @@ WorkloadDialog::WorkloadDialog(QWidget *parent) : QDialog(parent) {
 
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(scheduleBtn);
+    bottomLayout->addWidget(m_reportButtons);
     bottomLayout->addStretch(1);
     bottomLayout->addWidget(closeBtn);
 
@@ -157,6 +159,7 @@ void WorkloadDialog::reload() {
     // Після збою в таблиці лишаються попередні числа: нові були б заниженими.
     const bool failed = !db.readError().isEmpty();
     ThemeManager::setRole(m_infoLabel, failed ? "error" : "secondary");
+    m_reportButtons->setEnabled(!failed);
     if (failed) {
         m_infoLabel->setText(Messages::readFailure(db.readError()));
         return;
@@ -193,7 +196,22 @@ void WorkloadDialog::reload() {
     }
 
     m_infoLabel->setText(QString("Довжина циклу тижнів у розкладі: %1. Година = реальна тривалість пар за розкладом дзвінків.").arg(cycle));
+    m_reportButtons->setEnabled(!m_rows.isEmpty());
     updateChart();
+}
+
+Report WorkloadDialog::report() const {
+    Report report;
+    report.title = windowTitle();
+    report.subtitle = m_weekCombo->currentText() + ", станом на " + QDate::currentDate().toString("dd.MM.yyyy");
+    report.headers = QStringList{"Викладач", "Кафедра", "Пар / тиждень", "Годин / тиждень", "Вікон / тиждень"};
+    report.centered = report.decimals = {2, 3, 4};
+    report.note = m_infoLabel->text();
+    report.fileName = report.title + ", " + m_weekCombo->currentText();
+    for (const auto &r : m_rows) {
+        report.rows << QStringList{r.name, r.department, QString::number(r.load.lessons, 'f', 1), QString::number(r.load.hours, 'f', 1), QString::number(r.load.windows, 'f', 1)};
+    }
+    return report;
 }
 
 void WorkloadDialog::updateChart() {

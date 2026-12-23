@@ -28,6 +28,10 @@ inline const QStringList &scheduleDayNames() {
     return names;
 }
 
+inline QString dateDayName(const QDate &date) {
+    return date.dayOfWeek() == Qt::Sunday ? QString("Неділя") : scheduleDayNames().value(date.dayOfWeek() - 1);
+}
+
 // Заголовок дня для друку й Excel; біля суботи стоять дати, коли вона навчальна.
 inline QString scheduleDayTitle(int day, const SaturdayPeriod &saturdays) {
     const QString name = scheduleDayNames().value(day - 1);

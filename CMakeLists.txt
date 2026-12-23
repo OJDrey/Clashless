@@ -73,6 +73,11 @@ qt_add_executable(Clashless
     schedulefilter.h
     studycalendar.h studycalendar.cpp
     substitutionsdialog.h substitutionsdialog.cpp
+    substitutionreportdialog.h substitutionreportdialog.cpp
+    report.h report.cpp
+    reportoutput.h reportoutput.cpp
+    schedulesite.h schedulesite.cpp
+    schedulesitedialog.h schedulesitedialog.cpp
     icalendar.h icalendar.cpp
     calendarexportdialog.h calendarexportdialog.cpp
     schedulegrid.h schedulegrid.cpp
@@ -181,6 +186,8 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         studycalendar.h studycalendar.cpp
         icalendar.h icalendar.cpp
         schedulehtml.h schedulehtml.cpp
+        report.h report.cpp
+        schedulesite.h schedulesite.cpp
         schedulegrid.h schedulegrid.cpp
         lineicon.h lineicon.cpp icons.qrc
         csvutils.h tablefile.h filedialogs.h weekcycle.h themepalette.h

@@ -26,6 +26,7 @@ ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
 
     auto *recheckBtn = new QPushButton(LineIcon::get("refresh"), "Перевірити знову", this);
+    m_reportButtons = new ReportButtons([this] { return report(); }, this);
     auto *closeBtn = new QPushButton("Закрити", this);
     auto *hint = new QLabel("Подвійний клік по рядку відкриває розклад відповідної групи.", this);
     ThemeManager::setRole(hint, "secondary");
@@ -33,6 +34,7 @@ ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(hint, 1);
     bottomLayout->addWidget(recheckBtn);
+    bottomLayout->addWidget(m_reportButtons);
     bottomLayout->addWidget(closeBtn);
 
     auto *mainLayout = new QVBoxLayout(this);
@@ -55,6 +57,8 @@ void ConflictReportDialog::runCheck() {
     const bool failed = !db.readError().isEmpty();
     m_conflicts = failed ? QList<ScheduleAnalyzer::Conflict>() : ScheduleAnalyzer::findConflicts(records, bells);
 
+    m_reportButtons->setEnabled(!m_conflicts.isEmpty());
+
     m_tableWidget->setRowCount(m_conflicts.size());
     for (int i = 0; i < m_conflicts.size(); ++i) {
         const auto &c = m_conflicts[i];
@@ -76,6 +80,17 @@ void ConflictReportDialog::runCheck() {
         if (remarks > 0) summary += QString(" Зауважень щодо місць і побажань викладачів: %1.").arg(remarks);
         m_summaryLabel->setText(summary);
     }
+}
+
+Report ConflictReportDialog::report() const {
+    Report report;
+    report.title = "Конфлікти розкладу";
+    report.subtitle = "Станом на " + QDate::currentDate().toString("dd.MM.yyyy") + ". " + m_summaryLabel->text();
+    report.headers = QStringList{"Тип", "День", "Пара", "Опис"};
+    report.centered = {2};
+    report.fileName = report.title;
+    for (const auto &c : m_conflicts) report.rows << QStringList{c.type, scheduleDayNames().value(c.day - 1), QString::number(c.pair), c.description};
+    return report;
 }
 
 void ConflictReportDialog::onRowActivated(int row) {

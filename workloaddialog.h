@@ -8,6 +8,7 @@
 #include <QPushButton>
 #include <QWidget>
 #include "databasemanager.h"
+#include "reportoutput.h"
 #include "scheduleanalysis.h"
 
 class BarChartWidget : public QWidget {
@@ -50,7 +51,10 @@ private:
 
     QComboBox *m_weekCombo;
     QComboBox *m_metricCombo;
+    Report report() const;
+
     QLabel *m_infoLabel;
+    ReportButtons *m_reportButtons;
     QTableWidget *m_tableWidget;
     BarChartWidget *m_chart;
     QList<Row> m_rows;

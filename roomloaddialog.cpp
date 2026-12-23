@@ -37,6 +37,7 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
     scroll->setWidget(m_chart);
 
     auto *scheduleBtn = new QPushButton(LineIcon::get("calendar"), "Розклад аудиторії...", this);
+    m_reportButtons = new ReportButtons([this] { return report(); }, this);
     auto *closeBtn = new QPushButton("Закрити", this);
 
     auto *topLayout = new QHBoxLayout();
@@ -46,6 +47,7 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
 
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(scheduleBtn);
+    bottomLayout->addWidget(m_reportButtons);
     bottomLayout->addStretch(1);
     bottomLayout->addWidget(closeBtn);
 
@@ -81,6 +83,7 @@ void RoomLoadDialog::reload() {
     // Після збою в таблиці лишаються попередні числа: нові були б заниженими.
     const bool failed = !db.readError().isEmpty();
     ThemeManager::setRole(m_infoLabel, failed ? "error" : "secondary");
+    m_reportButtons->setEnabled(!failed);
     if (failed) {
         m_infoLabel->setText(Messages::readFailure(db.readError()));
         return;
@@ -129,6 +132,22 @@ void RoomLoadDialog::reload() {
                                  "Завантаженість = зайняті слоти / усі слоти.")
                              .arg(days * pairsPerDay).arg(days).arg(pairsPerDay));
     m_chart->setData("Завантаженість аудиторій, %", labels, values, "%", 100.0);
+    m_reportButtons->setEnabled(!m_rows.isEmpty());
+}
+
+Report RoomLoadDialog::report() const {
+    Report report;
+    report.title = windowTitle();
+    report.subtitle = m_weekCombo->currentText() + ", станом на " + QDate::currentDate().toString("dd.MM.yyyy");
+    report.headers = QStringList{"Аудиторія", "Місткість", "Зайнято пар / тиждень", "Завантаженість, %"};
+    report.centered = {1, 2, 3};
+    report.decimals = {2, 3};
+    report.note = m_infoLabel->text();
+    report.fileName = report.title + ", " + m_weekCombo->currentText();
+    for (const auto &r : m_rows) {
+        report.rows << QStringList{r.room, QString::number(r.capacity), QString::number(r.load.busyPairs, 'f', 1), QString::number(r.load.percent, 'f', 1)};
+    }
+    return report;
 }
 
 void RoomLoadDialog::onShowScheduleClicked() {

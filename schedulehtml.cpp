@@ -12,24 +12,21 @@
 #include <QAbstractTextDocumentLayout>
 
 namespace {
-// За меншого масштабу шрифт дрібніший за 5 пунктів, і на папері його вже важко прочитати.
-constexpr qreal kMinScale = 0.55;
-
 QString escape(const QString &text) {
     return text.toHtmlEscaped().replace(kNewLine, "<br>");
 }
 
 // Розкладає документ на сторінки, зменшуючи його лише настільки, щоб він умістився на одній.
 // Якщо для цього шрифт став би надто дрібним, решта переходить на наступну сторінку.
-qreal fitToPage(QTextDocument &doc, const QSizeF &page) {
+qreal fitToPage(QTextDocument &doc, const QSizeF &page, qreal minScale) {
     const auto fits = [&](qreal scale) {
         doc.setPageSize(page / scale);
         return doc.pageCount() == 1;
     };
     if (fits(1)) return 1;
-    if (!fits(kMinScale)) return kMinScale;
+    if (!fits(minScale)) return minScale;
 
-    qreal low = kMinScale, high = 1;
+    qreal low = minScale, high = 1;
     while (high - low > 0.01) {
         const qreal middle = (low + high) / 2;
         (fits(middle) ? low : high) = middle;
@@ -88,7 +85,7 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
     return html;
 }
 
-bool ScheduleHtml::savePdf(const QStringList &schedules, const QString &path) {
+bool ScheduleHtml::savePdf(const QStringList &schedules, const QString &path, qreal minScale) {
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) return false;
     {
@@ -96,14 +93,14 @@ bool ScheduleHtml::savePdf(const QStringList &schedules, const QString &path) {
         writer.setPageSize(QPageSize(QPageSize::A4));
         writer.setPageOrientation(QPageLayout::Landscape);
         writer.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout::Millimeter);
-        if (!print(schedules, &writer)) return false;
+        if (!print(schedules, &writer, minScale)) return false;
     }
     return file.commit();
 }
 
 // QTextDocument::print() додає до полів сторінки ще 2 см з кожного боку й не вміє зменшувати,
 // через це щільний розклад переходив на другу сторінку. Тому малюємо сторінки самі.
-bool ScheduleHtml::print(const QStringList &schedules, QPagedPaintDevice *device) {
+bool ScheduleHtml::print(const QStringList &schedules, QPagedPaintDevice *device, qreal minScale) {
     QPainter painter;
     if (!painter.begin(device)) return false;
 
@@ -118,7 +115,7 @@ bool ScheduleHtml::print(const QStringList &schedules, QPagedPaintDevice *device
         doc.setDocumentMargin(0);
         doc.setHtml(html);
         doc.documentLayout()->setPaintDevice(device);
-        const qreal scale = fitToPage(doc, area);
+        const qreal scale = fitToPage(doc, area, minScale);
         const QSizeF size = doc.pageSize();
 
         for (int i = 0; i < doc.pageCount(); ++i) {
