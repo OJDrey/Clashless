@@ -36,16 +36,28 @@ set_source_files_properties(${QXLSX_SOURCES} PROPERTIES COMPILE_DEFINITIONS
 
 configure_file(version.h.in ${CMAKE_CURRENT_BINARY_DIR}/version.h @ONLY)
 
+# Робота з базою: програмі й тестам потрібні ті самі файли.
+set(DATABASE_SOURCES
+    databasemanager.h databasemanager.cpp
+    databaseutils.h
+    databaseschema.cpp
+    databasereferences.cpp
+    databaseschedule.cpp
+    databaseplan.cpp
+    databasebackup.cpp
+    undolog.h undolog.cpp
+)
+
 qt_add_executable(Clashless
     WIN32 MACOSX_BUNDLE
     main.cpp
-    mainwindow.h mainwindow.cpp
-    databasemanager.h databasemanager.cpp
-    undolog.h undolog.cpp
+    mainwindow.h mainwindow.cpp mainwindowfiles.cpp
+    ${DATABASE_SOURCES}
     addentrydialog.h addentrydialog.cpp
     lessonactions.h lessonactions.cpp
     bellsdialog.h bellsdialog.cpp
     referencedialog.h referencedialog.cpp
+    referenceconfigs.h referenceconfigs.cpp
     csvutils.h
     messages.h
     weekcycle.h
@@ -151,8 +163,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
     enable_testing()
     qt_add_executable(tst_smartschedule
         tests/tst_smartschedule.cpp
-        databasemanager.h databasemanager.cpp
-        undolog.h undolog.cpp
+        ${DATABASE_SOURCES}
         namelookup.h subjectcombo.h
         curriculum.h curriculum.cpp
         schedulegenerator.h schedulegenerator.cpp
