@@ -11,7 +11,7 @@ struct DayTable {
 };
 
 const DayTable dayTables[] = {
-    {"schedule", "id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup", R"((
+    {"schedule", "id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned", R"((
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             group_id INTEGER NOT NULL,
             subject_id INTEGER NOT NULL,
@@ -21,6 +21,7 @@ const DayTable dayTables[] = {
             pair_number INTEGER NOT NULL CHECK(pair_number > 0),
             week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
             subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
+            pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
             FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
             FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
@@ -133,17 +134,23 @@ bool DatabaseManager::createTables() {
     return true;
 }
 
-// Бази версії 1.10.0 і старіших не мають підгруп і кількості студентів. Нові стовпці мають типові значення,
-// а індекс зберігає назву, тому таку базу відкриє й попередня версія програми.
+// Бази версії 1.10.0 і старіших не мають підгруп і кількості студентів, а 1.14.0 і старіших - закріплених пар.
+// Нові стовпці мають типові значення, а індекс зберігає назву, тому таку базу відкриє й попередня версія програми.
 bool DatabaseManager::upgradeTables() {
     struct Column {
         const char *table;
         const char *name;
+        const char *check;
+    };
+    const Column columns[] = {
+        {"groups", "student_count", "student_count >= 0"},
+        {"schedule", "subgroup", "subgroup >= 0"},
+        {"schedule", "pinned", "pinned IN (0, 1)"}
     };
     QSqlQuery query(m_db);
-    for (const Column &c : {Column{"groups", "student_count"}, Column{"schedule", "subgroup"}}) {
+    for (const Column &c : columns) {
         if (m_db.record(c.table).contains(c.name)) continue;
-        if (!query.exec(QString("ALTER TABLE %1 ADD COLUMN %2 INTEGER NOT NULL DEFAULT 0 CHECK(%2 >= 0);").arg(c.table, c.name))) {
+        if (!query.exec(QString("ALTER TABLE %1 ADD COLUMN %2 INTEGER NOT NULL DEFAULT 0 CHECK(%3);").arg(c.table, c.name, c.check))) {
             qDebug() << "Не вдалося оновити таблицю:" << query.lastError().text();
             return false;
         }

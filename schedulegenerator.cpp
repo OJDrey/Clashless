@@ -34,7 +34,7 @@ GeneratorResult ScheduleGenerator::run() {
 void ScheduleGenerator::prepare() {
     const Curriculum::Coverage coverage = Curriculum::cover(m_input.plan, m_input.schedule);
     for (const auto &r : m_input.schedule) {
-        if (m_input.rebuild && coverage.recordIds.contains(r.id)) m_removedIds << r.id;
+        if (m_input.rebuild && !r.pinned && coverage.recordIds.contains(r.id)) m_removedIds << r.id;
         else m_kept << r;
     }
     m_cycle = Curriculum::weekCycle(m_kept);
@@ -123,8 +123,14 @@ void ScheduleGenerator::prepare() {
         }
         m_items.push_back(item);
 
-        // Прибрані пари складаємо заново, тому потребу тоді рахуємо повністю.
-        int rest = Curriculum::neededPerFourWeeks(source) - (m_input.rebuild ? 0 : coverage.placed.value(source.id));
+        // Прибрані пари складаємо заново, тому тоді від потреби віднімаємо лише закріплені. Їхню частку рахуємо
+        // за новим циклом: разом із прибраними парами розклад міг перестати бути чотиритижневим.
+        int rest = Curriculum::neededPerFourWeeks(source);
+        if (m_input.rebuild) {
+            for (int week : coverage.pinnedWeeks.value(source.id)) rest -= Curriculum::lessonsPerFourWeeks(week, m_cycle);
+        } else {
+            rest -= coverage.placed.value(source.id);
+        }
         const int single = Curriculum::lessonsPerFourWeeks(1, m_cycle);
         for (; rest >= 4; rest -= 4) m_units.push_back(Unit{i, true});
         for (; rest > 0; rest -= single) m_units.push_back(Unit{i, false});

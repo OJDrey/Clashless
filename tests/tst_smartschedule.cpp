@@ -1630,7 +1630,7 @@ private slots:
                                                                        : QList<QStringList>{header, row + QStringList{last}});
             return rows.first().error.isEmpty() ? rows.first().record.subgroup : -1;
         };
-        const QStringList header = ScheduleImporter::header();
+        const QStringList header = ScheduleImporter::header().mid(0, 8);
         QCOMPARE(parseOne(header, QString()), 0);
         QCOMPARE(parseOne(header, "Уся група"), 0);
         QCOMPARE(parseOne(header, "2 підгрупа"), 2);
@@ -1836,8 +1836,10 @@ private slots:
         const QString backup = m_dir.filePath("v1110-backup.db");
         QVERIFY2(db.backupTo(backup, err), qPrintable(err));
 
+        // Оновлена таблиця має ще стовпець закріплення, для всіх пар порожній.
+        const QString after = QString(before).replace(QRegularExpression("^(schedule\\|.*)$", QRegularExpression::MultilineOption), "\\1|0");
         const auto check = [&] {
-            QCOMPARE(dump(), before);
+            QCOMPARE(dump(), after);
             QCOMPARE(count("PRAGMA foreign_keys"), 1);
             QCOMPARE(count("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_schedule_%'"), 4);
             QCOMPARE(count("SELECT COUNT(*) FROM sqlite_master WHERE name = 'uq_schedule_cell'"), 1);
@@ -2731,6 +2733,171 @@ private slots:
         QVERIFY(ScheduleAnalyzer::cycleChange(fourWeeks, fourWeeks + QList<ScheduleRecord>{rec(1, 1, 1, 5, 1, 4)}).isEmpty());
         QVERIFY(ScheduleAnalyzer::cycleChange({}, twoWeeks).isEmpty());
         QVERIFY(ScheduleAnalyzer::cycleChange({}, {rec(1, 1, 1, 1, 1, 3), rec(1, 1, 1, 1, 1, 1)}).isEmpty());
+    }
+    void T114_pinSurvivesChanges() {
+        QString err;
+        const auto pins = [this] { return count("SELECT COUNT(*) FROM schedule WHERE pinned = 1"); };
+        ScheduleRecord lesson = rec(0, 1, 1, 1, 1);
+        QVERIFY(db.saveLesson(lesson, {1, 2}, {}, err));
+        QVERIFY(db.addScheduleRecord(rec(1, 2, 2, 2, 2), err));
+        QCOMPARE(pins(), 0);
+        const QString before = dump();
+        {
+            const UndoStep step("закріплення");
+            QVERIFY2(db.setLessonPinned(lesson, true, err), qPrintable(err));
+        }
+        // Позначка спільна для потоку й не зачіпає інших пар.
+        QCOMPARE(pins(), 2);
+        for (const auto &r : db.getAllScheduleRecords()) QCOMPARE(r.pinned, r.teacherId == 1);
+        const QString pinned = dump();
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), before);
+        QCOMPARE(db.undoLog().redo(err), UndoLog::Result::Done);
+        QCOMPARE(dump(), pinned);
+
+        // Група, що приєдналася до потоку, теж закріплена, а перенесена пара закріплює потік, до якого потрапила.
+        QVERIFY(db.addScheduleRecord(rec(3, 1, 1, 1, 1), err));
+        QCOMPARE(pins(), 3);
+        auto moved = db.getLessonRecords(lesson);
+        QList<int> ids;
+        for (auto &r : moved) {
+            ids << r.id;
+            r.dayOfWeek = 4;
+        }
+        QVERIFY2(db.saveLesson(moved.first(), {1, 2, 3}, ids, err), qPrintable(err));
+        QCOMPARE(pins(), 3);
+        QVERIFY(db.deleteScheduleRecords({db.getScheduleForGroup(3).first().id}));
+        ScheduleRecord other = rec(3, 1, 1, 5, 1);
+        QVERIFY(db.addScheduleRecord(other, err));
+        QCOMPARE(pins(), 2);
+        moved = db.getScheduleForGroup(1);
+        moved.removeIf([](const ScheduleRecord &r) { return !r.pinned; });
+        moved.first().dayOfWeek = 5;
+        QVERIFY2(db.replaceRecords({moved.first().id}, moved, err), qPrintable(err));
+        QCOMPARE(db.getScheduleForGroup(3).first().pinned, true);
+        ScheduleRecord found;
+        QVERIFY(db.getScheduleRecord(db.getScheduleForGroup(3).first().id, found) && found.pinned);
+        QVERIFY(db.setLessonPinned(found, false, err));
+        QCOMPARE(pins(), 1);
+    }
+    void T115_pinInFiles() {
+        QString err;
+        ScheduleRecord lesson = rec(1, 1, 1, 1, 1);
+        lesson.pinned = true;
+        QVERIFY(db.addScheduleRecord(lesson, err));
+        QVERIFY(db.addScheduleRecord(rec(1, 2, 2, 2, 2), err));
+        auto file = ScheduleImporter::toRows(db.getAllScheduleRecords());
+        QCOMPARE(file[1].last(), QString("так"));
+        QCOMPARE(file[2].last(), QString());
+
+        // Файл повертає позначку разом із парою.
+        auto rows = ScheduleImporter::parse(file);
+        ImportOptions options;
+        options.replaceGroups = true;
+        QCOMPARE(ScheduleImporter::run(rows, options).imported, 2);
+        const auto again = db.getAllScheduleRecords();
+        QVERIFY(again[0].pinned && !again[1].pinned);
+
+        file[2].last() = "може";
+        QVERIFY(ScheduleImporter::parse(file)[1].error.contains("може"));
+        file[2].last() = "Ні";
+        QVERIFY(ScheduleImporter::parse(file)[1].error.isEmpty() && !ScheduleImporter::parse(file)[1].record.pinned);
+        // У файлі без цього стовпця на його місці можуть стояти власні нотатки.
+        file[0].last() = "Примітка";
+        file[2].last() = "перевірити";
+        for (const auto &row : ScheduleImporter::parse(file)) QVERIFY(row.error.isEmpty() && !row.record.pinned);
+        for (const auto &row : ScheduleImporter::parse(file.mid(1))) QVERIFY(row.error.isEmpty() && !row.record.pinned);
+
+        // База версії 1.14.0, де стовпця ще немає: пари лишаються, закріплених немає.
+        const QString backup = m_dir.filePath("pins-backup.db");
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+        {
+            QSqlDatabase old = QSqlDatabase::addDatabase("QSQLITE", "old_pins");
+            old.setDatabaseName(backup);
+            QVERIFY(old.open());
+            QSqlQuery query(old);
+            QVERIFY2(query.exec("ALTER TABLE schedule DROP COLUMN pinned"), qPrintable(query.lastError().text()));
+        }
+        QSqlDatabase::removeDatabase("old_pins");
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        const auto old = db.getAllScheduleRecords();
+        QCOMPARE(old.size(), 2);
+        QVERIFY(!old[0].pinned && !old[1].pinned);
+        QVERIFY2(db.setLessonPinned(old[0], true, err), qPrintable(err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule WHERE pinned = 1"), 1);
+        QCOMPARE(count("UPDATE schedule SET pinned = 2"), -1);
+    }
+    void T116_rebuildKeepsPinnedLessons() {
+        QString err;
+        // План: лекція потоку двічі на тиждень, практика групи раз на тиждень і лабораторні через тиждень.
+        QVERIFY(db.savePlanItem(planItem({1, 2}, 1, 1, 4), err));
+        QVERIFY(db.savePlanItem(planItem({1}, 2, 2, 2), err));
+        QVERIFY(db.savePlanItem(planItem({2}, 3, 2, 1), err));
+        const auto first = ScheduleGenerator(generatorInput()).run();
+        QVERIFY(first.unplaced.isEmpty());
+        QVERIFY2(db.replaceRecords({}, first.lessons, err), qPrintable(err));
+
+        // Закріплюємо одну з двох лекцій у незручний час, куди генератор її сам не поставив би.
+        auto lecture = db.getScheduleForTeacher(1);
+        const ScheduleRecord source = lecture.first();
+        ScheduleRecord late = source;
+        late.dayOfWeek = 5;
+        late.pairNumber = 5;
+        late.pinned = true;
+        QList<int> ids;
+        for (const auto &r : db.getLessonRecords(source)) ids << r.id;
+        QVERIFY2(db.saveLesson(late, {1, 2}, ids, err), qPrintable(err));
+
+        GeneratorInput input = generatorInput();
+        input.rebuild = true;
+        for (quint32 seed = 1; seed <= 5; ++seed) {
+            input.seed = seed;
+            const auto result = ScheduleGenerator(input).run();
+            QCOMPARE(scheduleProblem(input, result), QString());
+            QVERIFY(result.unplaced.isEmpty());
+            QCOMPARE(result.kept.size(), 2);
+            for (const auto &r : result.kept) QVERIFY(r.pinned && r.dayOfWeek == 5 && r.pairNumber == 5);
+            QCOMPARE(result.placedPairs, 2.5);  // без закріпленої лекції
+            for (const auto &r : result.lessons) QVERIFY(!r.pinned);
+        }
+
+        // Усе закріплено: складати нічого.
+        for (const auto &r : db.getAllScheduleRecords()) QVERIFY(db.setLessonPinned(r, true, err));
+        input.schedule = db.getAllScheduleRecords();
+        const auto fixed = ScheduleGenerator(input).run();
+        QVERIFY(fixed.lessons.isEmpty() && fixed.removedIds.isEmpty() && fixed.unplaced.isEmpty());
+        QCOMPARE(fixed.kept.size(), input.schedule.size());
+    }
+    void T117_pinnedLessonWhenCycleGetsShorter() {
+        QString err;
+        // Пара 3-го тижня робить цикл чотиритижневим, і закріплений чисельник тоді дає лише чверть. Без неї він знову
+        // через тиждень, тобто рівно стільки, скільки в плані, і другої такої пари складати не треба.
+        QVERIFY(db.savePlanItem(planItem({1}, 1, 1, 1), err));
+        QVERIFY(db.savePlanItem(planItem({1}, 2, 2, 1), err));
+        ScheduleRecord numerator = rec(1, 1, 1, 1, 1, 1);
+        numerator.pinned = true;
+        ScheduleRecord third = rec(1, 2, 2, 2, 1, 3);
+        third.subjectId = 2;
+        QVERIFY(db.addScheduleRecord(numerator, err));
+        QVERIFY(db.addScheduleRecord(third, err));
+
+        GeneratorInput input = generatorInput();
+        input.rebuild = true;
+        const auto result = ScheduleGenerator(input).run();
+        QCOMPARE(result.removedIds.size(), 1);
+        QCOMPARE(scheduleProblem(input, result), QString());
+        QCOMPARE(result.lessons.size(), 1);
+        QCOMPARE(result.lessons.first().subjectId, 2);
+        QVERIFY(ScheduleAnalyzer::cycleChange(input.schedule, result.kept + result.lessons).contains("двотижневим"));
+
+        // Серед однакових пар до плану зараховується закріплена, тому рядок плану не складається вдруге.
+        QVERIFY(db.deleteScheduleForGroup(1));
+        QVERIFY(db.addScheduleRecord(rec(1, 1, 1, 1, 1, 1), err));
+        numerator.dayOfWeek = 3;
+        QVERIFY(db.addScheduleRecord(numerator, err));
+        const auto coverage = Curriculum::cover(input.plan, db.getAllScheduleRecords());
+        QCOMPARE(coverage.recordIds.size(), 1);
+        for (const auto &item : input.plan) QCOMPARE(coverage.pinnedWeeks.value(item.id), item.subjectId == 1 ? QList<int>{1} : QList<int>());
     }
     void T67_themeNumbersAndCategories() {
         // Номери 0-2 уже збережені в користувачів.

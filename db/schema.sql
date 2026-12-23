@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS schedule (
     pair_number INTEGER NOT NULL CHECK(pair_number > 0),
     week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
     subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
+    pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
     FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
     FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,

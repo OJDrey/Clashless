@@ -2,6 +2,23 @@
 #include "databaseutils.h"
 #include <algorithm>
 
+namespace {
+// Записи тієї самої пари, по одному на групу.
+const char *const SameLesson = "day_of_week = :day AND pair_number = :pair AND week_type = :w_type AND subgroup = :sub "
+                               "AND subject_id = :s_id AND teacher_id = :t_id AND classroom_id = :c_id";
+
+void bindLesson(QSqlQuery &query, const ScheduleRecord &lesson)
+{
+    query.bindValue(":s_id", lesson.subjectId);
+    query.bindValue(":t_id", lesson.teacherId);
+    query.bindValue(":c_id", lesson.classroomId);
+    query.bindValue(":day", lesson.dayOfWeek);
+    query.bindValue(":pair", lesson.pairNumber);
+    query.bindValue(":w_type", lesson.weekType);
+    query.bindValue(":sub", lesson.subgroup);
+}
+}
+
 QList<QDate> SaturdayPeriod::saturdays() const {
     QList<QDate> dates;
     if (!isLimited()) return dates;
@@ -145,24 +162,36 @@ bool DatabaseManager::addScheduleRecord(const ScheduleRecord &record, QString &o
     if (!outErrorMessage.isEmpty())
         return false;
 
+    // Група, що приєднується до закріпленого потоку, теж закріплена; закріплена пара закріплює потік, до якого потрапила.
     QSqlQuery query(m_db);
-    query.prepare("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup) "
-                  "VALUES (:g_id, :s_id, :t_id, :c_id, :day, :pair, :w_type, :sub);");
+    query.prepare(QString("SELECT EXISTS (SELECT 1 FROM schedule WHERE pinned = 1 AND %1);").arg(SameLesson));
+    bindLesson(query, record);
+    const bool pinned = record.pinned || (query.exec() && query.next() && query.value(0).toBool());
+
+    query.prepare("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned) "
+                  "VALUES (:g_id, :s_id, :t_id, :c_id, :day, :pair, :w_type, :sub, :pinned);");
     query.bindValue(":g_id", record.groupId);
-    query.bindValue(":s_id", record.subjectId);
-    query.bindValue(":t_id", record.teacherId);
-    query.bindValue(":c_id", record.classroomId);
-    query.bindValue(":day", record.dayOfWeek);
-    query.bindValue(":pair", record.pairNumber);
-    query.bindValue(":w_type", record.weekType);
-    query.bindValue(":sub", record.subgroup);
+    query.bindValue(":pinned", pinned ? 1 : 0);
+    bindLesson(query, record);
 
     if (!query.exec()) {
         outErrorMessage = "Помилка бази даних: " + query.lastError().text();
         abortAfterFailure(query.lastError());
         return false;
     }
-    return true;
+    return !pinned || setLessonPinned(record, true, outErrorMessage);
+}
+
+bool DatabaseManager::setLessonPinned(const ScheduleRecord &lesson, bool pinned, QString &outErrorMessage) {
+    QSqlQuery query(m_db);
+    query.prepare(QString("UPDATE schedule SET pinned = :pinned WHERE pinned != :pinned_now AND %1;").arg(SameLesson));
+    query.bindValue(":pinned", pinned ? 1 : 0);
+    query.bindValue(":pinned_now", pinned ? 1 : 0);
+    bindLesson(query, lesson);
+    if (query.exec()) return true;
+    outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+    abortAfterFailure(query.lastError());
+    return false;
 }
 
 bool DatabaseManager::saveLesson(const ScheduleRecord &lesson, const QList<int> &groupIds, const QList<int> &replacedIds,
@@ -199,7 +228,7 @@ bool DatabaseManager::replaceRecords(const QList<int> &replacedIds, const QList<
 
 bool DatabaseManager::getScheduleRecord(int recordId, ScheduleRecord &outRecord) {
     QSqlQuery query(m_db);
-    const bool prepared = query.prepare("SELECT id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup "
+    const bool prepared = query.prepare("SELECT id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned "
                   "FROM schedule WHERE id = :id;");
     query.bindValue(":id", recordId);
     if (!prepared || !query.exec() || !query.next()) {
@@ -216,6 +245,7 @@ bool DatabaseManager::getScheduleRecord(int recordId, ScheduleRecord &outRecord)
     outRecord.pairNumber = query.value(6).toInt();
     outRecord.weekType = query.value(7).toInt();
     outRecord.subgroup = query.value(8).toInt();
+    outRecord.pinned = query.value(9).toBool();
     return true;
 }
 
@@ -232,7 +262,7 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
                   AND s2.subgroup = s.subgroup),
                s.subgroup, g.student_count, (SELECT MAX(s3.subgroup) FROM schedule s3 WHERE s3.group_id = s.group_id), c.capacity,
                EXISTS (SELECT 1 FROM teacher_busy_times b WHERE b.teacher_id = s.teacher_id AND b.day_of_week = s.day_of_week
-                       AND b.pair_number IN (0, s.pair_number))
+                       AND b.pair_number IN (0, s.pair_number)), s.pinned
         FROM schedule s
         JOIN subjects sub ON s.subject_id = sub.id
         JOIN teachers t ON s.teacher_id = t.id
@@ -274,6 +304,7 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
         r.students = studentsOnLesson(query.value(15).toInt(), query.value(16).toInt(), r.subgroup);
         r.roomCapacity = query.value(17).toInt();
         r.teacherUnavailable = query.value(18).toBool();
+        r.pinned = query.value(19).toBool();
         list.append(r);
     }
     checkRead(query);

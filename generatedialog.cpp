@@ -34,7 +34,7 @@ GenerateDialog::GenerateDialog(QWidget *parent) : QDialog(parent) {
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");
 
-    m_rebuildCheck = new QCheckBox("Скласти заново й ті пари плану, що вже є в розкладі", this);
+    m_rebuildCheck = new QCheckBox("Скласти заново й ті пари плану, що вже є в розкладі (закріплені лишаться на місці)", this);
     m_wishesCheck = new QCheckBox("Дозволити час, який викладачі просили не займати", this);
     m_dayLimitSpin = new QSpinBox(this);
     m_dayLimitSpin->setRange(1, pairs);
@@ -232,7 +232,7 @@ void GenerateDialog::showResult() {
     m_writeBtn->setEnabled(!m_result.lessons.isEmpty());
     showGroup();
     if (m_result.lessons.isEmpty() && m_result.unplaced.isEmpty()) {
-        m_summaryLabel->setText(kAllPlaced);
+        m_summaryLabel->setText(m_input.rebuild ? QString("Усі пари плану закріплено, тому складати заново нічого.") : kAllPlaced);
         return;
     }
     m_summaryLabel->setText(QString("Поставлено пар на тиждень: %1 з %2. ").arg(Curriculum::pairsText(m_result.placedPairs),

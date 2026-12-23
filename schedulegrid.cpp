@@ -1,4 +1,5 @@
 #include "schedulegrid.h"
+#include "lineicon.h"
 #include "themepalette.h"
 #include <QApplication>
 #include <QHeaderView>
@@ -31,6 +32,7 @@ QColor subjectColor(const QString &hex) {
     return color.isValid() ? color : QColor("#4CAF50");
 }
 
+// data: колір предмета, тиждень і підгрупа, назва, два рядки «хто й де», найкоротше місце, чи закріплено пару.
 // Скільки рядків показати, залежить від висоти картки: назва, далі хто веде й де. Повний текст є в підказці.
 void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bool muted) {
     const QPalette palette = QApplication::palette();
@@ -64,6 +66,11 @@ void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bo
     const QString corner = lines == 1 ? data.value(5) : lines == 2 ? tag : QString();
 
     QRect line(text.left(), text.top() + (text.height() - lines * lineHeight) / 2, text.width(), lineHeight);
+    if (!data.value(6).isEmpty()) {
+        const int side = lineHeight - 3;
+        LineIcon::colored("pin", detailColor).paint(painter, QRect(line.right() - side + 1, line.top() + 2, side, side));
+        line.setWidth(qMax(0, line.width() - side - 5));
+    }
     if (!corner.isEmpty()) {
         painter->setPen(detailColor);
         painter->drawText(line, Qt::AlignRight | Qt::AlignVCenter, corner);
@@ -249,9 +256,10 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
         bool anyMatch = !filterActive;
         for (const auto &rec : list) {
             lines << recordText(rec, mode);
-            labels << recordTitle(rec) + " — " + recordDetails(rec, mode);
+            labels << recordTitle(rec) + " — " + recordDetails(rec, mode) + (rec.pinned ? " — закріплено" : "");
             ids << rec.id;
-            cards << QVariant(QStringList{rec.colorHex, cardTag(rec), rec.subjectName} + recordPlace(rec, mode) + QStringList{recordShortPlace(rec, mode)});
+            cards << QVariant(QStringList{rec.colorHex, cardTag(rec), rec.subjectName} + recordPlace(rec, mode)
+                              + QStringList{recordShortPlace(rec, mode), rec.pinned ? "pin" : ""});
             if (filterActive && filter.matches(rec)) anyMatch = true;
         }
 
@@ -342,14 +350,19 @@ void ScheduleGrid::mousePressEvent(QMouseEvent *event) {
     if (!m_movable || event->button() != Qt::LeftButton) return;
 
     m_drag.start = event->position().toPoint();
-    const QModelIndex index = indexAt(m_drag.start);
+    const Card card = cardAt(m_drag.start);
+    m_drag.recordId = card.recordId;
+    m_drag.card = card.rect;
+}
+
+ScheduleGrid::Card ScheduleGrid::cardAt(const QPoint &pos) const {
+    const QModelIndex index = indexAt(pos);
     const QVariantList ids = index.data(IdsRole).toList();
     const auto rects = m_delegate->cardRects(visualRect(index), index);
     for (int i = 0; i < ids.size() && i < rects.size(); ++i) {
-        if (!rects[i].contains(m_drag.start)) continue;
-        m_drag.recordId = ids[i].toInt();
-        m_drag.card = rects[i];
+        if (rects[i].contains(pos)) return {ids[i].toInt(), rects[i]};
     }
+    return {};
 }
 
 void ScheduleGrid::mouseMoveEvent(QMouseEvent *event) {

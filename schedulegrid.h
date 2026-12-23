@@ -56,6 +56,7 @@ public:
     QString pairHeaderAt(int row) const { return m_pairHeaders.value(row); }
     QVariantList recordIdsAt(int row, int column) const;
     QStringList recordLabelsAt(int row, int column) const;
+    int recordIdAt(const QPoint &pos) const { return cardAt(pos).recordId; }  // заняття під мишею; 0, якщо там порожньо
     CellColors exportColorsAt(int row, int column) const;
 
     // Дозволяє перетягувати пари мишею.
@@ -85,6 +86,11 @@ private:
         QRect card;
         QPixmap picture;
     };
+    struct Card {
+        int recordId = 0;
+        QRect rect;
+    };
+    Card cardAt(const QPoint &pos) const;
     void startDrag();
     void stopDrag();
 

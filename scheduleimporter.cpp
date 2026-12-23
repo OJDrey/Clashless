@@ -28,7 +28,7 @@ int parseWeek(const QString &text) {
 }
 
 QStringList ScheduleImporter::header() {
-    return {"Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Підгрупа"};
+    return {"Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Підгрупа", "Закріплено"};
 }
 
 QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records) {
@@ -37,7 +37,7 @@ QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records
     for (const auto &r : records) {
         rows.append(QStringList{r.groupName, scheduleDayNames().value(r.dayOfWeek - 1), QString::number(r.pairNumber),
                                 weekTypeName(r.weekType), r.subjectName, r.teacherName, r.roomNumber,
-                                r.subgroup > 0 ? QString::number(r.subgroup) : QString()});
+                                r.subgroup > 0 ? QString::number(r.subgroup) : QString(), r.pinned ? QString("так") : QString()});
     }
     return rows;
 }
@@ -47,6 +47,7 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
     bool first = true;
     // У файлах попередніх версій підгруп немає, а у восьмому стовпці можуть бути власні нотатки.
     bool hasSubgroups = true;
+    bool hasPins = false;  // так само у файлах версії 1.14.0 і старіших немає дев'ятого
 
     for (int i = 0; i < rows.size(); ++i) {
         const QStringList &cells = rows[i];
@@ -54,7 +55,8 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
         const bool isHeader = first && normalize(cells.value(0)) == normalize(header().first());
         first = false;
         if (isHeader) {
-            hasSubgroups = normalize(cells.value(7)) == normalize(header().last());
+            hasSubgroups = normalize(cells.value(7)) == normalize(header().at(7));
+            hasPins = normalize(cells.value(8)) == normalize(header().at(8));
             continue;
         }
 
@@ -69,6 +71,7 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
         const int pair = cells.value(2).trimmed().toInt();
         const int week = parseWeek(cells.value(3));
         const int subgroup = hasSubgroups ? parseSubgroup(cells.value(7)) : 0;
+        const QString pin = hasPins ? normalize(cells.value(8)) : QString();
 
         if (row.groupName.isEmpty() || row.subjectName.isEmpty() || row.teacherName.isEmpty() || row.roomName.isEmpty()) {
             row.error = "порожнє поле (група, предмет, викладач або аудиторія)";
@@ -80,12 +83,15 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
             row.error = QString("невірний тиждень «%1»").arg(cells.value(3));
         } else if (subgroup < 0) {
             row.error = QString("невірна підгрупа «%1»").arg(cells.value(7));
+        } else if (!pin.isEmpty() && pin != "так" && pin != "ні") {
+            row.error = QString("невірна позначка закріплення «%1»: потрібно «так» або порожньо").arg(cells.value(8));
         }
 
         row.record.dayOfWeek = day;
         row.record.pairNumber = pair;
         row.record.weekType = week < 0 ? 0 : week;
         row.record.subgroup = subgroup < 0 ? 0 : subgroup;
+        row.record.pinned = pin == "так";
         result.append(row);
     }
     return result;

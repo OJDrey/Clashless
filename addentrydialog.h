@@ -1,6 +1,7 @@
 #ifndef ADDENTRYDIALOG_H
 #define ADDENTRYDIALOG_H
 
+#include <QCheckBox>
 #include <QDialog>
 #include <QComboBox>
 #include <QLabel>
@@ -52,6 +53,7 @@ private:
     SubjectCombo *m_subjectCombo;
     QComboBox *m_teacherCombo;
     QComboBox *m_roomCombo;
+    QCheckBox *m_pinCheck;
     QPushButton *m_saveBtn;
     QPushButton *m_cancelBtn;
     QPushButton *m_findRoomBtn;

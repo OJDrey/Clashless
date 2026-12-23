@@ -41,6 +41,8 @@ private slots:
     void onLessonDropped(int recordId, int day, int pair);
     void onUndo();
     void onRedo();
+    void onTogglePin();
+    void showLessonMenu(const QPoint &pos);
     void onOpenBellsDialog();
     void onOpenGroupSubjects();
     void onOpenPlan();
@@ -74,6 +76,8 @@ private:
     int currentEntityId() const;
     int pickRecordId(int row, int column, const QString &title, const QString &prompt);
     void openEntryDialog(int recordId, const EntryPreset &preset);
+    void deleteLesson(int recordId);
+    void togglePin(int recordId);
     EntryPreset presetForCell(int row, int column) const;
     void showGroup(int groupId);
     void afterUndo(UndoLog::Result result, const QString &message, const QString &error);

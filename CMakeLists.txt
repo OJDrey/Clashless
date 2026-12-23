@@ -171,6 +171,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         scheduleanalysis.h schedulefilter.h
         schedulehtml.h schedulehtml.cpp
         schedulegrid.h schedulegrid.cpp
+        lineicon.h lineicon.cpp icons.qrc
         csvutils.h tablefile.h weekcycle.h themepalette.h
         updatepolicy.h updateshared.h
         updater.h updater.cpp
@@ -178,7 +179,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         ${QXLSX_HEADERS}
     )
     target_include_directories(tst_smartschedule PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${QXLSX_DIR}/header)
-    target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::GuiPrivate Qt6::Test)
+    target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg Qt6::GuiPrivate Qt6::Test)
     target_compile_definitions(tst_smartschedule PRIVATE SCHEMA_SQL="${CMAKE_CURRENT_SOURCE_DIR}/db/schema.sql")
     set_target_properties(tst_smartschedule PROPERTIES FOLDER qtc_runnable)
     add_test(NAME tst_smartschedule COMMAND tst_smartschedule)

@@ -99,7 +99,7 @@ void MainWindow::setupUi() {
     m_grid = new ScheduleGrid(this);
     m_grid->setMovable(true);
     // Повідомлення про дії на кілька секунд заступають цю підказку.
-    auto *gridHint = new QLabel("Подвійний клік відкриває пару, перетягування мишею переносить її в інший час", this);
+    auto *gridHint = new QLabel("Подвійний клік відкриває пару, перетягування мишею переносить її в інший час, права кнопка показує меню", this);
     ThemeManager::setRole(gridHint, "secondary");
     gridHint->setContentsMargins(4, 0, 0, 0);  // повідомлення починаються з того самого місця
     statusBar()->addWidget(gridHint);
@@ -120,6 +120,8 @@ void MainWindow::setupUi() {
     connect(m_addBtn, &QPushButton::clicked, this, &MainWindow::onAddEntryClicked);
     connect(m_deleteBtn, &QPushButton::clicked, this, &MainWindow::onDeleteEntryClicked);
     connect(m_grid, &QTableWidget::cellDoubleClicked, this, &MainWindow::onCellDoubleClicked);
+    m_grid->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_grid, &QWidget::customContextMenuRequested, this, &MainWindow::showLessonMenu);
     connect(m_grid, &ScheduleGrid::lessonPicked, this, &MainWindow::onLessonPicked);
     connect(m_grid, &ScheduleGrid::lessonDropped, this, &MainWindow::onLessonDropped);
 }
@@ -146,6 +148,9 @@ void MainWindow::setupMenus() {
     m_undoAction->setShortcut(QKeySequence::Undo);
     m_redoAction = editMenu->addAction(LineIcon::get("redo"), "Повернути", this, &MainWindow::onRedo);
     m_redoAction->setShortcuts({QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")});
+    editMenu->addSeparator();
+    QAction *pinAction = editMenu->addAction(LineIcon::get("pin"), "Закріпити або відкріпити пару", this, &MainWindow::onTogglePin);
+    pinAction->setShortcut(QKeySequence("Ctrl+L"));
 
     QMenu *dataMenu = menuBar()->addMenu("Керування даними");
     addReferenceAction(dataMenu, "group", "Групи...", ReferenceConfigs::groups);
@@ -419,8 +424,10 @@ void MainWindow::onDeleteEntryClicked() {
     }
 
     const int recordId = pickRecordId(row, column, "Видалення", "Оберіть заняття для видалення:");
-    if (recordId <= 0) return;
+    if (recordId > 0) deleteLesson(recordId);
+}
 
+void MainWindow::deleteLesson(int recordId) {
     auto &db = DatabaseManager::instance();
     db.clearReadError();
     QList<int> ids = {recordId};
@@ -469,6 +476,61 @@ void MainWindow::onDeleteEntryClicked() {
     } else {
         Messages::critical(this, "Помилка", "Не вдалося видалити заняття.");
     }
+}
+
+void MainWindow::onTogglePin() {
+    const int row = m_grid->currentRow();
+    const int column = m_grid->currentColumn();
+    if (row < 0 || column < 0 || m_grid->recordIdsAt(row, column).isEmpty()) {
+        Messages::information(this, "Закріплення", "Оберіть комірку розкладу із заняттям. Закріплену пару складання розкладу за планом "
+                                                   "лишає на місці, навіть коли складає все заново.");
+        return;
+    }
+    const int recordId = pickRecordId(row, column, "Закріплення", "Оберіть заняття, яке закріпити або відкріпити:");
+    if (recordId > 0) togglePin(recordId);
+}
+
+void MainWindow::togglePin(int recordId) {
+    auto &db = DatabaseManager::instance();
+    db.clearReadError();
+    ScheduleRecord lesson;
+    const auto records = db.getScheduleRecord(recordId, lesson) ? db.getLessonRecords(lesson) : QList<ScheduleRecord>();
+    if (!readSucceeded() || records.isEmpty()) return;
+
+    QString error;
+    bool ok = false;
+    {
+        const UndoStep step((lesson.pinned ? "відкріплення пари: " : "закріплення пари: ") + lessonSummary(records.first()));
+        ok = db.setLessonPinned(lesson, !lesson.pinned, error);
+    }
+    if (!ok) {
+        Messages::critical(this, "Помилка", error);
+        return;
+    }
+    const QModelIndex cell = m_grid->currentIndex();
+    refreshScheduleTable();
+    m_grid->setCurrentCell(cell.row(), cell.column());
+    announceChange();
+}
+
+void MainWindow::showLessonMenu(const QPoint &pos) {
+    const QModelIndex cell = m_grid->indexAt(pos);
+    if (!cell.isValid() || currentEntityId() <= 0) return;
+    m_grid->setCurrentCell(cell.row(), cell.column());
+
+    QMenu menu(this);
+    const int recordId = m_grid->recordIdAt(pos);
+    if (recordId > 0) {
+        const auto record = std::find_if(m_records.cbegin(), m_records.cend(), [recordId](const ScheduleRecord &r) { return r.id == recordId; });
+        const bool pinned = record != m_records.cend() && record->pinned;
+        menu.addAction(LineIcon::get("pencil"), "Редагувати пару...", this, [this, recordId] { openEntryDialog(recordId, EntryPreset()); });
+        menu.addAction(LineIcon::get("pin"), pinned ? "Відкріпити пару" : "Закріпити пару", this, [this, recordId] { togglePin(recordId); });
+        menu.addSeparator();
+        menu.addAction(LineIcon::get("trash"), "Видалити пару...", this, [this, recordId] { deleteLesson(recordId); });
+    } else {
+        menu.addAction(LineIcon::get("plus"), "Додати пару...", this, &MainWindow::onAddEntryClicked);
+    }
+    menu.exec(m_grid->viewport()->mapToGlobal(pos));
 }
 
 // Поки пару тримають мишею, показуємо, куди її не можна поставити й чому.

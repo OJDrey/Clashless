@@ -62,6 +62,7 @@ struct ScheduleRecord {
     int pairNumber = 0;
     int weekType = 0;
     int subgroup = 0;  // 0 - уся група
+    bool pinned = false;  // складання розкладу за планом не переносить цю пару; однаково для всіх груп потоку
 
     QString subjectName;
     QString teacherName;
@@ -211,6 +212,7 @@ public:
     QList<ScheduleRecord> getScheduleForClassroom(int classroomId, int weekType = 0);
     QList<ScheduleRecord> getScheduleForEntity(Entity entity, int id, int weekType = 0);
     QList<ScheduleRecord> getAllScheduleRecords();
+    bool setLessonPinned(const ScheduleRecord &lesson, bool pinned, QString &outErrorMessage);  // для всіх груп пари
     bool deleteScheduleRecords(const QList<int> &recordIds);
     bool deleteScheduleForGroup(int groupId);
 

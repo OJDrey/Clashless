@@ -8,6 +8,7 @@ namespace {
 // Пара розкладу разом з усіма групами, які на ній присутні.
 struct Lesson {
     ScheduleRecord record;
+    bool pinned = false;
     QSet<int> groups;
     QMap<int, QList<int>> free;  // записи, ще не зараховані до плану, за групою
 };
@@ -19,6 +20,7 @@ QList<Lesson> lessonsOf(const QList<ScheduleRecord> &records) {
         lesson.record = r;
         lesson.groups.insert(r.groupId);
         lesson.free[r.groupId].append(r.id);
+        lesson.pinned = lesson.pinned || r.pinned;
     }
     return lessons.values();
 }
@@ -69,15 +71,18 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
                     const bool available = std::all_of(groups.cbegin(), groups.cend(), [&lesson](int id) { return lesson.free.contains(id); });
                     if (!available) continue;
 
-                    // Найбільша з тих, що не перевищують потреби; інакше найменша.
+                    // Найбільша з тих, що не перевищують потреби; інакше найменша. Серед однакових спершу закріплена:
+                    // вона лишиться на місці, тож складати замість неї іншу не треба.
                     const int size = lessonsPerFourWeeks(r.weekType, cycle);
-                    const bool better = !best || (size <= rest ? bestSize > rest || size > bestSize : size < bestSize);
+                    const bool better = !best || (size <= rest ? bestSize > rest || size > bestSize : size < bestSize)
+                                        || (size == bestSize && lesson.pinned && !best->pinned);
                     if (!better) continue;
                     best = &lesson;
                     bestSize = size;
                 }
                 if (!best) break;
                 placed += bestSize;
+                if (best->pinned) result.pinnedWeeks[item->id] << best->record.weekType;
                 for (int id : groups) {
                     for (int recordId : best->free.take(id)) result.recordIds.insert(recordId);
                 }

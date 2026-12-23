@@ -118,6 +118,9 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     formLayout->addRow("Предмет:", m_subjectCombo);
     formLayout->addRow("Викладач:", m_teacherCombo);
     formLayout->addRow("Аудиторія:", roomRow);
+    m_pinCheck = new QCheckBox("Закріпити: складання розкладу її не перенесе", this);
+    m_pinCheck->setChecked(hasExisting && existing.pinned);
+    formLayout->addRow("", m_pinCheck);
 
     m_saveBtn = new QPushButton("Зберегти", this);
     m_saveBtn->setDefault(true);
@@ -221,6 +224,7 @@ void AddEntryDialog::onSaveClicked() {
     lesson.subjectId = m_subjectCombo->currentData().toInt();
     lesson.teacherId = m_teacherCombo->currentData().toInt();
     lesson.classroomId = m_roomCombo->currentData().toInt();
+    lesson.pinned = m_pinCheck->isChecked();
 
     QList<int> replacedIds, uncheckedIds;
     QStringList uncheckedNames;
