@@ -4009,7 +4009,10 @@ private slots:
                 }
             }
         }
-        QCOMPARE(sections, 9);
+        QCOMPARE(sections, 8);
+        // Встановлення описано лише на GitHub: тут програма вже є.
+        QVERIFY(!guide.showSection("встановлення"));
+        QVERIFY(!guide.toPlainText().contains("Windows.exe") && !guide.toPlainText().contains("<!--"));
         QCOMPARE(images, 4);
         QCOMPARE(guide.horizontalScrollBar()->maximum(), 0);
         QVERIFY(!guide.showSection("немає-такого-розділу"));

@@ -2,6 +2,11 @@
 
 Формат: [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії: [SemVer](https://semver.org/lang/uk/).
 
+## [Unreleased]
+
+### Змінено
+- В інструкції, яку відкриває програма, більше немає розділу про встановлення. На GitHub він лишився
+
 ## [1.17.2]
 
 ### Додано
