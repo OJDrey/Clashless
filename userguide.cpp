@@ -24,8 +24,11 @@ GuideBrowser::GuideBrowser(QWidget *parent) : QTextBrowser(parent) {
 
 void GuideBrowser::load() {
     QFile file(":/guide/user-guide.md");
-    if (!file.open(QIODevice::ReadOnly)) return;
-    setMarkdown(QString::fromUtf8(file.readAll()));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
+    // Хто читає інструкцію тут, програму вже має, тому розділ про встановлення лишається тільки на GitHub.
+    static const QRegularExpression onlyOnGitHub("<!-- лише на GitHub -->.*?<!-- кінець -->\\n",
+                                                 QRegularExpression::DotMatchesEverythingOption);
+    setMarkdown(QString::fromUtf8(file.readAll()).remove(onlyOnGitHub));
 }
 
 QString GuideBrowser::anchorOf(const QString &heading) {
