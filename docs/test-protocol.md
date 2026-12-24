@@ -1,6 +1,6 @@
 # Протокол тестування
 
-Програма: Clashless. Версія: 1.17.2. Файл тестів: `tests/tst_smartschedule.cpp`.
+Програма: Clashless. Версія: 1.18.0. Файл тестів: `tests/tst_smartschedule.cpp`.
 
 Середовище виконання: Windows 11, MinGW, Qt 6.12.0 (зібрано GCC 15.1), QT_QPA_PLATFORM=windows. Дата запуску: 24.12.2026.
 
