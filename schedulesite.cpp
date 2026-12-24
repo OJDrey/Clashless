@@ -1,8 +1,8 @@
 #include "schedulesite.h"
+#include "exportstyle.h"
 #include "scheduleanalysis.h"
 #include "schedulefilter.h"
 #include "weekcycle.h"
-#include <QColor>
 #include <QMap>
 #include <QSaveFile>
 #include <algorithm>
@@ -12,42 +12,55 @@ const QString kDateFormat = "dd.MM.yyyy";
 
 // Широкий екран показує сітку «пари × дні», вузький - дні один під одним, лише з наявними парами.
 const char kStyle[] = R"(
-:root{color-scheme:light dark;--bg:#fff;--text:#1b1d21;--muted:#5b616b;--line:#d5d9e0;--card:#f3f5f8;--accent:#1565c0}
-@media(prefers-color-scheme:dark){:root{--bg:#17191d;--text:#e8eaed;--muted:#a3a9b4;--line:#3a3f48;--card:#23262c;--accent:#8ab8f5}}
+:root{color-scheme:light dark;--page:#f3f5f9;--bg:#fff;--text:#1b2330;--muted:#5b6470;--line:#d3dae4;--head:#e6ecf5;--today:#d3e3fb;--accent:#1565c0;--tint:16%}
+@media(prefers-color-scheme:dark){:root{--page:#121418;--bg:#1b1e23;--text:#e8eaed;--muted:#a3a9b4;--line:#363b44;--head:#262b33;--today:#2b3f5c;--accent:#8ab8f5;--tint:24%}}
 *{box-sizing:border-box}
-body{margin:0;padding:24px;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,"Segoe UI",Roboto,Arial,sans-serif}
-main{max-width:1280px;margin:0 auto}
-h1{margin:0 0 4px;font-size:26px}
-h2{margin:28px 0 12px;font-size:20px}
+body{margin:0;padding:28px 24px;background:var(--page);color:var(--text);font:16px/1.4 system-ui,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:1320px;margin:0 auto}
+h1{margin:0 0 4px;font-size:28px;line-height:1.2}
+h2{margin:24px 0 12px;font-size:21px}
 p{margin:4px 0;color:var(--muted)}
-#now{color:var(--text);font-weight:600}
+#now{color:var(--accent);font-weight:600}
 label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:20px 0 0;font-weight:600}
 label[hidden],section[hidden]{display:none}
-select{max-width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+select{min-width:160px;max-width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
 select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.grid{display:grid;gap:1px;padding:1px;background:var(--line)}
-.day,.time,.cell{margin:0;padding:8px;background:var(--bg);font-size:14px;overflow-wrap:anywhere}
-.day{font-weight:600;text-align:center}
-.time{color:var(--muted)}
-.time b{display:block;color:var(--text)}
+.grid{display:grid;gap:1px;border:1px solid var(--line);border-radius:10px;overflow:clip;background:var(--line)}
+.day,.time,.cell{margin:0;padding:6px;background:var(--bg);font-size:14px;overflow-wrap:anywhere}
+.day{position:sticky;top:0;z-index:1;padding:10px 6px;background:var(--head);font-size:15px;font-weight:600;text-align:center}
+.day.today{background:var(--today)}
+.time{display:flex;flex-direction:column;justify-content:center;color:var(--muted);font-size:13px;text-align:center}
+.time b{display:block;color:var(--text);font-size:15px}
 .cell .time{display:none}
-.lesson{padding:8px 10px;border-left:4px solid;border-radius:6px;background:var(--card);break-inside:avoid}
+.lesson{padding:7px 10px;border-left:5px solid var(--c);border-radius:6px;background:var(--head);break-inside:avoid}
+@supports(color:color-mix(in srgb,red,blue)){
+.lesson{background:color-mix(in srgb,var(--c) var(--tint),var(--bg))}
+@media screen and (prefers-color-scheme:dark){.lesson{border-left-color:color-mix(in srgb,var(--c) 70%,#fff)}}
+}
 .lesson+.lesson{margin-top:6px}
 .lesson b,.lesson span{display:block}
-.lesson span{color:var(--muted)}
-.lesson .tag{color:var(--accent);font-weight:600}
+.lesson b{font-size:15px;line-height:1.3}
+.lesson .place{font-weight:600}
+.lesson .extra{color:var(--muted);font-size:13px}
+.lesson .tag{color:var(--accent);font-size:13px;font-weight:600}
 footer{margin-top:28px;font-size:14px}
 @media(max-width:760px){
 body{padding:16px}
-.grid{display:block;padding:0;background:none}
+.grid{display:block;border:0;overflow:visible;background:none}
 .corner,.grid>.time,.empty{display:none}
-.day{padding:18px 0 6px;font-size:17px;text-align:left}
+.day{margin:18px 0 8px;padding:8px 12px;border-radius:8px;font-size:16px;text-align:left}
 .day.free{display:none}
-.cell{padding:0 0 10px}
-.cell .time{display:block;padding:0 0 4px}
+.cell{padding:0 0 10px;background:none}
+.cell .time{display:block;padding:0 0 4px;background:none;text-align:left}
 .cell .time b{display:inline;margin-right:6px}
 }
-@media print{label{display:none}}
+@page{size:A4 landscape;margin:10mm}
+@media print{
+:root{color-scheme:light;--page:#fff;--bg:#fff;--text:#1b2330;--muted:#5b6470;--line:#c3ccd8;--head:#e6ecf5;--today:#e6ecf5;--accent:#1565c0;--tint:16%}
+body{padding:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+label{display:none}
+.day{position:static}
+}
 )";
 
 const char kScript[] = R"(
@@ -70,7 +83,10 @@ window.scrollTo(0,0);
 var now=document.getElementById('now'),names=JSON.parse(now.dataset.weeks),d=new Date();
 var today=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5;
 var start=Date.parse(now.dataset.monday)/864e5,end=Date.parse(now.dataset.end)/864e5;
-if(today>=start&&!(today>end))now.textContent='Зараз '+names[Math.floor((today-start)/7)%names.length];
+if(today>=start&&!(today>end)){
+now.textContent='Зараз '+names[Math.floor((today-start)/7)%names.length];
+document.querySelectorAll('.day[data-day="'+d.getDay()+'"]').forEach(function(day){day.classList.add('today')});
+}
 })();
 )";
 
@@ -85,11 +101,11 @@ QString timeHtml(int pair, const QMap<int, BellItem> &bells) {
 }
 
 QString lessonHtml(const ScheduleRecord &r) {
-    const QColor color(r.colorHex);
-    QString html = QString("<div class=\"lesson\" style=\"border-color:%1\">").arg((color.isValid() ? color : QColor("#4CAF50")).name());
-    if (const QString tag = cardTag(r); !tag.isEmpty()) html += "<span class=\"tag\">" + escape(tag) + "</span>";
-    html += "<b>" + escape(r.subjectName) + "</b>";
-    for (const QString &line : recordPlace(r, ViewMode::Group)) html += "<span>" + escape(line) + "</span>";
+    const auto card = ExportStyle::card(r, ViewMode::Group);
+    QString html = "<div class=\"lesson\" style=\"--c:" + ThemePalette::subjectColor(r.colorHex).name() + "\">";
+    if (!card.tag.isEmpty()) html += "<span class=\"tag\">" + escape(card.tag) + "</span>";
+    html += "<b>" + escape(card.title) + "</b><span>" + escape(card.person) + "</span><span class=\"place\">" + escape(card.place) + "</span>";
+    if (!card.extra.isEmpty()) html += "<span class=\"extra\">" + escape(card.extra) + "</span>";
     return html + "</div>";
 }
 
@@ -110,7 +126,7 @@ QString gridHtml(const ScheduleSite::Page &page, const QList<ScheduleRecord> &re
     for (int i = 0; i < pairs.size(); ++i) html += timeHtml(pairs[i], bells).replace("class=\"time\"", "class=\"time\" aria-hidden=\"true\"" + place.arg(1).arg(i + 2));
     for (int day = 1; day <= page.days; ++day) {
         const auto today = lessons.value(day);
-        html += QString("<h3 class=\"day%1\"%2>%3</h3>").arg(today.isEmpty() ? " free" : "", place.arg(day + 1).arg(1), escape(scheduleDayTitle(day, page.saturdays)));
+        html += QString("<h3 class=\"day%1\" data-day=\"%4\"%2>%3</h3>").arg(today.isEmpty() ? " free" : "", place.arg(day + 1).arg(1), escape(scheduleDayTitle(day, page.saturdays)), QString::number(day));
         for (int i = 0; i < pairs.size(); ++i) {
             const auto list = ScheduleAnalyzer::mergeStreams(today.value(pairs[i]));
             html += QString("<div class=\"cell%1\"%2>").arg(list.isEmpty() ? " empty" : "", place.arg(day + 1).arg(i + 2));

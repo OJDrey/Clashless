@@ -1,4 +1,5 @@
 #include "report.h"
+#include "exportstyle.h"
 #include "schedulefilter.h"
 #include "schedulehtml.h"
 #include "tablefile.h"
@@ -17,16 +18,16 @@ QString pairText(int pair, const QList<BellItem> &bells) {
 }
 }
 
-// Чорний колір задано явно, як і в розкладі: інакше темна тема робить текст на папері майже білим.
+// Колір тексту задано явно, як і в розкладі: інакше темна тема робить текст на папері майже білим.
 QString Report::html() const {
     // Не h2: його розмір QTextDocument рахує від шрифту програми, а не з font-size.
-    const QString paragraph = "<p align='center' style='color: #000000; font-size: %1pt; margin-top: 0px; margin-bottom: 8px;'>%2</p>";
+    const QString paragraph = "<p align='center' style='color: " + QString(ExportStyle::Ink) + "; font-size: %1pt; margin-top: 0px; margin-bottom: 8px;'>%2</p>";
     QString html = paragraph.arg(fontSize * 3 / 2).arg("<b>" + escape(title) + "</b>");
     if (!subtitle.isEmpty()) html += paragraph.arg(fontSize).arg(escape(subtitle));
 
     // Рядок у thead повторюється на кожній сторінці.
-    html += QString("<table style='color: #000000; font-size: %1pt; border-collapse: collapse; margin-top: 8px;' border='1' cellspacing='0' cellpadding='4' width='100%'><thead><tr>").arg(fontSize);
-    for (const QString &header : headers) html += "<th bgcolor='#E0E0E0'>" + escape(header) + "</th>";
+    html += QString("<table style='color: %2; font-size: %1pt; border-collapse: collapse; border-color: %3; border-style: solid; margin-top: 8px;' border='1' cellspacing='0' cellpadding='4' width='100%'><thead><tr>").arg(fontSize).arg(ExportStyle::Ink, ExportStyle::Line);
+    for (const QString &header : headers) html += "<th bgcolor='" + QString(ExportStyle::HeaderFill) + "'>" + escape(header) + "</th>";
     html += "</tr></thead><tbody>";
     for (const auto &row : rows) {
         html += "<tr>";
@@ -36,13 +37,13 @@ QString Report::html() const {
         html += "</tr>";
     }
     html += "</tbody></table>";
-    if (!note.isEmpty()) html += QString("<p style='color: #000000; font-size: %1pt;'>%2</p>").arg(fontSize).arg(escape(note));
+    if (!note.isEmpty()) html += QString("<p style='color: %2; font-size: %1pt;'>%3</p>").arg(fontSize).arg(ExportStyle::Muted, escape(note));
     return html;
 }
 
 bool Report::save(const QString &path, QString &error) const {
     if (path.endsWith(".pdf", Qt::CaseInsensitive)) {
-        if (ScheduleHtml::savePdf({html()}, path, minScale())) return true;
+        if (ScheduleHtml::savePdf({html()}, path, minScale(), 1)) return true;
         error = "не вдалося створити PDF-файл.";
         return false;
     }

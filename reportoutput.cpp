@@ -8,21 +8,21 @@
 #include <QPrinter>
 #include <QPushButton>
 
-void ReportOutput::preview(QWidget *parent, const QStringList &pages, qreal minScale) {
+void ReportOutput::preview(QWidget *parent, const QStringList &pages, qreal minScale, qreal maxScale) {
     QPrinter printer(QPrinter::HighResolution);
     printer.setPageOrientation(QPageLayout::Landscape);
     printer.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout::Millimeter);
 
     QPrintPreviewDialog dialog(&printer, parent);
     dialog.resize(1000, 700);
-    QObject::connect(&dialog, &QPrintPreviewDialog::paintRequested, &dialog, [&pages, minScale](QPrinter *p) {
-        ScheduleHtml::print(pages, p, minScale);
+    QObject::connect(&dialog, &QPrintPreviewDialog::paintRequested, &dialog, [&pages, minScale, maxScale](QPrinter *p) {
+        ScheduleHtml::print(pages, p, minScale, maxScale);
     });
     dialog.exec();
 }
 
 void ReportOutput::print(QWidget *parent, const Report &report) {
-    preview(parent, {report.html()}, report.minScale());
+    preview(parent, {report.html()}, report.minScale(), 1);
 }
 
 void ReportOutput::save(QWidget *parent, const Report &report) {

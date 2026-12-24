@@ -33,11 +33,6 @@ public:
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 };
 
-struct CellColors {
-    QColor background;
-    QColor foreground;
-};
-
 class ScheduleGrid : public QTableWidget {
     Q_OBJECT
 
@@ -56,11 +51,9 @@ public:
 
     int windowsCount() const { return m_windowsCount; }
     int pairNumberAt(int row) const;
-    QString pairHeaderAt(int row) const { return m_pairHeaders.value(row); }
     QVariantList recordIdsAt(int row, int column) const;
     QStringList recordLabelsAt(int row, int column) const;
     int recordIdAt(const QPoint &pos) const { return cardAt(pos).recordId; }  // заняття під мишею; 0, якщо там порожньо
-    CellColors exportColorsAt(int row, int column) const;
 
     // Дозволяє перетягувати пари мишею.
     void setMovable(bool movable) { m_movable = movable; }

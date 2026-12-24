@@ -86,6 +86,7 @@ qt_add_executable(Clashless
     filterbar.h filterbar.cpp
     namecombo.h
     schedulehtml.h schedulehtml.cpp
+    schedulexlsx.h schedulexlsx.cpp exportstyle.h
     namelookup.h
     groupchecklist.h
     groupsubjectsdialog.h groupsubjectsdialog.cpp
@@ -189,6 +190,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         studycalendar.h studycalendar.cpp
         icalendar.h icalendar.cpp
         schedulehtml.h schedulehtml.cpp
+        schedulexlsx.h schedulexlsx.cpp exportstyle.h
         report.h report.cpp
         schedulesite.h schedulesite.cpp
         schedulegrid.h schedulegrid.cpp
