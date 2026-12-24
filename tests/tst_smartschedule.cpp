@@ -26,6 +26,7 @@
 #include "schedulegrid.h"
 #include "report.h"
 #include "schedulehtml.h"
+#include "schedulexlsx.h"
 #include "schedulesite.h"
 #include "icalendar.h"
 #include "studycalendar.h"
@@ -75,6 +76,11 @@ class TstSmartSchedule : public QObject {
             }
         }
         return ScheduleHtml::page("Розклад групи КІ-106", "Усі тижні", bells, records, ViewMode::Group);
+    }
+
+    static QByteArray sheetXml(const QString &path, int number) {
+        QXlsx::ZipReader reader(path);
+        return reader.fileData(QString("xl/worksheets/sheet%1.xml").arg(number));
     }
 
     // Кількість сторінок у збереженому PDF, -1, якщо файл не створено.
@@ -1829,7 +1835,8 @@ private slots:
         }
         QVERIFY(ScheduleAnalyzer::findConflicts(records, bells).isEmpty());
         const QString html = ScheduleHtml::page("Розклад групи КІ-106", "Усі тижні", bells, records, ViewMode::Group);
-        QCOMPARE(html.count("1 підгр]"), 50);
+        QCOMPARE(html.count("1 підгр."), 50);
+        QVERIFY(html.contains(QString("чис. ") + QChar(0x00B7) + " 1 підгр.") && html.contains("Чис. - 1-й тиждень"));
         QCOMPARE(pdfPages({html}), 1);
     }
     void T93_fiveDayDatabaseAcceptsSaturday() {
@@ -3850,6 +3857,7 @@ private slots:
         QVERIFY(page.contains("Понеділок, 14.09") && page.contains("перенесено на 5 пару") && page.contains("Свято"));
         QCOMPARE(page.count("<s>"), 1);
         QCOMPARE(page.count("bgcolor='#eeeeee'"), 1);
+        QVERIFY(!page.contains("Чис. -"));
         grid.setWeek(QDate());
         QVERIFY(!grid.horizontalHeaderItem(0)->text().contains("14.09"));
     }
@@ -4026,6 +4034,71 @@ private slots:
         guide.verticalScrollBar()->setValue(0);
         QTest::mouseClick(guide.viewport(), Qt::LeftButton, {}, guide.cursorRect(link).center() - QPoint(5, 0));
         QCOMPARE(guide.verticalScrollBar()->value(), position);
+    }
+
+    void T139_scheduleInExcel() {
+        QString err;
+        ScheduleRecord stream = rec(1, 1, 1, 1, 1), odd = rec(1, 2, 2, 2, 1, 1), even = rec(1, 3, 3, 2, 1, 2), formula = rec(1, 1, 1, 3, 2), many = rec(1, 1, 1, 6, 2);
+        for (auto *r : {&stream, &odd, &even, &formula, &many}) {
+            r->subjectName = "Бази даних"; r->teacherName = "Геник М. С."; r->roomNumber = "204"; r->groupName = "КІ-106"; r->groupNames = QStringList{"КІ-106"}; r->colorHex = "#2196F3";
+        }
+        stream.groupNames = QStringList{"КІ-106", "КН-223"};
+        formula.subjectName = "=1+1";
+        ScheduleXlsx::Book book;
+        book.bells = db.getBellSchedule();
+        book.days = 6;
+        book.saturdays = {QDate(2026, 9, 15), QDate(2026, 11, 29)};
+        const QList<ScheduleRecord> records = {stream, odd, even, formula, many};
+        // Назви аркушів, які Excel не приймає: заборонені знаки, повтори, зайві назви «Дані», понад 31 знак.
+        const QString longName = QString("Г").repeated(40);
+        for (const QString &name : {QString("КІ/106"), QString("кі:106"), QString("дані"), longName, longName}) book.sheets << ScheduleXlsx::Sheet{name, "=Група", "Усі тижні", records};
+        book.data = ScheduleImporter::toRows(records);
+        book.filter.teacherId = 2;
+        const QString path = m_dir.filePath("schedule.xlsx");
+        QVERIFY2(ScheduleXlsx::save(book, path, err), qPrintable(err));
+
+        QXlsx::Document doc(path);
+        QVERIFY(doc.load());
+        const QString cut = longName.left(31);
+        QCOMPARE(doc.sheetNames(), QStringList({"КІ_106", "кі_106 (2)", "дані (2)", cut, cut.left(27) + " (2)", "Дані"}));
+        QVERIFY(doc.selectSheet("КІ_106"));
+        const auto text = [&doc](int row, int column) { return doc.read(row, column).toString().replace(QChar(QChar::Nbsp), QChar(' ')); };
+        QCOMPARE(text(1, 1), QString("=Група"));
+        QCOMPARE(text(3, 7), QString("Субота (15.09 - 29.11)"));
+        QCOMPARE(text(4, 2), QString("Бази даних\nГеник М. С.\nауд. 204\nПотік: КІ-106, КН-223"));
+        // Чисельник і знаменник у різних рядках, решта клітинок пари об'єднані на обидва.
+        QVERIFY(text(4, 3).startsWith("чис.\n") && text(5, 3).startsWith("знам.\n"));
+        QVERIFY(doc.currentWorksheet()->mergedCells().contains(QXlsx::CellRange("B4:B5")));
+        QVERIFY(text(6, 1).startsWith("2 пара") && text(6, 4).startsWith("=1+1\n"));
+        QVERIFY(!doc.cellAt(6, 4)->hasFormula());
+        // Пара, яка не підходить до фільтра, сіра, інша має відтінок предмета.
+        const auto fill = [&doc](int row, int column) { return doc.cellAt(row, column)->format().patternBackgroundColor().name(); };
+        QCOMPARE(fill(4, 2), QString("#eeeeee"));
+        QCOMPARE(fill(4, 3), ThemePalette::mix(Qt::white, QColor("#2196F3"), 0.18).name());
+
+        // Файл імпортується назад, а розклад друкується на одному аркуші A4.
+        QCOMPARE(TableFile::readSheet(path, "Дані", err), book.data);
+        const QByteArray grid = sheetXml(path, 1), list = sheetXml(path, 6);
+        QVERIFY(grid.contains("fitToHeight=\"1\" orientation=\"landscape\"") && grid.contains("topLeftCell=\"B4\"") && grid.contains("state=\"frozen\""));
+        QVERIFY(list.contains("fitToHeight=\"0\"") && list.contains("<autoFilter ref=\"A1:I6\"/>"));
+        QVERIFY(list.indexOf("<sheetPr>") < list.indexOf("<dimension") && list.indexOf("</sheetData>") < list.indexOf("<autoFilter") && list.indexOf("<autoFilter") < list.indexOf("<pageMargins"));
+
+        // Високий розклад краще вміщається на книжкову сторінку.
+        book.sheets = {{"Щільний", "Щільний", "", {}}};
+        for (int pair = 1; pair <= 5; ++pair) {
+            for (int week = 1; week <= 4; ++week) {
+                book.sheets[0].records << rec(1, week, week, 1, pair, week);
+                book.sheets[0].records.last().subjectName = "Об'єктно-орієнтоване програмування та проєктування";
+            }
+        }
+        QVERIFY2(ScheduleXlsx::save(book, path, err), qPrintable(err));
+        QVERIFY(sheetXml(path, 1).contains("orientation=\"portrait\""));
+        // Назва займає три рядки, бо переноситься за словами; разом із тижнем, викладачем і аудиторією їх шість.
+        QXlsx::Document dense(path);
+        QVERIFY(dense.selectSheet("Щільний"));
+        QVERIFY2(dense.rowHeight(4) >= 96, qPrintable(QString::number(dense.rowHeight(4))));
+        QVERIFY(!ScheduleXlsx::save(book, m_dir.filePath("немає/розклад.xlsx"), err));
+        QVERIFY(!err.isEmpty());
     }
 };
 

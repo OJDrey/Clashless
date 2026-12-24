@@ -16,10 +16,9 @@ namespace {
 constexpr int IdsRole = Qt::UserRole;
 constexpr int LabelsRole = Qt::UserRole + 1;
 constexpr int StateRole = Qt::UserRole + 2;
-constexpr int ColorRole = Qt::UserRole + 3;
 constexpr int CardsRole = Qt::UserRole + 4;
 
-enum CellState { LessonCell, SeveralLessonsCell, FilteredOutCell };
+enum CellState { LessonCell, FilteredOutCell };
 }
 
 namespace {
@@ -27,16 +26,11 @@ constexpr int CellMargin = 3;
 constexpr int CardGap = 3;
 constexpr int CardPadding = 3;
 
-QColor subjectColor(const QString &hex) {
-    const QColor color(hex);
-    return color.isValid() ? color : QColor("#4CAF50");
-}
-
 // data: колір предмета, тиждень і підгрупа, назва, два рядки «хто й де», найкоротше місце, чи закріплено пару, чи не буде її цього дня.
 // Скільки рядків показати, залежить від висоти картки: назва, далі хто веде й де. Повний текст є в підказці.
 void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bool muted) {
     const QPalette palette = QApplication::palette();
-    const QColor subject = subjectColor(data.value(0));
+    const QColor subject = ThemePalette::subjectColor(data.value(0));
     const QString tag = data.value(1);
     const QString dot = QString(" ") + QChar(0x00B7) + " ";
 
@@ -285,8 +279,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
         }
 
         auto *item = new QTableWidgetItem(lines.join(separator));
-        item->setData(StateRole, !anyMatch ? FilteredOutCell : list.size() > 1 ? SeveralLessonsCell : LessonCell);
-        item->setData(ColorRole, list.first().colorHex);
+        item->setData(StateRole, !anyMatch ? FilteredOutCell : LessonCell);
         item->setData(IdsRole, ids);
         item->setData(LabelsRole, labels);
         item->setData(CardsRole, cards);
@@ -321,24 +314,6 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
     }
     verticalHeader()->setMinimumSectionSize(LessonDelegate::cellHeight(fontMetrics(), mostLessons));
     viewport()->update();
-}
-
-namespace {
-CellColors lessonColors(const QTableWidgetItem *item) {
-    const QColor background = subjectColor(item->data(ColorRole).toString());
-    return {background, background.lightness() < 128 ? QColor(Qt::white) : QColor(Qt::black)};
-}
-}
-
-// Файл не повинен залежати від теми програми, тому для нього кольори сталі.
-CellColors ScheduleGrid::exportColorsAt(int row, int column) const {
-    const auto *cell = item(row, column);
-    if (!cell) return {};
-    switch (cell->data(StateRole).toInt()) {
-    case FilteredOutCell: return {QColor("#CFD8DC"), QColor("#78909C")};
-    case SeveralLessonsCell: return {QColor("#E3F2FD"), QColor(Qt::black)};
-    default: return lessonColors(cell);
-    }
 }
 
 int ScheduleGrid::pairNumberAt(int row) const {

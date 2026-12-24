@@ -6,6 +6,7 @@
 #include "tablefile.h"
 #include "reportoutput.h"
 #include "schedulehtml.h"
+#include "schedulexlsx.h"
 #include "schedulesitedialog.h"
 #include "scheduleimporter.h"
 #include "importscheduledialog.h"
@@ -104,74 +105,15 @@ QList<ScheduleRecord> MainWindow::recordsForImport() const {
 }
 
 bool MainWindow::saveScheduleXlsx(const QString &path, const QList<QStringList> &dataRows, QString &error) const {
-    const ViewMode mode = currentMode();
-    const int days = m_grid->columnCount();
-    QXlsx::Document doc;
-    const QString defaultSheet = doc.sheetNames().value(0);
-    doc.addSheet("Розклад");
-
-    QXlsx::Format titleFormat;
-    titleFormat.setFontBold(true);
-    titleFormat.setFontSize(14);
-    titleFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-
-    const QString title = QString("%1 %2 (%3)").arg(viewModeTitle(mode), m_entityCombo->currentText(), weekFilterTitle());
-    TableFile::writeText(doc, 1, 1, title, titleFormat);
-    doc.mergeCells(QXlsx::CellRange(1, 1, 1, days + 1), titleFormat);
-
-    QXlsx::Format headerFormat;
-    headerFormat.setFontBold(true);
-    headerFormat.setTextWrap(true);
-    headerFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-    headerFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
-    headerFormat.setBorderStyle(QXlsx::Format::BorderThin);
-    headerFormat.setFillPattern(QXlsx::Format::PatternSolid);
-    headerFormat.setPatternBackgroundColor(QColor("#BBDEFB"));
-
-    doc.write(3, 1, QString("Пара / час"), headerFormat);
-    for (int c = 0; c < days; ++c) {
-        doc.write(3, c + 2, scheduleDayTitle(c + 1, m_saturdays), headerFormat);
-    }
-
-    for (int r = 0; r < m_grid->rowCount(); ++r) {
-        const int excelRow = r + 4;
-        doc.write(excelRow, 1, m_grid->pairHeaderAt(r), headerFormat);
-        int lines = 1;
-
-        for (int c = 0; c < days; ++c) {
-            QXlsx::Format cellFormat;
-            cellFormat.setTextWrap(true);
-            cellFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-            cellFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
-            cellFormat.setBorderStyle(QXlsx::Format::BorderThin);
-
-            QString text;
-            if (const auto *item = m_grid->item(r, c)) {
-                text = item->text();
-                cellFormat.setFillPattern(QXlsx::Format::PatternSolid);
-                const CellColors colors = m_grid->exportColorsAt(r, c);
-                cellFormat.setPatternBackgroundColor(colors.background);
-                cellFormat.setFontColor(colors.foreground);
-            }
-            TableFile::writeText(doc, excelRow, c + 2, text, cellFormat);
-
-            // У стовпчик уміщається близько 30 літер, довший текст переноситься.
-            int cellLines = 0;
-            for (const QString &line : text.split(kNewLine)) cellLines += 1 + static_cast<int>(line.size()) / 30;
-            lines = qMax(lines, cellLines);
-        }
-        doc.setRowHeight(excelRow, qBound(64, 16 * lines, 400));
-    }
-
-    doc.setColumnWidth(1, 14);
-    doc.setColumnWidth(2, days + 1, 34);
-
-    doc.addSheet("Дані");
-    TableFile::writeRows(doc, dataRows);
-    doc.deleteSheet(defaultSheet);
-    doc.selectSheet("Розклад");
-
-    return TableFile::saveDocument(doc, path, error);
+    ScheduleXlsx::Book book;
+    book.sheets = {{"Розклад", viewModeTitle(currentMode()) + " " + m_entityCombo->currentText(), weekFilterTitle(), m_records}};
+    book.bells = m_bells;
+    book.days = m_days;
+    book.saturdays = m_saturdays;
+    book.mode = currentMode();
+    book.filter = m_filterBar->filter();
+    book.data = dataRows;
+    return ScheduleXlsx::save(book, path, error);
 }
 
 void MainWindow::onExportTable() {
@@ -203,7 +145,17 @@ void MainWindow::onExportTable() {
 
 void MainWindow::onExportAllData() {
     DatabaseManager::instance().clearReadError();
-    const auto records = DatabaseManager::instance().getAllScheduleRecords();
+    auto &db = DatabaseManager::instance();
+    const auto records = db.getAllScheduleRecords();
+    ScheduleXlsx::Book book;
+    book.bells = db.getBellSchedule();
+    book.days = db.studyDays();
+    book.saturdays = db.saturdayPeriod();
+    book.data = ScheduleImporter::toRows(records);
+    for (const auto &g : db.getGroups()) {
+        const auto lessons = db.getScheduleForGroup(g.id);
+        if (!lessons.isEmpty()) book.sheets << ScheduleXlsx::Sheet{g.name, viewModeTitle(ViewMode::Group) + " " + g.name, "Усі тижні (повний розклад)", lessons};
+    }
     if (!readSucceeded()) return;
     if (records.isEmpty()) {
         Messages::information(this, "Експорт", "Розклад порожній, експортувати нічого.");
@@ -211,13 +163,12 @@ void MainWindow::onExportAllData() {
     }
 
     QString selectedFilter;
-    QString path = FileDialogs::saveFile(this, "Експорт розкладу всіх груп", "Розклад_всіх_груп.xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
+    QString path = FileDialogs::saveFile(this, "Експорт розкладів усіх груп", "Розклади_всіх_груп.xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
 
     QString error;
-    const TableFile::Sheet sheet{"Дані", ScheduleImporter::toRows(records)};
-    if (TableFile::writeSheets(path, {sheet}, error)) {
+    if (TableFile::isXlsx(path) ? ScheduleXlsx::save(book, path, error) : Csv::write(path, book.data, error)) {
         Messages::information(this, "Експорт", QString("Збережено пар: %1.").arg(records.size()));
     } else {
         Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);

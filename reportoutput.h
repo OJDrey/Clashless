@@ -7,7 +7,7 @@
 #include "schedulehtml.h"
 
 namespace ReportOutput {
-void preview(QWidget *parent, const QStringList &pages, qreal minScale = ScheduleHtml::MinScale);
+void preview(QWidget *parent, const QStringList &pages, qreal minScale = ScheduleHtml::MinScale, qreal maxScale = ScheduleHtml::MaxScale);
 void print(QWidget *parent, const Report &report);
 void save(QWidget *parent, const Report &report);  // PDF, Excel або CSV
 }

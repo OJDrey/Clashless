@@ -100,6 +100,11 @@ inline QColor secondaryText(const QPalette &palette) {
     return surfaceStep(palette, 0.90);
 }
 
+inline QColor subjectColor(const QString &hex) {
+    const QColor color(hex);
+    return color.isValid() ? color : QColor("#4CAF50");
+}
+
 // Тло картки заняття: колір предмета, приглушений тлом теми, щоб текст завжди читався.
 inline QColor cardColor(const QPalette &palette, const QColor &subject) {
     return mix(palette.color(QPalette::Base), subject, isDark(palette) ? 0.20 : 0.18);

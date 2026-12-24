@@ -9,12 +9,15 @@
 #include <QSaveFile>
 #include <QSet>
 #include "csvutils.h"
+#include "exportstyle.h"
 #include "xlsxdocument.h"
 #include "xlsxformat.h"
 #include "xlsxcell.h"
 #include "xlsxcelllocation.h"
 #include "xlsxcellrange.h"
 #include "xlsxworksheet.h"
+#include "xlsxzipreader_p.h"
+#include "xlsxzipwriter_p.h"
 
 namespace TableFile {
 
@@ -42,11 +45,72 @@ inline QString safeFileName(QString name) {
     return name;
 }
 
-// Document::saveAs(path) у разі збою лишає обрізаний файл, тому записуємо через QSaveFile.
-inline bool saveDocument(const QXlsx::Document &doc, const QString &path, QString &error) {
+// Те, чого не вміє QXlsx: закріплені заголовки, фільтр і друк на A4 за шириною сторінки.
+struct SheetLayout {
+    int frozenRows = 0;
+    int frozenColumns = 0;
+    bool onePage = false;  // увесь аркуш на одній сторінці
+    bool portrait = false;
+    QString filter;        // діапазон із кнопками фільтра, наприклад A1:H20
+};
+
+inline SheetLayout listLayout(const QList<QStringList> &rows) {
+    SheetLayout layout;
+    if (rows.isEmpty() || rows.first().isEmpty()) return layout;
+    layout.frozenRows = 1;
+    layout.filter = QXlsx::CellRange(1, 1, static_cast<int>(rows.size()), static_cast<int>(rows.first().size())).toString();
+    return layout;
+}
+
+// Порядок елементів у файлі заданий стандартом: за іншого Excel пропонує «відновити» книгу.
+inline QByteArray withLayout(QByteArray xml, const SheetLayout &layout) {
+    const auto insertBefore = [&xml](const char *place, const QByteArray &text) {
+        const qsizetype at = xml.indexOf(place);
+        if (at >= 0) xml.insert(at, text);
+    };
+    insertBefore("<dimension", "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>");
+    if (layout.frozenRows > 0) {
+        const QByteArray corner = QXlsx::CellReference(layout.frozenRows + 1, layout.frozenColumns + 1).toString().toLatin1();
+        const QByteArray pane = layout.frozenColumns > 0 ? "bottomRight" : "bottomLeft";
+        const QByteArray split = layout.frozenColumns > 0 ? "xSplit=\"" + QByteArray::number(layout.frozenColumns) + "\" " : QByteArray();
+        xml.replace("workbookViewId=\"0\"/>", "workbookViewId=\"0\"><pane " + split + "ySplit=\"" + QByteArray::number(layout.frozenRows) + "\" topLeftCell=\"" + corner
+                                                  + "\" activePane=\"" + pane + "\" state=\"frozen\"/><selection pane=\"" + pane + "\" activeCell=\"" + corner
+                                                  + "\" sqref=\"" + corner + "\"/></sheetView>");
+    }
+    if (!layout.filter.isEmpty()) xml.replace("</sheetData>", "</sheetData><autoFilter ref=\"" + layout.filter.toLatin1() + "\"/>");
+    insertBefore("</worksheet>", "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.4\" bottom=\"0.4\" header=\"0.2\" footer=\"0.2\"/>"
+                                 "<pageSetup paperSize=\"9\" fitToHeight=\"" + QByteArray(layout.onePage ? "1" : "0") + "\" orientation=\"" + (layout.portrait ? "portrait" : "landscape") + "\"/>");
+    return xml;
+}
+
+inline QByteArray withLayouts(QByteArray book, const QList<SheetLayout> &layouts) {
+    QBuffer source(&book);
+    if (!source.open(QIODevice::ReadOnly)) return {};
+    const QXlsx::ZipReader reader(&source);
+
+    QByteArray result;
+    QBuffer target(&result);
+    if (!target.open(QIODevice::WriteOnly)) return {};
+    QXlsx::ZipWriter writer(&target);
+    for (const QString &file : reader.filePaths()) {
+        QByteArray data = reader.fileData(file);
+        for (qsizetype i = 0; i < layouts.size(); ++i) {
+            if (file == QString("xl/worksheets/sheet%1.xml").arg(i + 1)) data = withLayout(data, layouts[i]);
+        }
+        writer.addFile(file, data);
+    }
+    writer.close();
+    return writer.error() ? QByteArray() : result;
+}
+
+// Document::saveAs(path) у разі збою лишає обрізаний файл, тому записуємо через QSaveFile. Вигляд задають у порядку аркушів.
+inline bool saveDocument(const QXlsx::Document &doc, const QString &path, QString &error, const QList<SheetLayout> &layouts = {}) {
     QByteArray data;
     QBuffer buffer(&data);
-    if (!buffer.open(QIODevice::WriteOnly) || !doc.saveAs(&buffer) || data.isEmpty()) {
+    const bool written = buffer.open(QIODevice::WriteOnly) && doc.saveAs(&buffer);
+    buffer.close();
+    if (written && !layouts.isEmpty()) data = withLayouts(data, layouts);
+    if (!written || data.isEmpty()) {
         error = "не вдалося сформувати файл Excel.";
         return false;
     }
@@ -140,11 +204,15 @@ inline void writeText(QXlsx::Document &doc, int row, int column, const QString &
 }
 
 inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows, const QSet<int> &decimals = {}) {
-    QXlsx::Format headerFormat;
+    QXlsx::Format cellFormat;
+    cellFormat.setTextWrap(true);
+    cellFormat.setVerticalAlignment(QXlsx::Format::AlignTop);
+    cellFormat.setBorderStyle(QXlsx::Format::BorderThin);
+    cellFormat.setBorderColor(QColor(ExportStyle::Line));
+    QXlsx::Format headerFormat = cellFormat;
     headerFormat.setFontBold(true);
-    headerFormat.setBorderStyle(QXlsx::Format::BorderThin);
     headerFormat.setFillPattern(QXlsx::Format::PatternSolid);
-    headerFormat.setPatternBackgroundColor(QColor("#BBDEFB"));
+    headerFormat.setPatternBackgroundColor(QColor(ExportStyle::HeaderFill));
 
     QList<int> widths;
     for (int r = 0; r < rows.size(); ++r) {
@@ -153,7 +221,7 @@ inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows, cons
 
             bool isNumber = false;
             const int number = text.toInt(&isNumber);
-            const QXlsx::Format format = r == 0 ? headerFormat : QXlsx::Format();
+            const QXlsx::Format &format = r == 0 ? headerFormat : cellFormat;
 
             bool isDecimal = false;
             const double decimal = r > 0 && decimals.contains(c) ? text.toDouble(&isDecimal) : 0;
@@ -169,7 +237,7 @@ inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows, cons
             }
 
             while (widths.size() <= c) widths << 10;
-            widths[c] = qBound(10, qMax(widths[c], static_cast<int>(text.size()) + 2), 60);
+            widths[c] = qBound(10, qMax(widths[c], static_cast<int>(text.size()) + (r == 0 ? 5 : 4)), 60);
         }
     }
 
@@ -196,14 +264,16 @@ inline bool writeSheets(const QString &path, const QList<Sheet> &sheets, QString
 
     QXlsx::Document doc;
     const QString defaultSheet = doc.sheetNames().value(0);
+    QList<SheetLayout> layouts;
     for (const auto &sheet : sheets) {
         doc.addSheet(sheet.name);
         writeRows(doc, sheet.rows, sheet.decimals);
+        layouts << listLayout(sheet.rows);
     }
     doc.deleteSheet(defaultSheet);
     doc.selectSheet(sheets.first().name);
 
-    return saveDocument(doc, path, error);
+    return saveDocument(doc, path, error, layouts);
 }
 
 inline bool write(const QString &path, const QList<QStringList> &rows, QString &error) {
