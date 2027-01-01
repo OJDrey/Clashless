@@ -3,6 +3,7 @@
 #include <QSqlQuery>
 #include <QSqlRecord>
 #include <QSignalSpy>
+#include <QXmlStreamReader>
 #include <QElapsedTimer>
 #include <QThread>
 #include <memory>
@@ -18,6 +19,7 @@
 #include <private/qzipwriter_p.h>
 #include "autobackup.h"
 #include "databasemanager.h"
+#include "language.h"
 #include "filedialogs.h"
 #include "scheduleimporter.h"
 #include "scheduleanalysis.h"
@@ -50,6 +52,13 @@ class TstSmartSchedule : public QObject {
         r.dayOfWeek = day; r.pairNumber = pair; r.weekType = week;
         return r;
     }
+    // Повертає українську, навіть коли перевірка не пройшла й тест перервано.
+    struct UkrainianAgain {
+        ~UkrainianAgain() { Lang::use("uk"); }
+    };
+    static QRegularExpression ukrainianLetter() { return QRegularExpression("[\\x{0400}-\\x{04FF}«»]"); }
+    static bool hasUkrainian(const QString &text) { return text.contains(ukrainianLetter()); }
+
     int count(const QString &sql) {
         QSqlQuery q(QSqlDatabase::database());
         q.exec(sql);
@@ -4099,6 +4108,182 @@ private slots:
         QVERIFY2(dense.rowHeight(4) >= 96, qPrintable(QString::number(dense.rowHeight(4))));
         QVERIFY(!ScheduleXlsx::save(book, m_dir.filePath("немає/розклад.xlsx"), err));
         QVERIFY(!err.isEmpty());
+    }
+
+    // Переклад готовий до випуску: є кожен рядок коду, збігаються %1, %2, і ніде не лишилося української.
+    void T140_translationIsComplete() {
+        QFile file(QString(SOURCE_DIR) + "/translations/clashless_en.ts");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        static const QRegularExpression placeholder("%\\d"), ukrainian("[\\x{0400}-\\x{04FF}«»]");
+        const auto placeholders = [](const QString &text) {
+            QStringList found;
+            for (auto it = placeholder.globalMatch(text); it.hasNext();) found << it.next().captured();
+            found.sort();
+            return found;
+        };
+        QStringList sources;
+        QXmlStreamReader xml(&file);
+        while (!xml.atEnd()) {
+            if (xml.readNext() != QXmlStreamReader::StartElement) continue;
+            if (xml.name() == QLatin1String("source")) {
+                sources << xml.readElementText();
+            } else if (xml.name() == QLatin1String("translation")) {
+                QVERIFY2(!xml.attributes().hasAttribute("type"), qPrintable(sources.last()));
+                const QString text = xml.readElementText();
+                QVERIFY2(!text.isEmpty() && placeholders(text) == placeholders(sources.last()), qPrintable(sources.last()));
+                QVERIFY2(!text.contains(ukrainian) || text == "Language (Мова)", qPrintable(text));
+            }
+        }
+        QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
+
+        // Новий рядок коду, для якого не запустили update_translations.
+        static const QRegularExpression call("Lang::tr\\(\"((?:[^\"\\\\]|\\\\.)*)\"");
+        int calls = 0;
+        const QDir dir(SOURCE_DIR);
+        for (const QString &name : dir.entryList({"*.cpp", "*.h"}, QDir::Files)) {
+            const QString code = QString::fromUtf8(readAll(dir.filePath(name)));
+            for (auto it = call.globalMatch(code); it.hasNext(); ++calls) {
+                const QString text = it.next().captured(1).replace("\\n", "\n").replace("\\\"", "\"");
+                // Довгий рядок поділено в коді на частини, тому тут може бути лише його початок.
+                const bool known = std::any_of(sources.cbegin(), sources.cend(), [&text](const QString &source) { return source.startsWith(text); });
+                QVERIFY2(known, qPrintable(name + ": " + text));
+            }
+        }
+        QVERIFY2(calls > 800, qPrintable(QString::number(calls)));
+    }
+
+    void T141_languageForStart() {
+        const QLocale ukrainian(QLocale::Ukrainian, QLocale::Ukraine), british(QLocale::English, QLocale::UnitedKingdom);
+        QCOMPARE(Lang::initial("", false, british), QString("en"));
+        QCOMPARE(Lang::initial("", false, ukrainian), QString("uk"));
+        QCOMPARE(Lang::initial("", false, QLocale(QLocale::English, QLocale::Ukraine)), QString("uk"));
+        // Після оновлення з версії, де була лише українська, мова не змінюється сама.
+        QCOMPARE(Lang::initial("", true, british), QString("uk"));
+        QCOMPARE(Lang::initial("en", true, ukrainian), QString("en"));
+        QCOMPARE(Lang::initial("uk", false, british), QString("uk"));
+        QCOMPARE(Lang::initial("xx", false, british), QString("en"));
+
+        const UkrainianAgain restore;
+        QCOMPARE(Lang::tr("Понеділок"), QString("Понеділок"));
+        Lang::use("en");
+        QCOMPARE(Lang::tr("Понеділок"), QString("Monday"));
+        QCOMPARE(QLocale().dayName(1), QString("Monday"));
+        // Нова база отримує зразки даних вибраною мовою.
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_dir.filePath("english.db")));
+        for (const auto &group : db.getGroups()) QVERIFY2(!hasUkrainian(group.name), qPrintable(group.name));
+        for (const auto &subject : db.getSubjects()) QVERIFY2(!hasUkrainian(subject.name), qPrintable(subject.name));
+        for (const auto &teacher : db.getTeachers()) QVERIFY2(!hasUkrainian(teacher.name + teacher.department), qPrintable(teacher.name));
+        Lang::use("uk");
+        QCOMPARE(Lang::tr("Понеділок"), QString("Понеділок"));
+    }
+
+    // Файл, збережений однією мовою, імпортується, коли вибрано іншу.
+    void T142_filesMoveBetweenLanguages() {
+        const UkrainianAgain restore;
+        QString err;
+        QList<ScheduleRecord> lessons;
+        for (int day = 1; day <= 6; ++day) lessons << rec(1, 1, 1, day, 1, day % 5);
+        lessons[1].subgroup = 2;
+        lessons[2].pinned = true;
+        for (auto &r : lessons) {
+            r.groupName = "G-1"; r.groupNames = QStringList{"G-1"}; r.subjectName = "S"; r.teacherName = "T"; r.roomNumber = "R";
+        }
+        PlanItem item;
+        item.groupIds = {1, 2}; item.groupNames = QStringList{"КІ-106", "КН-223"}; item.subjectName = "Бази даних"; item.teacherName = "Геник М. С.";
+        item.pairsPerTwoWeeks = 3; item.subgroup = 1;
+
+        for (const auto &[from, to] : {std::pair("uk", "en"), std::pair("en", "uk"), std::pair("en", "en")}) {
+            Lang::use(from);
+            ScheduleXlsx::Book book;
+            book.bells = db.getBellSchedule();
+            book.sheets << ScheduleXlsx::Sheet{"Data", "G-1", "", lessons} << ScheduleXlsx::Sheet{"Дані", "G-2", "", lessons};
+            book.data = ScheduleImporter::toRows(lessons);
+            const QString path = m_dir.filePath(QString("from-%1.xlsx").arg(from)), plan = m_dir.filePath(QString("plan-%1.csv").arg(from));
+            QVERIFY2(ScheduleXlsx::save(book, path, err), qPrintable(err));
+            QVERIFY2(TableFile::write(plan, Curriculum::toRows({item}), err), qPrintable(err));
+
+            Lang::use(to);
+            const auto rows = ScheduleImporter::parse(TableFile::readSheet(path, "Дані", err));
+            QCOMPARE(rows.size(), lessons.size());
+            for (int i = 0; i < rows.size(); ++i) {
+                QVERIFY2(rows[i].error.isEmpty(), qPrintable(rows[i].error));
+                const auto &a = rows[i].record, &b = lessons[i];
+                QVERIFY(a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType && a.subgroup == b.subgroup && a.pinned == b.pinned);
+            }
+            const auto parsed = Curriculum::parse(TableFile::read(plan, err));
+            QCOMPARE(parsed.size(), 1);
+            QVERIFY2(parsed[0].error.isEmpty(), qPrintable(parsed[0].error));
+            QVERIFY(parsed[0].pairsPerTwoWeeks == 3 && parsed[0].subgroup == 1 && parsed[0].subject == "Бази даних");
+        }
+    }
+
+    // У файлах, збережених англійською, українською лишаються тільки дані користувача.
+    void T143_exportInEnglish() {
+        const UkrainianAgain restore;
+        Lang::use("en");
+        QString err;
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_dir.filePath("export.db")));
+        QVERIFY2(db.saveLesson(rec(1, 1, 1, 1, 1), {1, 2}, {}, err), qPrintable(err));
+        QVERIFY2(db.saveLesson(rec(1, 2, 2, 2, 2, 1), {1}, {}, err), qPrintable(err));
+        QVERIFY2(db.saveLesson(rec(1, 1, 1, 3, 2), {1}, {}, err), qPrintable(err));
+        QVERIFY2(db.saveLesson(rec(1, 1, 1, 6, 3), {1}, {}, err), qPrintable(err));
+        const QDate monday(2026, 9, 7);
+        QVERIFY2(db.changeSubstitutions({Substitution{monday, 1, 1, 2, {}, {}}}, {}, err), qPrintable(err));
+        QVERIFY2(db.saveLessonChanges({LessonChange{monday.addDays(1), 2, 2, {}, 0, 0, {}, {}, 0},
+                                       LessonChange{monday.addDays(2), 2, 1, monday, 4, 0, {}, {}, 0}}, {}, err), qPrintable(err));
+        const auto records = db.getAllScheduleRecords();
+        const auto bells = db.getBellSchedule();
+        const SaturdayPeriod saturdays{monday, monday.addDays(30)};
+        const StudyCalendar calendar(monday, saturdays, records, db.getSubstitutions(), {}, db.getLessonChanges());
+
+        QStringList texts{ScheduleHtml::page("Title", "Subtitle", bells, records, ViewMode::Group, 6, saturdays)};
+        ScheduleSite::Page page{"Title", monday, bells, 6, saturdays, {}};
+        for (const auto &group : db.getGroups()) page.groups << ScheduleSite::Group{group, db.getScheduleForGroup(group.id)};
+        texts << ScheduleSite::html(page, calendar);
+        const auto ics = ICalendar::build(calendar, {ViewMode::Group, 1, "CS-106", 0}, monday, monday.addDays(20), bells, ICalendar::zone(), QDateTime::currentDateTimeUtc());
+        QVERIFY(ics.lessons > 0 && ics.substitutions > 0 && ics.changed > 0);
+        // Довгі рядки цього формату перенесено.
+        texts << QString::fromUtf8(ics.data).remove("\r\n ");
+        for (int day = 0; day < 2; ++day) texts << SubstitutionReport::forDay(calendar, bells, monday.addDays(day)).html();
+        texts << SubstitutionReport::forList(calendar, bells, db.getSubstitutions()).html() << SubstitutionReport::forChanges(calendar, bells, db.getLessonChanges()).html();
+        for (const auto &row : ScheduleImporter::toRows(records)) texts << row.join("|");
+        for (const QString &text : std::as_const(texts)) {
+            QVERIFY(!text.isEmpty());
+            QVERIFY2(!hasUkrainian(text), qPrintable(text.mid(qMax(0, int(text.indexOf(ukrainianLetter())) - 60), 120)));
+        }
+        QVERIFY(texts.at(1).contains("<html lang=\"en\">"));
+    }
+
+    void T144_englishUserGuide() {
+        const UkrainianAgain restore;
+        Lang::use("en");
+        GuideBrowser guide;
+        guide.resize(820, 600);
+        guide.show();
+        int sections = 0, images = 0;
+        for (QTextBlock block = guide.document()->begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const QTextCharFormat format = it.fragment().charFormat();
+                const QUrl link(format.anchorHref());
+                if (link.scheme().isEmpty() && link.hasFragment()) {
+                    ++sections;
+                    QVERIFY2(guide.showSection(link.fragment(QUrl::FullyDecoded)), qPrintable(format.anchorHref()));
+                }
+                if (format.isImageFormat()) {
+                    ++images;
+                    const QString name = format.toImageFormat().name();
+                    QVERIFY2(name.endsWith("-en.png"), qPrintable(name));
+                    QVERIFY2(!guide.document()->resource(QTextDocument::ImageResource, QUrl(name)).value<QImage>().isNull(), qPrintable(name));
+                }
+            }
+        }
+        QCOMPARE(sections, 8);
+        QCOMPARE(images, 4);
+        QVERIFY(!guide.showSection("installation"));
+        const QString text = guide.toPlainText().remove("Language (Мова)");
+        QVERIFY(!hasUkrainian(text) && !text.contains("Windows.exe") && !text.contains("<!--"));
     }
 };
 

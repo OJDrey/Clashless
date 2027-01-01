@@ -1,4 +1,5 @@
 #include "schedulesitedialog.h"
+#include "language.h"
 #include "filedialogs.h"
 #include "messages.h"
 #include "tablefile.h"
@@ -11,7 +12,7 @@
 #include <QVBoxLayout>
 
 ScheduleSiteDialog::ScheduleSiteDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Сторінка розкладу для сайту");
+    setWindowTitle(Lang::tr("Сторінка розкладу для сайту"));
     resize(500, 540);
 
     auto &db = DatabaseManager::instance();
@@ -25,25 +26,25 @@ ScheduleSiteDialog::ScheduleSiteDialog(QWidget *parent) : QDialog(parent) {
     QSet<int> all;
     for (const auto &group : groups) all.insert(group.id);
 
-    m_titleEdit = new QLineEdit("Розклад занять", this);
+    m_titleEdit = new QLineEdit(Lang::tr("Розклад занять"), this);
     m_titleEdit->setMaxLength(150);
-    m_allCheck = new QCheckBox("Усі групи", this);
+    m_allCheck = new QCheckBox(Lang::tr("Усі групи"), this);
     m_groupList = new GroupChecklist(this);
     m_groupList->setGroups(groups, all);
 
-    auto *hint = new QLabel("Програма зберігає один файл .html і нікуди його не надсилає: на сайт його викладаєте ви. "
-                            "У файлі є прізвища викладачів. Після змін у розкладі збережіть його знову.", this);
+    auto *hint = new QLabel(Lang::tr("Програма зберігає один файл .html і нікуди його не надсилає: на сайт його викладаєте ви. "
+                            "У файлі є прізвища викладачів. Після змін у розкладі збережіть його знову."), this);
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");
     m_infoLabel = new QLabel(this);
     m_infoLabel->setWordWrap(true);
 
-    m_saveBtn = new QPushButton("Зберегти файл...", this);
+    m_saveBtn = new QPushButton(Lang::tr("Зберегти файл..."), this);
     ThemeManager::setRole(m_saveBtn, "primary");
-    auto *cancelBtn = new QPushButton("Скасувати", this);
+    auto *cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
 
     auto *form = new QFormLayout();
-    form->addRow("Заголовок:", m_titleEdit);
+    form->addRow(Lang::tr("Заголовок:"), m_titleEdit);
     auto *buttons = new QHBoxLayout();
     buttons->addWidget(m_infoLabel, 1);
     buttons->addWidget(m_saveBtn);
@@ -77,17 +78,17 @@ void ScheduleSiteDialog::updateState() {
     m_allCheck->setEnabled(m_groupList->count() > 0);
     m_allCheck->setChecked(count > 0 && count == m_groupList->count());
 
-    const QString problem = m_groupList->count() == 0 ? "У довіднику ще немає груп."
-                            : count == 0 ? "Позначте хоча б одну групу."
-                            : m_titleEdit->text().trimmed().isEmpty() ? "Введіть заголовок сторінки." : "";
+    const QString problem = m_groupList->count() == 0 ? Lang::tr("У довіднику ще немає груп.")
+                            : count == 0 ? Lang::tr("Позначте хоча б одну групу.")
+                            : m_titleEdit->text().trimmed().isEmpty() ? Lang::tr("Введіть заголовок сторінки.") : "";
     ThemeManager::setRole(m_infoLabel, problem.isEmpty() ? "secondary" : "error");
-    m_infoLabel->setText(problem.isEmpty() ? QString("Груп на сторінці: %1.").arg(count) : problem);
+    m_infoLabel->setText(problem.isEmpty() ? Lang::tr("Груп на сторінці: %1.").arg(count) : problem);
     m_saveBtn->setEnabled(problem.isEmpty());
 }
 
 void ScheduleSiteDialog::onSaveClicked() {
     const QString title = m_titleEdit->text().trimmed();
-    const QString path = FileDialogs::saveFileAs(this, "Сторінка розкладу для сайту", TableFile::safeFileName(title) + ".html", "Вебсторінка (*.html)");
+    const QString path = FileDialogs::saveFileAs(this, Lang::tr("Сторінка розкладу для сайту"), TableFile::safeFileName(title) + ".html", Lang::tr("Вебсторінка (*.html)"));
     if (path.isEmpty()) return;
 
     m_page.title = title;
@@ -103,10 +104,10 @@ void ScheduleSiteDialog::onSaveClicked() {
 
     QString error;
     if (!ScheduleSite::save(path, ScheduleSite::html(m_page, m_calendar), error)) {
-        Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося зберегти файл: ") + error);
         return;
     }
-    if (Messages::question(this, "Сторінка для сайту", "Сторінку збережено на цьому комп'ютері. Відкрити її в браузері?") == QMessageBox::Yes) {
+    if (Messages::question(this, Lang::tr("Сторінка для сайту"), Lang::tr("Сторінку збережено на цьому комп'ютері. Відкрити її в браузері?")) == QMessageBox::Yes) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
     }
     accept();

@@ -1,4 +1,5 @@
 #include "conflictreportdialog.h"
+#include "language.h"
 #include "theme.h"
 #include "lineicon.h"
 #include "messages.h"
@@ -9,7 +10,7 @@
 #include <algorithm>
 
 ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Звіт про конфлікти розкладу");
+    setWindowTitle(Lang::tr("Звіт про конфлікти розкладу"));
     resize(860, 460);
 
     m_summaryLabel = new QLabel(this);
@@ -17,7 +18,7 @@ ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
     ThemeManager::setRole(m_summaryLabel, "strong");
 
     m_tableWidget = new QTableWidget(0, 4, this);
-    m_tableWidget->setHorizontalHeaderLabels({"Тип", "День", "Пара", "Опис"});
+    m_tableWidget->setHorizontalHeaderLabels({Lang::tr("Тип"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Опис")});
     m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_tableWidget->horizontalHeader()->setStretchLastSection(true);
@@ -25,10 +26,10 @@ ConflictReportDialog::ConflictReportDialog(QWidget *parent) : QDialog(parent) {
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
 
-    auto *recheckBtn = new QPushButton(LineIcon::get("refresh"), "Перевірити знову", this);
+    auto *recheckBtn = new QPushButton(LineIcon::get("refresh"), Lang::tr("Перевірити знову"), this);
     m_reportButtons = new ReportButtons([this] { return report(); }, this);
-    auto *closeBtn = new QPushButton("Закрити", this);
-    auto *hint = new QLabel("Подвійний клік по рядку відкриває розклад відповідної групи.", this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
+    auto *hint = new QLabel(Lang::tr("Подвійний клік по рядку відкриває розклад відповідної групи."), this);
     ThemeManager::setRole(hint, "secondary");
 
     auto *bottomLayout = new QHBoxLayout();
@@ -73,20 +74,20 @@ void ConflictReportDialog::runCheck() {
     const int conflicts = static_cast<int>(m_conflicts.size()) - remarks;
     ThemeManager::setRole(m_summaryLabel, conflicts > 0 || failed ? "error" : remarks > 0 ? "strong" : "success");
     if (failed) {
-        m_summaryLabel->setText("Перевірку не виконано. " + Messages::readFailure(db.readError()));
+        m_summaryLabel->setText(Lang::tr("Перевірку не виконано. ") + Messages::readFailure(db.readError()));
     } else {
-        QString summary = conflicts > 0 ? QString("Знайдено конфліктів: %1.").arg(conflicts)
-                                        : QString("Конфліктів не знайдено. Усю базу розкладу перевірено.");
-        if (remarks > 0) summary += QString(" Зауважень щодо місць і побажань викладачів: %1.").arg(remarks);
+        QString summary = conflicts > 0 ? Lang::tr("Знайдено конфліктів: %1.").arg(conflicts)
+                                        : Lang::tr("Конфліктів не знайдено. Усю базу розкладу перевірено.");
+        if (remarks > 0) summary += Lang::tr(" Зауважень щодо місць і побажань викладачів: %1.").arg(remarks);
         m_summaryLabel->setText(summary);
     }
 }
 
 Report ConflictReportDialog::report() const {
     Report report;
-    report.title = "Конфлікти розкладу";
-    report.subtitle = "Станом на " + QDate::currentDate().toString("dd.MM.yyyy") + ". " + m_summaryLabel->text();
-    report.headers = QStringList{"Тип", "День", "Пара", "Опис"};
+    report.title = Lang::tr("Конфлікти розкладу");
+    report.subtitle = Lang::tr("Станом на ") + QDate::currentDate().toString("dd.MM.yyyy") + ". " + m_summaryLabel->text();
+    report.headers = QStringList{Lang::tr("Тип"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Опис")};
     report.centered = {2};
     report.fileName = report.title;
     for (const auto &c : m_conflicts) report.rows << QStringList{c.type, scheduleDayNames().value(c.day - 1), QString::number(c.pair), c.description};

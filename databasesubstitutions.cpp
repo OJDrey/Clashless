@@ -1,4 +1,5 @@
 #include "databasemanager.h"
+#include "language.h"
 
 QList<Substitution> DatabaseManager::getSubstitutions() {
     QList<Substitution> list;
@@ -23,7 +24,7 @@ bool DatabaseManager::changeSubstitutions(const QList<Substitution> &saved, cons
             query.bindValue(":pair", s.pairNumber);
             query.bindValue(":teacher", s.teacherId);
             if (query.exec()) continue;
-            outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+            outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
             abortAfterFailure(query.lastError());
             return false;
         }
@@ -36,8 +37,8 @@ bool DatabaseManager::changeSubstitutions(const QList<Substitution> &saved, cons
             query.bindValue(":substitute", s.substituteId);
             if (query.exec()) continue;
             const QString text = query.lastError().text();
-            outErrorMessage = text.contains("UNIQUE", Qt::CaseInsensitive) ? QString("Викладач уже замінює когось у цей час.")
-                                                                         : "Помилка бази даних: " + text;
+            outErrorMessage = text.contains("UNIQUE", Qt::CaseInsensitive) ? Lang::tr("Викладач уже замінює когось у цей час.")
+                                                                         : Lang::tr("Помилка бази даних: ") + text;
             abortAfterFailure(query.lastError());
             return false;
         }
@@ -64,7 +65,7 @@ bool DatabaseManager::saveLessonChanges(const QList<LessonChange> &saved, const 
         QSqlQuery query(m_db);
         const auto run = [&] {
             if (query.exec()) return true;
-            outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+            outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
             abortAfterFailure(query.lastError());
             return false;
         };

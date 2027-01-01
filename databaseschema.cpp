@@ -1,4 +1,5 @@
 #include "databasemanager.h"
+#include "language.h"
 #include <QRegularExpression>
 #include <QSqlRecord>
 
@@ -226,11 +227,15 @@ bool DatabaseManager::allowSaturday() {
 bool DatabaseManager::seedInitialData(bool withDemoData) {
     QSqlQuery query(m_db);
     if (withDemoData) {
+        const bool english = Lang::isEnglish();
         const QStringList seed = {
-            "INSERT INTO groups (name) VALUES ('КІ-106'), ('КН-223'), ('КІ-405');",
-            "INSERT INTO teachers (full_name, department) VALUES ('Марцюк О. В.', 'Системного програмування'), ('Геник М. С.', 'Інформатики');",
+            english ? "INSERT INTO groups (name) VALUES ('CS-106'), ('SE-223'), ('CS-405');"
+                    : "INSERT INTO groups (name) VALUES ('КІ-106'), ('КН-223'), ('КІ-405');",
+            english ? "INSERT INTO teachers (full_name, department) VALUES ('O. Martsiuk', 'Systems Programming'), ('M. Henyk', 'Computer Science');"
+                    : "INSERT INTO teachers (full_name, department) VALUES ('Марцюк О. В.', 'Системного програмування'), ('Геник М. С.', 'Інформатики');",
             "INSERT INTO classrooms (room_number, capacity) VALUES ('201', 30), ('204', 40), ('312', 25);",
-            "INSERT INTO subjects (name, color_hex) VALUES ('Системне програмування', '#4CAF50'), ('Основи C++', '#2196F3'), ('Бази даних', '#FF9800');"
+            english ? "INSERT INTO subjects (name, color_hex) VALUES ('Systems Programming', '#4CAF50'), ('C++ Basics', '#2196F3'), ('Databases', '#FF9800');"
+                    : "INSERT INTO subjects (name, color_hex) VALUES ('Системне програмування', '#4CAF50'), ('Основи C++', '#2196F3'), ('Бази даних', '#FF9800');"
         };
         for (const QString &sql : seed) {
             if (!query.exec(sql)) return false;

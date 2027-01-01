@@ -1,4 +1,5 @@
 #include "substitutionsdialog.h"
+#include "language.h"
 #include "lineicon.h"
 #include "messages.h"
 #include "schedulefilter.h"
@@ -37,7 +38,7 @@ void setText(QTableWidget *table, int row, int column, const QString &text) {
 }
 
 SubstitutionEditor::SubstitutionEditor(const QDate &date, int teacherId, QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Заміна викладача");
+    setWindowTitle(Lang::tr("Заміна викладача"));
     resize(940, 420);
 
     auto &db = DatabaseManager::instance();
@@ -71,14 +72,14 @@ SubstitutionEditor::SubstitutionEditor(const QDate &date, int teacherId, QWidget
     m_teacherCombo->setCurrentIndex(qMax(0, m_teacherCombo->findData(teacherId)));
 
     auto *topLayout = new QHBoxLayout();
-    topLayout->addWidget(new QLabel("Дата:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Дата:"), this));
     topLayout->addWidget(m_dateEdit);
     topLayout->addWidget(m_dayLabel);
     topLayout->addStretch(1);
-    topLayout->addWidget(new QLabel("Викладач за розкладом:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Викладач за розкладом:"), this));
     topLayout->addWidget(m_teacherCombo);
 
-    m_table = makeTable({"Пара", "Предмет", "Групи", "Аудиторія", "Хто веде цього дня"}, {1, 2, 4}, this);
+    m_table = makeTable({Lang::tr("Пара"), Lang::tr("Предмет"), Lang::tr("Групи"), Lang::tr("Аудиторія"), Lang::tr("Хто веде цього дня")}, {1, 2, 4}, this);
     m_table->setSelectionMode(QAbstractItemView::NoSelection);
     m_table->setFocusPolicy(Qt::NoFocus);
 
@@ -86,9 +87,9 @@ SubstitutionEditor::SubstitutionEditor(const QDate &date, int teacherId, QWidget
     m_infoLabel->setTextFormat(Qt::PlainText);
     m_infoLabel->setWordWrap(true);
 
-    m_saveBtn = new QPushButton("Зберегти", this);
+    m_saveBtn = new QPushButton(Lang::tr("Зберегти"), this);
     ThemeManager::setRole(m_saveBtn, "primary");
-    auto *cancelBtn = new QPushButton("Скасувати", this);
+    auto *cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(m_infoLabel, 1);
     bottomLayout->addWidget(m_saveBtn);
@@ -110,7 +111,7 @@ bool SubstitutionEditor::showFor(const QDate &date, int teacherId, QWidget *pare
     SubstitutionEditor dlg(date, teacherId, parent);
     const QString error = DatabaseManager::instance().readError();
     if (!error.isEmpty()) {
-        Messages::critical(parent, "Помилка", Messages::readFailure(error));
+        Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(error));
         return false;
     }
     return dlg.exec() == QDialog::Accepted;
@@ -131,16 +132,16 @@ NameCombo *SubstitutionEditor::substituteCombo(const DatedLesson &lesson, QWidge
         QStringList notes;
         const bool teaches = m_subjectTeachers.value(lesson.record.subjectId).contains(teacher.id);
         if (!busy.isEmpty()) notes << busy;
-        else if (teaches) notes << "веде цей предмет";
+        else if (teaches) notes << Lang::tr("веде цей предмет");
         const WishLevel wish = busy.isEmpty() ? m_wishes.value(teacher.id).at(date.dayOfWeek(), lesson.record.pairNumber) : WishLevel::None;
-        if (wish != WishLevel::None) notes << (wish == WishLevel::Busy ? "за побажаннями не може в цей час" : "просить не ставити пар у цей час");
+        if (wish != WishLevel::None) notes << (wish == WishLevel::Busy ? Lang::tr("за побажаннями не може в цей час") : Lang::tr("просить не ставити пар у цей час"));
         options.append({!busy.isEmpty() ? 3 : wish == WishLevel::Busy ? 2 : teaches ? 0 : 1, teacher.id,
                         teacher.name + (notes.isEmpty() ? QString() : " (" + notes.join("; ") + ")")});
     }
     std::stable_sort(options.begin(), options.end(), [](const Option &a, const Option &b) { return a.rank < b.rank; });
 
     auto *combo = new NameCombo(parent);
-    combo->addItem("Без заміни", 0);
+    combo->addItem(Lang::tr("Без заміни"), 0);
     auto *model = qobject_cast<QStandardItemModel *>(combo->model());
     for (const auto &option : options) {
         combo->addItem(option.text, option.id);
@@ -174,7 +175,7 @@ void SubstitutionEditor::showLessons() {
         const auto &r = own[row].record;
         const auto bell = std::find_if(m_bells.cbegin(), m_bells.cend(), [&r](const BellItem &b) { return b.pairNumber == r.pairNumber; });
         setText(m_table, row, 0, QString::number(r.pairNumber) + (bell == m_bells.cend() ? QString() : QString(" (%1 - %2)").arg(bell->startTime, bell->endTime)));
-        setText(m_table, row, 1, r.subjectName + (own[row].isMoved() ? QString(" (перенесено з %1, %2 пара)").arg(own[row].plannedDate().toString("dd.MM")).arg(own[row].plannedPair()) : QString()));
+        setText(m_table, row, 1, r.subjectName + (own[row].isMoved() ? Lang::tr(" (перенесено з %1, %2 пара)").arg(own[row].plannedDate().toString("dd.MM")).arg(own[row].plannedPair()) : QString()));
         setText(m_table, row, 2, lessonGroupsLabel(r));
         setText(m_table, row, 3, r.roomNumber);
         // Поле в клітинці має відступи: без них воно закриває її межі.
@@ -220,38 +221,38 @@ void SubstitutionEditor::updateState() {
     QStringList info;
     if (m_table->rowCount() == 0) {
         const QDate date = m_dateEdit->date();
-        info << (m_calendar.lessonsOn(date).isEmpty() ? m_calendar.emptyReason(date) : QString("Цього дня у викладача пар немає."));
+        info << (m_calendar.lessonsOn(date).isEmpty() ? m_calendar.emptyReason(date) : Lang::tr("Цього дня у викладача пар немає."));
         const QDate next = m_calendar.nextLessonDate(teacherId(), date.addDays(1));
-        info << (next.isValid() ? QString("Найближчий день із парами: %1 (%2).").arg(next.toString(kDateFormat), dateDayName(next).toLower())
-                                : QString("Далі в розкладі пар теж немає."));
+        info << (next.isValid() ? Lang::tr("Найближчий день із парами: %1 (%2).").arg(next.toString(kDateFormat), Lang::dayInSentence(dateDayName(next)))
+                                : Lang::tr("Далі в розкладі пар теж немає."));
     } else {
-        info << "Заміна діє лише цього дня, постійний розклад не змінюється.";
+        info << Lang::tr("Заміна діє лише цього дня, постійний розклад не змінюється.");
     }
-    if (count > 0) info << QString("Незбережених змін: %1.").arg(count);
+    if (count > 0) info << Lang::tr("Незбережених змін: %1.").arg(count);
     m_infoLabel->setText(info.join(" "));
 }
 
 void SubstitutionEditor::onSaveClicked() {
     const Changes list = changes();
     const Substitution &first = list.saved.isEmpty() ? list.removed.first() : list.saved.first();
-    const QString name = list.size() > 1 ? QString("заміни викладачів: %1").arg(list.size())
-                                         : QString("%1: %2, %3, %4 пара").arg(list.saved.isEmpty() ? "видалення заміни" : "заміна викладача", first.teacherName,
+    const QString name = list.size() > 1 ? Lang::tr("заміни викладачів: %1").arg(list.size())
+                                         : Lang::tr("%1: %2, %3, %4 пара").arg(list.saved.isEmpty() ? Lang::tr("видалення заміни") : Lang::tr("заміна викладача"), first.teacherName,
                                                                              first.date.toString(kDateFormat), QString::number(first.pairNumber));
     QString error;
     const UndoStep step(name);
     if (DatabaseManager::instance().changeSubstitutions(list.saved, list.removed, error)) accept();
-    else Messages::critical(this, "Заміни не збережено", error);
+    else Messages::critical(this, Lang::tr("Заміни не збережено"), error);
 }
 
 SubstitutionsDialog::SubstitutionsDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Заміни викладачів");
+    setWindowTitle(Lang::tr("Заміни викладачів"));
     resize(1060, 520);
 
-    auto *addBtn = new QPushButton(LineIcon::get("plus"), "Додати", this);
-    m_editBtn = new QPushButton(LineIcon::get("pencil"), "Редагувати", this);
-    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити", this);
-    m_printBtn = new QPushButton(LineIcon::get("printer"), "Друк і збереження...", this);
-    m_pastCheck = new QCheckBox("Показати минулі", this);
+    auto *addBtn = new QPushButton(LineIcon::get("plus"), Lang::tr("Додати"), this);
+    m_editBtn = new QPushButton(LineIcon::get("pencil"), Lang::tr("Редагувати"), this);
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), Lang::tr("Видалити"), this);
+    m_printBtn = new QPushButton(LineIcon::get("printer"), Lang::tr("Друк і збереження..."), this);
+    m_pastCheck = new QCheckBox(Lang::tr("Показати минулі"), this);
     auto *topLayout = new QHBoxLayout();
     topLayout->addWidget(addBtn);
     topLayout->addWidget(m_editBtn);
@@ -260,14 +261,14 @@ SubstitutionsDialog::SubstitutionsDialog(QWidget *parent) : QDialog(parent) {
     topLayout->addStretch(1);
     topLayout->addWidget(m_pastCheck);
 
-    m_table = makeTable({"Дата", "Пара", "Викладач за розкладом", "Замінює", "Предмет", "Групи", "Аудиторія"}, {2, 3, 4, 5}, this);
+    m_table = makeTable({Lang::tr("Дата"), Lang::tr("Пара"), Lang::tr("Викладач за розкладом"), Lang::tr("Замінює"), Lang::tr("Предмет"), Lang::tr("Групи"), Lang::tr("Аудиторія")}, {2, 3, 4, 5}, this);
     m_table->setSelectionMode(QAbstractItemView::ExtendedSelection);
 
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setTextFormat(Qt::PlainText);
     m_summaryLabel->setWordWrap(true);
 
-    auto *closeBtn = new QPushButton("Закрити", this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(m_summaryLabel, 1);
     bottomLayout->addWidget(closeBtn);
@@ -293,7 +294,7 @@ void SubstitutionsDialog::reload() {
     const auto calendar = StudyCalendar::load();
     if (!db.readError().isEmpty()) {
         // Поки вікно ще не показано, про збій повідомляє той, хто його відкриває.
-        if (isVisible()) Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        if (isVisible()) Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
     m_calendar = calendar;
@@ -315,7 +316,7 @@ void SubstitutionsDialog::showSubstitutions() {
         const auto &s = m_shown[row];
         const auto lessons = m_calendar.lessonsOf(s);
         const QString problem = m_calendar.problem(s);
-        setText(m_table, row, 0, QString("%1, %2").arg(s.date.toString(kDateFormat), dateDayName(s.date).toLower()));
+        setText(m_table, row, 0, QString("%1, %2").arg(s.date.toString(kDateFormat), Lang::dayInSentence(dateDayName(s.date))));
         setText(m_table, row, 1, QString::number(s.pairNumber));
         setText(m_table, row, 2, s.teacherName);
         setText(m_table, row, 3, s.substituteName);
@@ -335,9 +336,9 @@ void SubstitutionsDialog::showSubstitutions() {
     m_printBtn->setEnabled(!m_calendar.substitutions().isEmpty());
 
     QStringList summary;
-    if (m_shown.isEmpty()) summary << "Замін немає. Натисніть «Додати» або виберіть «Заміна викладача...» у меню правої кнопки на парі в розкладі.";
-    if (problems > 0) summary << QString("Замін, що розійшлися з розкладом: %1. Їх позначено знаком, причина є в підказці.").arg(problems);
-    if (past > 0 && !m_pastCheck->isChecked()) summary << QString("Минулих замін сховано: %1.").arg(past);
+    if (m_shown.isEmpty()) summary << Lang::tr("Замін немає. Натисніть «Додати» або виберіть «Заміна викладача...» у меню правої кнопки на парі в розкладі.");
+    if (problems > 0) summary << Lang::tr("Замін, що розійшлися з розкладом: %1. Їх позначено знаком, причина є в підказці.").arg(problems);
+    if (past > 0 && !m_pastCheck->isChecked()) summary << Lang::tr("Минулих замін сховано: %1.").arg(past);
     ThemeManager::setRole(m_summaryLabel, problems > 0 ? "error" : "secondary");
     m_summaryLabel->setText(summary.join(" "));
 }
@@ -355,7 +356,7 @@ void SubstitutionsDialog::onAddClicked() {
 void SubstitutionsDialog::onEditClicked() {
     const int row = m_table->currentRow();
     if (row < 0 || selected().isEmpty()) {
-        Messages::information(this, "Інформація", "Оберіть заміну для редагування.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть заміну для редагування."));
         return;
     }
     // Перенесену пару видно в той день, коли вона відбудеться.
@@ -370,18 +371,18 @@ void SubstitutionsDialog::onPrintClicked() {
 void SubstitutionsDialog::onDeleteClicked() {
     const auto list = selected();
     if (list.isEmpty()) {
-        Messages::information(this, "Інформація", "Оберіть заміну для видалення.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть заміну для видалення."));
         return;
     }
     const auto &first = list.first();
-    const QString question = list.size() > 1 ? QString("Видалити вибрані заміни (%1)? Ці пари знову вестимуть викладачі за розкладом.").arg(list.size())
-                                             : QString("Видалити заміну? %1 на %2 парі знову буде %3.")
+    const QString question = list.size() > 1 ? Lang::tr("Видалити вибрані заміни (%1)? Ці пари знову вестимуть викладачі за розкладом.").arg(list.size())
+                                             : Lang::tr("Видалити заміну? %1 на %2 парі знову буде %3.")
                                                    .arg(first.date.toString(kDateFormat), QString::number(first.pairNumber), first.teacherName);
-    if (Messages::question(this, "Підтвердження", question) != QMessageBox::Yes) return;
+    if (Messages::question(this, Lang::tr("Підтвердження"), question) != QMessageBox::Yes) return;
 
     QString error;
-    const UndoStep step(list.size() > 1 ? QString("видалення замін: %1").arg(list.size())
-                                        : QString("видалення заміни: %1, %2").arg(first.teacherName, first.date.toString(kDateFormat)));
+    const UndoStep step(list.size() > 1 ? Lang::tr("видалення замін: %1").arg(list.size())
+                                        : Lang::tr("видалення заміни: %1, %2").arg(first.teacherName, first.date.toString(kDateFormat)));
     if (DatabaseManager::instance().changeSubstitutions({}, list, error)) reload();
-    else Messages::critical(this, "Помилка", error);
+    else Messages::critical(this, Lang::tr("Помилка"), error);
 }

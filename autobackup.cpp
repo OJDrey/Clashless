@@ -1,4 +1,5 @@
 #include "autobackup.h"
+#include "language.h"
 #include "databasemanager.h"
 #include <QDir>
 #include <QFile>
@@ -35,7 +36,7 @@ AutoBackup::Result AutoBackup::run(const QString &folder, int keep, const QDate 
     if (std::any_of(previous.cbegin(), previous.cend(), [&today](const Copy &copy) { return copy.date == today; })) return Result::NotNeeded;
 
     if (!QDir().mkpath(folder)) {
-        outErrorMessage = "Не вдалося створити теку: " + QDir::toNativeSeparators(folder);
+        outErrorMessage = Lang::tr("Не вдалося створити теку: ") + QDir::toNativeSeparators(folder);
         return Result::Failed;
     }
     auto &db = DatabaseManager::instance();
@@ -44,7 +45,7 @@ AutoBackup::Result AutoBackup::run(const QString &folder, int keep, const QDate 
     // Копія пошкодженої бази не повинна витіснити справних.
     if (!db.isValidBackup(path)) {
         QFile::remove(path);
-        outErrorMessage = "Копія не пройшла перевірку: можливо, базу пошкоджено. Попередні копії лишилися.";
+        outErrorMessage = Lang::tr("Копія не пройшла перевірку: можливо, базу пошкоджено. Попередні копії лишилися.");
         return Result::Failed;
     }
     if (!previous.isEmpty() && sameContent(path, previous.first().path)) {

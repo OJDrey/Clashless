@@ -2,6 +2,7 @@
 #define DATABASEMANAGER_H
 
 #include <QString>
+#include "language.h"
 #include <QStringList>
 #include <QList>
 #include <QPair>
@@ -114,12 +115,12 @@ inline constexpr int MaxSubgroup = 4;
 
 inline QString subgroupName(int subgroup)
 {
-    return subgroup > 0 ? QString("%1 підгрупа").arg(subgroup) : QString("Уся група");
+    return subgroup > 0 ? Lang::tr("%1 підгрупа").arg(subgroup) : Lang::tr("Уся група");
 }
 
 inline QString groupLabel(const QString &name, int subgroup)
 {
-    return subgroup > 0 ? name + QString(" (%1 підгр.)").arg(subgroup) : name;
+    return subgroup > 0 ? name + Lang::tr(" (%1 підгр.)").arg(subgroup) : name;
 }
 
 // Розмір підгрупи в базі не зберігається: вважаємо, що група ділиться порівну, щонайменше на дві частини.
@@ -226,10 +227,11 @@ struct StudyBreaks {
 inline QString weekTypeName(int weekType)
 {
     switch (weekType) {
-    case 0: return "Постійно (Кожного тижня)";
-    case 1: return "1-й тиждень (Чисельник)";
-    case 2: return "2-й тиждень (Знаменник)";
-    default: return QString("%1-й тиждень").arg(weekType);
+    case 0: return Lang::tr("Постійно (Кожного тижня)");
+    case 1: return Lang::tr("1-й тиждень (Чисельник)");
+    case 2: return Lang::tr("2-й тиждень (Знаменник)");
+    case 3: return Lang::tr("3-й тиждень");
+    default: return Lang::tr("4-й тиждень");
     }
 }
 

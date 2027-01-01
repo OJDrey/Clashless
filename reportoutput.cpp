@@ -1,4 +1,5 @@
 #include "reportoutput.h"
+#include "language.h"
 #include "filedialogs.h"
 #include "lineicon.h"
 #include "messages.h"
@@ -31,13 +32,13 @@ void ReportOutput::save(QWidget *parent, const Report &report) {
     if (path.isEmpty()) return;
 
     QString error;
-    if (report.save(path, error)) Messages::information(parent, "Експорт", "Файл успішно збережено.");
-    else Messages::critical(parent, "Помилка", "Не вдалося зберегти файл: " + error);
+    if (report.save(path, error)) Messages::information(parent, Lang::tr("Експорт"), Lang::tr("Файл успішно збережено."));
+    else Messages::critical(parent, Lang::tr("Помилка"), Lang::tr("Не вдалося зберегти файл: ") + error);
 }
 
 ReportButtons::ReportButtons(const std::function<Report()> &report, QWidget *parent) : QWidget(parent) {
-    auto *printBtn = new QPushButton(LineIcon::get("printer"), "Друк...", this);
-    auto *saveBtn = new QPushButton(LineIcon::get("export"), "Зберегти...", this);
+    auto *printBtn = new QPushButton(LineIcon::get("printer"), Lang::tr("Друк..."), this);
+    auto *saveBtn = new QPushButton(LineIcon::get("export"), Lang::tr("Зберегти..."), this);
     printBtn->setAutoDefault(false);
     saveBtn->setAutoDefault(false);
     auto *layout = new QHBoxLayout(this);

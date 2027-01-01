@@ -1,4 +1,5 @@
 #include "databasemanager.h"
+#include "language.h"
 #include "databaseutils.h"
 #include <QHash>
 #include <algorithm>
@@ -44,7 +45,7 @@ QList<PlanItem> DatabaseManager::getPlanItems() {
 
 bool DatabaseManager::savePlanItem(const PlanItem &item, QString &outErrorMessage) {
     if (item.groupIds.isEmpty() || item.subjectId <= 0 || item.teacherId <= 0) {
-        outErrorMessage = "Позначте хоча б одну групу, виберіть предмет і викладача.";
+        outErrorMessage = Lang::tr("Позначте хоча б одну групу, виберіть предмет і викладача.");
         return false;
     }
     QList<int> groupIds = item.groupIds;
@@ -61,11 +62,11 @@ bool DatabaseManager::savePlanItem(const PlanItem &item, QString &outErrorMessag
     query.bindValue(":room", item.classroomId);
     query.bindValue(":groups", idList(groupIds));
     if (!query.exec()) {
-        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
         return false;
     }
     if (query.next()) {
-        outErrorMessage = "Такий рядок у плані вже є. Змініть у ньому кількість пар.";
+        outErrorMessage = Lang::tr("Такий рядок у плані вже є. Змініть у ньому кількість пар.");
         return false;
     }
     query.finish();
@@ -88,7 +89,7 @@ bool DatabaseManager::savePlanItem(const PlanItem &item, QString &outErrorMessag
             ok = ok && query.exec(QString("INSERT INTO plan_groups (plan_id, group_id) VALUES (%1, %2);").arg(id).arg(groupId));
         }
         if (!ok) {
-            outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+            outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
             abortAfterFailure(query.lastError());
         }
         return ok;
@@ -98,7 +99,7 @@ bool DatabaseManager::savePlanItem(const PlanItem &item, QString &outErrorMessag
 bool DatabaseManager::deletePlanItem(int id, QString &outErrorMessage) {
     QSqlQuery query(m_db);
     if (query.exec(QString("DELETE FROM plan_items WHERE id = %1;").arg(id)) && query.numRowsAffected() > 0) return true;
-    outErrorMessage = query.lastError().isValid() ? "Помилка бази даних: " + query.lastError().text() : QString("Рядок плану не знайдено.");
+    outErrorMessage = query.lastError().isValid() ? Lang::tr("Помилка бази даних: ") + query.lastError().text() : Lang::tr("Рядок плану не знайдено.");
     return false;
 }
 

@@ -1,4 +1,5 @@
 #include "icalendar.h"
+#include "language.h"
 #include <QHash>
 #include <QSaveFile>
 #include <QSet>
@@ -59,10 +60,10 @@ ICalendar::Result ICalendar::build(const StudyCalendar &calendar, const Owner &o
     const bool ofTeacher = owner.mode == ViewMode::Teacher;
     add("BEGIN:VCALENDAR");
     add("VERSION:2.0");
-    add("PRODID:-//Clashless//Clashless//UK");
+    add("PRODID:-//Clashless//Clashless//" + Lang::current().toUpper());
     add("CALSCALE:GREGORIAN");
     add("METHOD:PUBLISH");
-    add("X-WR-CALNAME:" + escaped(viewModeTitle(owner.mode) + " " + owner.name + (owner.subgroup > 0 ? QString(", %1 підгрупа").arg(owner.subgroup) : QString())));
+    add("X-WR-CALNAME:" + escaped(viewModeTitle(owner.mode) + " " + owner.name + (owner.subgroup > 0 ? Lang::tr(", %1 підгрупа").arg(owner.subgroup) : QString())));
 
     QSet<QString> used;
     for (QDate date = from; date <= to; date = date.addDays(1)) {
@@ -88,15 +89,15 @@ ICalendar::Result ICalendar::build(const StudyCalendar &calendar, const Owner &o
             const QString groups = groupLabel(lessonGroups(r), r.subgroup);
             QString title = r.subjectName;
             if (ofTeacher) title += ", " + groups;
-            else if (r.subgroup > 0) title += QString(" (%1 підгрупа)").arg(r.subgroup);
-            if (replaced) title += " (заміна)";
-            if (lesson.isMoved()) title += " (перенесено)";
+            else if (r.subgroup > 0) title += Lang::tr(" (%1 підгрупа)").arg(r.subgroup);
+            if (replaced) title += Lang::tr(" (заміна)");
+            if (lesson.isMoved()) title += Lang::tr(" (перенесено)");
 
-            QStringList details = {QString("%1 пара").arg(r.pairNumber), "Викладач: " + lesson.teacherName()};
-            if (replaced) details << "Заміна, за розкладом: " + r.teacherName;
-            if (lesson.isMoved()) details << "Перенесено з " + lesson.plannedDate().toString("dd.MM.yyyy") + QString(", %1 пара").arg(lesson.plannedPair());
-            if (lesson.hasOtherRoom()) details << "За розкладом: ауд. " + lesson.plannedRoom;
-            details << (isStream(r) ? "Групи: " : "Група: ") + groups;
+            QStringList details = {Lang::tr("%1 пара").arg(r.pairNumber), Lang::tr("Викладач: ") + lesson.teacherName()};
+            if (replaced) details << Lang::tr("Заміна, за розкладом: ") + r.teacherName;
+            if (lesson.isMoved()) details << Lang::tr("Перенесено з ") + lesson.plannedDate().toString("dd.MM.yyyy") + Lang::tr(", %1 пара").arg(lesson.plannedPair());
+            if (lesson.hasOtherRoom()) details << Lang::tr("За розкладом: ауд. ") + lesson.plannedRoom;
+            details << (isStream(r) ? Lang::tr("Групи: ") : Lang::tr("Група: ")) + groups;
 
             add("BEGIN:VEVENT");
             add("UID:" + uid + "@clashless");
@@ -104,7 +105,7 @@ ICalendar::Result ICalendar::build(const StudyCalendar &calendar, const Owner &o
             add("DTSTART:" + utc(date, time->first, zone));
             add("DTEND:" + utc(date, time->second, zone));
             add("SUMMARY:" + escaped(title));
-            add("LOCATION:" + escaped("ауд. " + r.roomNumber));
+            add("LOCATION:" + escaped(Lang::tr("ауд. ") + r.roomNumber));
             add("DESCRIPTION:" + escaped(details.join('\n')));
             add("END:VEVENT");
             ++result.lessons;

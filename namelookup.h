@@ -2,7 +2,9 @@
 #define NAMELOOKUP_H
 
 #include <QHash>
+#include "language.h"
 #include <QString>
+#include <algorithm>
 #include "databasemanager.h"
 
 // Розбір назв і номерів у файлах імпорту.
@@ -31,9 +33,15 @@ inline int parseNumber(const QString &text) {
     return ok && number <= 4 ? number : -1;
 }
 
+// Чи є комірка написом source: файл міг бути збережений іншою мовою інтерфейсу.
+inline bool isLabel(const QString &cell, const char *source) {
+    const QStringList labels = Lang::everywhere(source);
+    return std::any_of(labels.cbegin(), labels.cend(), [&cell](const QString &label) { return normalize(label) == normalize(cell); });
+}
+
 inline int parseSubgroup(const QString &text) {
     static_assert(MaxSubgroup == 4, "parseNumber приймає номери до 4");
-    return normalize(text) == normalize(subgroupName(0)) ? 0 : parseNumber(text);
+    return isLabel(text, "Уся група") ? 0 : parseNumber(text);
 }
 
 // База розрізняє регістр назв, тому точний збіг має перевагу над нормалізованим.

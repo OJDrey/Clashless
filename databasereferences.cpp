@@ -1,4 +1,5 @@
 #include "databasemanager.h"
+#include "language.h"
 #include "databaseutils.h"
 
 namespace {
@@ -81,7 +82,7 @@ bool DatabaseManager::runSave(int id, const QString &insertSql, const QString &u
         const QString text = query.lastError().text();
         outErrorMessage = text.contains("UNIQUE", Qt::CaseInsensitive)
                               ? duplicateMessage
-                              : "Помилка бази даних: " + text;
+                              : Lang::tr("Помилка бази даних: ") + text;
         abortAfterFailure(query.lastError());
         return false;
     }
@@ -90,43 +91,43 @@ bool DatabaseManager::runSave(int id, const QString &insertSql, const QString &u
 
 bool DatabaseManager::saveGroup(int id, const QString &name, int students, QString &outErrorMessage) {
     if (name.trimmed().isEmpty()) {
-        outErrorMessage = "Назва групи не може бути порожньою.";
+        outErrorMessage = Lang::tr("Назва групи не може бути порожньою.");
         return false;
     }
     return runSave(id,
                    "INSERT INTO groups (name, student_count) VALUES (:name, :students);",
                    "UPDATE groups SET name = :name, student_count = :students WHERE id = :id;",
                    {{"name", name.trimmed()}, {"students", qMax(0, students)}},
-                   "Група з такою назвою вже існує.", outErrorMessage);
+                   Lang::tr("Група з такою назвою вже існує."), outErrorMessage);
 }
 
 bool DatabaseManager::saveTeacher(int id, const QString &fullName, const QString &department, QString &outErrorMessage) {
     if (fullName.trimmed().isEmpty()) {
-        outErrorMessage = "ПІБ викладача не може бути порожнім.";
+        outErrorMessage = Lang::tr("ПІБ викладача не може бути порожнім.");
         return false;
     }
     return runSave(id,
                    "INSERT INTO teachers (full_name, department) VALUES (:name, :dept);",
                    "UPDATE teachers SET full_name = :name, department = :dept WHERE id = :id;",
                    {{"name", fullName.trimmed()}, {"dept", department.trimmed()}},
-                   "Такий викладач вже існує.", outErrorMessage);
+                   Lang::tr("Такий викладач вже існує."), outErrorMessage);
 }
 
 bool DatabaseManager::saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage) {
     if (roomNumber.trimmed().isEmpty()) {
-        outErrorMessage = "Номер аудиторії не може бути порожнім.";
+        outErrorMessage = Lang::tr("Номер аудиторії не може бути порожнім.");
         return false;
     }
     return runSave(id,
                    "INSERT INTO classrooms (room_number, capacity) VALUES (:room, :cap);",
                    "UPDATE classrooms SET room_number = :room, capacity = :cap WHERE id = :id;",
                    {{"room", roomNumber.trimmed()}, {"cap", capacity > 0 ? capacity : 30}},
-                   "Аудиторія з таким номером вже існує.", outErrorMessage);
+                   Lang::tr("Аудиторія з таким номером вже існує."), outErrorMessage);
 }
 
 bool DatabaseManager::saveSubject(int id, const QString &name, const QString &colorHex, QString &outErrorMessage) {
     if (name.trimmed().isEmpty()) {
-        outErrorMessage = "Назва предмета не може бути порожньою.";
+        outErrorMessage = Lang::tr("Назва предмета не може бути порожньою.");
         return false;
     }
     const QString color = QColor::isValidColorName(colorHex) ? colorHex : QString("#4CAF50");
@@ -134,12 +135,12 @@ bool DatabaseManager::saveSubject(int id, const QString &name, const QString &co
                    "INSERT INTO subjects (name, color_hex) VALUES (:name, :color);",
                    "UPDATE subjects SET name = :name, color_hex = :color WHERE id = :id;",
                    {{"name", name.trimmed()}, {"color", color}},
-                   "Такий предмет вже існує.", outErrorMessage);
+                   Lang::tr("Такий предмет вже існує."), outErrorMessage);
 }
 
 bool DatabaseManager::deleteEntity(Entity entity, int id, QString &outErrorMessage) {
     if (id <= 0) {
-        outErrorMessage = "Некоректний ідентифікатор запису.";
+        outErrorMessage = Lang::tr("Некоректний ідентифікатор запису.");
         return false;
     }
 
@@ -148,16 +149,16 @@ bool DatabaseManager::deleteEntity(Entity entity, int id, QString &outErrorMessa
         query.prepare(QString("DELETE FROM %1 WHERE id = :id;").arg(tableOf(entity)));
         query.bindValue(":id", id);
         if (!query.exec()) {
-            outErrorMessage = "Помилка видалення: " + query.lastError().text();
+            outErrorMessage = Lang::tr("Помилка видалення: ") + query.lastError().text();
             return false;
         }
         if (query.numRowsAffected() <= 0) {
-            outErrorMessage = "Запис не знайдено.";
+            outErrorMessage = Lang::tr("Запис не знайдено.");
             return false;
         }
         // Рядок плану без жодної групи нікому не потрібен.
         if (entity == Entity::Group && !query.exec("DELETE FROM plan_items WHERE id NOT IN (SELECT plan_id FROM plan_groups);")) {
-            outErrorMessage = "Помилка видалення: " + query.lastError().text();
+            outErrorMessage = Lang::tr("Помилка видалення: ") + query.lastError().text();
             return false;
         }
         return true;
@@ -183,7 +184,7 @@ bool DatabaseManager::saveGroupSubjects(const GroupSubjects &subjects, QString &
             }
         }
         if (!ok) {
-            outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+            outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
             abortAfterFailure(query.lastError());
         }
         return ok;
@@ -203,7 +204,7 @@ TeacherWishes DatabaseManager::getTeacherWishes(int teacherId) {
 
 bool DatabaseManager::saveTeacherWishes(int teacherId, const TeacherWishes &wishes, QString &outErrorMessage) {
     if (!m_db.transaction()) {
-        outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + m_db.lastError().text();
         return false;
     }
 
@@ -224,9 +225,9 @@ bool DatabaseManager::saveTeacherWishes(int teacherId, const TeacherWishes &wish
     };
     insert(wishes.busy, false);
     insert(wishes.unwanted - wishes.busy, true);
-    if (!ok) outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+    if (!ok) outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
     if (ok && !m_db.commit()) {
-        outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + m_db.lastError().text();
         ok = false;
     }
     if (!ok) m_db.rollback();
@@ -242,18 +243,18 @@ int DatabaseManager::maxUsedPair() {
 
 bool DatabaseManager::updateBellSchedule(const QList<BellItem> &bells, QString &outErrorMessage) {
     if (bells.isEmpty()) {
-        outErrorMessage = "Розклад дзвінків не може бути порожнім.";
+        outErrorMessage = Lang::tr("Розклад дзвінків не може бути порожнім.");
         return false;
     }
 
     QSqlQuery query(m_db);
     const int usedPair = maxUsedPair();
     if (usedPair < 0) {
-        outErrorMessage = "Не вдалося перевірити, які пари використовуються. Дзвінки не змінено.";
+        outErrorMessage = Lang::tr("Не вдалося перевірити, які пари використовуються. Дзвінки не змінено.");
         return false;
     }
     if (usedPair > bells.size()) {
-        outErrorMessage = QString("У розкладі вже є заняття на %1-й парі. Видалення пар, що використовуються, неможливе.")
+        outErrorMessage = Lang::tr("У розкладі вже є заняття на %1-й парі. Видалення пар, що використовуються, неможливе.")
                               .arg(usedPair);
         return false;
     }

@@ -1,4 +1,5 @@
 #include "entityscheduledialog.h"
+#include "language.h"
 #include "theme.h"
 #include "lineicon.h"
 #include "messages.h"
@@ -13,7 +14,7 @@ EntityScheduleDialog::EntityScheduleDialog(ViewMode mode, int entityId, const QS
     resize(980, 620);
 
     m_weekCombo = new QComboBox(this);
-    m_weekCombo->addItem("Усі тижні", 0);
+    m_weekCombo->addItem(Lang::tr("Усі тижні"), 0);
     for (int w = 1; w <= 4; ++w) {
         m_weekCombo->addItem(weekTypeName(w), w);
     }
@@ -23,10 +24,10 @@ EntityScheduleDialog::EntityScheduleDialog(ViewMode mode, int entityId, const QS
 
     m_grid = new ScheduleGrid(this);
 
-    auto *closeBtn = new QPushButton("Закрити", this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
 
     auto *topLayout = new QHBoxLayout();
-    topLayout->addWidget(new QLabel("Фільтр тижня:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Фільтр тижня:"), this));
     topLayout->addWidget(m_weekCombo);
     topLayout->addWidget(m_windowsLabel, 1);
 
@@ -47,7 +48,7 @@ void EntityScheduleDialog::showFor(ViewMode mode, int entityId, const QString &n
     if (error.isEmpty()) {
         dlg.exec();
     } else {
-        Messages::critical(parent, "Помилка", Messages::readFailure(error));
+        Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(error));
     }
 }
 
@@ -72,5 +73,5 @@ void EntityScheduleDialog::reload() {
     const bool windows = m_mode != ViewMode::Classroom;
     m_grid->setBells(bells, days, saturdays, db.studyBreaks());
     m_grid->showRecords(records, m_mode, ScheduleFilter(), windows, week, wishes);
-    m_windowsLabel->setText(windows ? QString("Вікон у розкладі: %1").arg(m_grid->windowsCount()) : QString());
+    m_windowsLabel->setText(windows ? Lang::tr("Вікон у розкладі: %1").arg(m_grid->windowsCount()) : QString());
 }

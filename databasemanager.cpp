@@ -1,4 +1,5 @@
 #include "databasemanager.h"
+#include "language.h"
 #include "databaseutils.h"
 
 void sortNames(QStringList &names) {
@@ -73,12 +74,12 @@ void DatabaseManager::abortAfterFailure(const QSqlError &error) {
 bool DatabaseManager::runAtomic(const std::function<bool()> &action, QString &outErrorMessage) {
     QSqlQuery query(m_db);
     if (!query.exec("SAVEPOINT change;")) {
-        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
         return false;
     }
     if (action()) {
         if (query.exec("RELEASE change;")) return true;
-        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
     }
     query.exec("ROLLBACK TO change;");
     query.exec("RELEASE change;");

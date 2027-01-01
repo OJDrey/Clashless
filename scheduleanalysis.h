@@ -2,6 +2,7 @@
 #define SCHEDULEANALYSIS_H
 
 #include <QList>
+#include "language.h"
 #include <QMap>
 #include <QPair>
 #include <QSet>
@@ -46,8 +47,8 @@ inline int cycleLength(const QList<ScheduleRecord> &records) {
 // Як часто буває пара. Цикл спільний для всього розкладу: щойно в ньому є пара 3-го чи 4-го тижня,
 // чисельник означає лише 1-й тиждень із чотирьох, а не кожен непарний.
 inline QString weekFrequency(int weekType, int cycle) {
-    if (weekType == 0) return "щотижня";
-    return cycle > 2 || weekType > 2 ? "раз на чотири тижні" : "через тиждень";
+    if (weekType == 0) return Lang::tr("щотижня");
+    return cycle > 2 || weekType > 2 ? Lang::tr("раз на чотири тижні") : Lang::tr("через тиждень");
 }
 
 // Попередження, якщо зі зміною розкладу наявні пари чисельника й знаменника проходитимуть рідше або частіше.
@@ -64,9 +65,9 @@ inline QString cycleChange(const QList<ScheduleRecord> &before, const QList<Sche
         lessons.insert({r.dayOfWeek, r.pairNumber, r.weekType, r.subgroup, r.subjectId, r.teacherId, r.classroomId});
     }
     if (lessons.isEmpty()) return QString();
-    return (isLong ? QString("З парою 3-го чи 4-го тижня цикл стане чотиритижневим для всього розкладу. "
+    return (isLong ? Lang::tr("З парою 3-го чи 4-го тижня цикл стане чотиритижневим для всього розкладу. "
                              "Пари чисельника й знаменника (їх %1) проходитимуть раз на чотири тижні, а не через тиждень.")
-                   : QString("У розкладі не лишиться пар 3-го й 4-го тижня, і цикл знову стане двотижневим. "
+                   : Lang::tr("У розкладі не лишиться пар 3-го й 4-го тижня, і цикл знову стане двотижневим. "
                              "Пари чисельника й знаменника (їх %1) проходитимуть через тиждень, а не раз на чотири тижні.")).arg(lessons.size());
 }
 
@@ -110,9 +111,9 @@ inline QString busyReason(const QList<ScheduleRecord> &lesson, const QList<Sched
         for (const auto &other : others) {
             if (other.dayOfWeek != day || other.pairNumber != pair || !weeksOverlap(r, other)) continue;
             if (other.groupId != r.groupId && sameLesson(other, r)) continue;  // групи об'єднаються в потік
-            if (other.groupId == r.groupId && subgroupsOverlap(other, r)) return lesson.size() > 1 ? "зайнята " + r.groupName : QString("група зайнята");
-            if (other.teacherId == r.teacherId) return "викладач зайнятий";
-            if (other.classroomId == r.classroomId) return "аудиторія зайнята";
+            if (other.groupId == r.groupId && subgroupsOverlap(other, r)) return lesson.size() > 1 ? Lang::tr("зайнята ") + r.groupName : Lang::tr("група зайнята");
+            if (other.teacherId == r.teacherId) return Lang::tr("викладач зайнятий");
+            if (other.classroomId == r.classroomId) return Lang::tr("аудиторія зайнята");
         }
     }
     return QString();
@@ -216,8 +217,8 @@ struct RoomLoad {
 };
 
 inline QString groupsText(const ScheduleRecord &r) {
-    const QString subgroup = r.subgroup > 0 ? QString(" (%1 підгр.)").arg(r.subgroup) : QString();
-    return (isStream(r) ? "потік " : "група ") + lessonGroups(r) + subgroup;
+    const QString subgroup = r.subgroup > 0 ? Lang::tr(" (%1 підгр.)").arg(r.subgroup) : QString();
+    return (isStream(r) ? Lang::tr("потік ") : Lang::tr("група ")) + lessonGroups(r) + subgroup;
 }
 
 // Зауваження до однієї пари; records - її записи, по одному на групу.
@@ -236,15 +237,15 @@ inline QList<Conflict> findRemarks(const QList<ScheduleRecord> &records) {
         allKnown = allKnown && r.students > 0;
     }
     if (lesson.roomCapacity > 0 && students > lesson.roomCapacity) {
-        remarks.append(Conflict{"Місткість", lesson.dayOfWeek, lesson.pairNumber,
-                                QString("Аудиторія %1 замала: місць %2, а студентів %3 (%4).")
+        remarks.append(Conflict{Lang::tr("Місткість"), lesson.dayOfWeek, lesson.pairNumber,
+                                Lang::tr("Аудиторія %1 замала: місць %2, а студентів %3 (%4).")
                                     .arg(lesson.roomNumber, QString::number(lesson.roomCapacity),
-                                         (allKnown ? "" : "щонайменше ") + QString::number(students), groupsText(lesson)),
+                                         (allKnown ? "" : Lang::tr("щонайменше ")) + QString::number(students), groupsText(lesson)),
                                 lesson.groupId, true});
     }
     if (lesson.wish != WishLevel::None) {
-        remarks.append(Conflict{"Побажання", lesson.dayOfWeek, lesson.pairNumber,
-                                QString(lesson.wish == WishLevel::Busy ? "%1 не може вести пари в цей час (%2)." : "%1 просить, якщо можна, не ставити пари в цей час (%2).")
+        remarks.append(Conflict{Lang::tr("Побажання"), lesson.dayOfWeek, lesson.pairNumber,
+                                QString(lesson.wish == WishLevel::Busy ? Lang::tr("%1 не може вести пари в цей час (%2).") : Lang::tr("%1 просить, якщо можна, не ставити пари в цей час (%2)."))
                                     .arg(lesson.teacherName, groupsText(lesson)),
                                 lesson.groupId, true});
     }
@@ -263,8 +264,8 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
     for (const auto &r : records) {
         bySlot[qMakePair(r.dayOfWeek, r.pairNumber)].append(r);
         if (!knownPairs.contains(r.pairNumber)) {
-            result.append(Conflict{"Дзвінки", r.dayOfWeek, r.pairNumber,
-                                   QString("Група %1: «%2» призначено на пару, якої немає в розкладі дзвінків.")
+            result.append(Conflict{Lang::tr("Дзвінки"), r.dayOfWeek, r.pairNumber,
+                                   Lang::tr("Група %1: «%2» призначено на пару, якої немає в розкладі дзвінків.")
                                        .arg(r.groupName, r.subjectName),
                                    r.groupId});
         }
@@ -278,7 +279,7 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
 
         const auto weekNote = [](const ScheduleRecord &a, const ScheduleRecord &b) {
             const int week = a.weekType != 0 ? a.weekType : b.weekType;
-            return week > 0 ? QString(" [%1 тиждень]").arg(week) : QString();
+            return week > 0 ? Lang::tr(" [%1 тиждень]").arg(week) : QString();
         };
 
         for (int i = 0; i < lessons.size(); ++i) {
@@ -288,14 +289,14 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
                 if (!weeksOverlap(a, b)) continue;
 
                 if (a.teacherId == b.teacherId) {
-                    result.append(Conflict{"Викладач", day, pair,
-                                           QString("%1 веде пари одночасно: %2 та %3.%4")
+                    result.append(Conflict{Lang::tr("Викладач"), day, pair,
+                                           Lang::tr("%1 веде пари одночасно: %2 та %3.%4")
                                                .arg(a.teacherName, groupsText(a), groupsText(b), weekNote(a, b)),
                                            a.groupId});
                 }
                 if (a.classroomId == b.classroomId) {
-                    result.append(Conflict{"Аудиторія", day, pair,
-                                           QString("Аудиторія %1 зайнята одночасно: %2 та %3.%4")
+                    result.append(Conflict{Lang::tr("Аудиторія"), day, pair,
+                                           Lang::tr("Аудиторія %1 зайнята одночасно: %2 та %3.%4")
                                                .arg(a.roomNumber, groupsText(a), groupsText(b), weekNote(a, b)),
                                            a.groupId});
                 }
@@ -308,8 +309,8 @@ inline QList<Conflict> findConflicts(const QList<ScheduleRecord> &records, const
                 const auto &b = list[j];
                 if (!weeksOverlap(a, b)) continue;
                 if (a.groupId == b.groupId && subgroupsOverlap(a, b)) {
-                    result.append(Conflict{"Група", day, pair,
-                                           QString("Група %1 має дві пари одночасно: «%2» та «%3».%4")
+                    result.append(Conflict{Lang::tr("Група"), day, pair,
+                                           Lang::tr("Група %1 має дві пари одночасно: «%2» та «%3».%4")
                                                .arg(groupLabel(a.groupName, qMax(a.subgroup, b.subgroup)), a.subjectName, b.subjectName, weekNote(a, b)),
                                            a.groupId});
                 }

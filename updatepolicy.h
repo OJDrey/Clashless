@@ -2,6 +2,7 @@
 #define UPDATEPOLICY_H
 
 #include <QByteArray>
+#include "language.h"
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
@@ -55,8 +56,8 @@ namespace UpdatePolicy {
 constexpr int kNeverRemind = -1;
 
 inline QList<QPair<int, QString>> reminderChoices() {
-    return {{0, "під час наступного запуску"}, {1, "через день"}, {3, "через 3 дні"},
-            {7, "через тиждень"}, {30, "через місяць"}, {kNeverRemind, "ніколи"}};
+    return {{0, Lang::tr("під час наступного запуску")}, {1, Lang::tr("через день")}, {3, Lang::tr("через 3 дні")},
+            {7, Lang::tr("через тиждень", "нагадування")}, {30, Lang::tr("через місяць")}, {kNeverRemind, Lang::tr("ніколи")}};
 }
 
 // Дата в майбутньому означає, що годинник переводили назад: тоді краще нагадати, ніж мовчати.

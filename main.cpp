@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "language.h"
 #include "autobackupdialog.h"
 #include "databasemanager.h"
 #include "theme.h"
@@ -7,9 +8,9 @@
 #include "weekcycle.h"
 #include <QApplication>
 #include <QDir>
-#include <QLibraryInfo>
+#include <QFile>
 #include <QStandardPaths>
-#include <QTranslator>
+#include <memory>
 #include "messages.h"
 
 int main(int argc, char *argv[])
@@ -18,39 +19,47 @@ int main(int argc, char *argv[])
     // Стара назва програми визначає теку з базою; зміна назви тут відкрила б порожню базу.
     a.setApplicationName("SmartSchedule");
     a.setApplicationVersion(APP_VERSION);
-    // Українські написи на стандартних кнопках і вікнах Qt.
-    QTranslator translator;
-    if (translator.load("qt_uk", QLibraryInfo::path(QLibraryInfo::TranslationsPath))) a.installTranslator(&translator);
+
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString language = Lang::initial(Lang::saved(), QFile::exists(dataDir + "/schedule.db"), QLocale::system());
+    // Записуємо й перший вибір: під час наступного запуску база вже існуватиме.
+    if (Lang::saved() != language) Lang::save(language);
+    Lang::use(language);
 
     ThemeManager::apply(ThemeManager::saved());
 
 #ifdef Q_OS_WIN
     if (isMutexHeld(kUpdatingMutex)) {
-        Messages::information(nullptr, "Оновлення", "Зараз встановлюється нова версія Clashless. Відкрийте програму за хвилину.");
+        Messages::information(nullptr, Lang::tr("Оновлення"), Lang::tr("Зараз встановлюється нова версія Clashless. Відкрийте програму за хвилину."));
         return 0;
     }
     // Існує, доки працює хоч одне вікно програми: за ним інсталятор бачить, що її файли зайняті.
     CreateMutexW(nullptr, FALSE, kRunningMutex);
 #endif
 
-    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dataDir);
 
     if (!DatabaseManager::instance().connectToDatabase(dataDir + "/schedule.db") && !AutoBackupDialog::offerRestore()) {
-        Messages::critical(nullptr, "Помилка", "Не вдалося відкрити базу даних. Програма завершується.");
+        Messages::critical(nullptr, Lang::tr("Помилка"), Lang::tr("Не вдалося відкрити базу даних. Програма завершується."));
         return -1;
     }
 
     WeekCycle::rememberSemesterStart();
 
-    MainWindow w;
-    w.setWindowTitle(APP_NAME " - Автоматизація розкладу занять");
-    w.resize(1080, 720);
-    w.show();
-    w.makeDailyCopy();
-    w.updates()->start();
-
-    const int result = a.exec();
-    w.updates()->installOnExit();
+    std::unique_ptr<MainWindow> window;
+    int result = 0;
+    do {
+        // Після зміни мови нове вікно стає на місце попереднього, яке зникає вже під ним.
+        auto next = std::make_unique<MainWindow>();
+        next->setWindowTitle(APP_NAME " - " + Lang::tr("Автоматизація розкладу занять"));
+        next->resize(1080, 720);
+        if (window) next->restoreGeometry(window->saveGeometry());
+        next->show();
+        window = std::move(next);
+        window->makeDailyCopy();
+        window->updates()->start();
+        result = a.exec();
+    } while (result == Lang::ChangedExitCode);
+    window->updates()->installOnExit();
     return result;
 }

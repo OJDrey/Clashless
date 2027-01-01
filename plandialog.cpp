@@ -1,4 +1,5 @@
 #include "plandialog.h"
+#include "language.h"
 #include "curriculum.h"
 #include "filedialogs.h"
 #include "generatedialog.h"
@@ -33,12 +34,12 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
     db.clearReadError();
 
     QDialog dlg(parent);
-    dlg.setWindowTitle(initial.id > 0 ? "Редагування рядка плану" : "Новий рядок плану");
+    dlg.setWindowTitle(initial.id > 0 ? Lang::tr("Редагування рядка плану") : Lang::tr("Новий рядок плану"));
     dlg.resize(460, 500);
 
     auto *groupList = new GroupChecklist(&dlg);
     groupList->setGroups(db.getGroups(), QSet<int>(initial.groupIds.cbegin(), initial.groupIds.cend()));
-    auto *groupsHint = new QLabel("Кілька позначених груп означають потокову пару", &dlg);
+    auto *groupsHint = new QLabel(Lang::tr("Кілька позначених груп означають потокову пару"), &dlg);
     groupsHint->setWordWrap(true);
     ThemeManager::setRole(groupsHint, "secondary");
 
@@ -56,16 +57,16 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
     auto *teacherCombo = new QComboBox(&dlg);
     for (const auto &t : db.getTeachers()) teacherCombo->addItem(t.name, t.id);
     auto *roomCombo = new QComboBox(&dlg);
-    roomCombo->addItem("Будь-яка, де вистачить місць", 0);
-    for (const auto &r : db.getClassrooms()) roomCombo->addItem(QString("Ауд. %1 (місткість: %2)").arg(r.roomNumber).arg(r.capacity), r.id);
+    roomCombo->addItem(Lang::tr("Будь-яка, де вистачить місць"), 0);
+    for (const auto &r : db.getClassrooms()) roomCombo->addItem(Lang::tr("Ауд. %1 (місткість: %2)").arg(r.roomNumber).arg(r.capacity), r.id);
     auto *pairsSpin = new QDoubleSpinBox(&dlg);
     pairsSpin->setDecimals(1);
     pairsSpin->setSingleStep(0.5);
     pairsSpin->setRange(0.5, MaxPlanPairs / 2.0);
-    pairsSpin->setToolTip("0,5 означає пару через тиждень");
+    pairsSpin->setToolTip(Lang::tr("0,5 означає пару через тиждень"));
 
     if (!db.readError().isEmpty()) {
-        Messages::critical(parent, "Помилка", Messages::readFailure(db.readError()));
+        Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return false;
     }
     selectData(subgroupCombo, initial.subgroup);
@@ -79,16 +80,16 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
     groupsColumn->addWidget(groupList);
     groupsColumn->addWidget(groupsHint);
     auto *form = new QFormLayout();
-    form->addRow("Групи:", groupsColumn);
-    form->addRow("Підгрупа:", subgroupCombo);
-    form->addRow("Предмет:", subjectCombo);
-    form->addRow("Викладач:", teacherCombo);
-    form->addRow("Пар на тиждень:", pairsSpin);
-    form->addRow("Аудиторія:", roomCombo);
+    form->addRow(Lang::tr("Групи:"), groupsColumn);
+    form->addRow(Lang::tr("Підгрупа:"), subgroupCombo);
+    form->addRow(Lang::tr("Предмет:"), subjectCombo);
+    form->addRow(Lang::tr("Викладач:"), teacherCombo);
+    form->addRow(Lang::tr("Пар на тиждень:"), pairsSpin);
+    form->addRow(Lang::tr("Аудиторія:"), roomCombo);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    buttons->button(QDialogButtonBox::Ok)->setText("Зберегти");
-    buttons->button(QDialogButtonBox::Cancel)->setText("Скасувати");
+    buttons->button(QDialogButtonBox::Ok)->setText(Lang::tr("Зберегти"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(Lang::tr("Скасувати"));
     auto *layout = new QVBoxLayout(&dlg);
     layout->addLayout(form, 1);
     layout->addWidget(buttons);
@@ -110,23 +111,23 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
         item.pairsPerTwoWeeks = qRound(pairsSpin->value() * 2);
 
         QString error;
-        const UndoStep step((initial.id > 0 ? "зміна плану: " : "додавання до плану: ") + planLine(item));
+        const UndoStep step((initial.id > 0 ? Lang::tr("зміна плану: ") : Lang::tr("додавання до плану: ")) + planLine(item));
         if (db.savePlanItem(item, error)) dlg.accept();
-        else Messages::critical(&dlg, "Рядок не збережено", error);
+        else Messages::critical(&dlg, Lang::tr("Рядок не збережено"), error);
     });
     return dlg.exec() == QDialog::Accepted;
 }
 }
 
 PlanDialog::PlanDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Навчальний план");
+    setWindowTitle(Lang::tr("Навчальний план"));
     resize(1060, 620);
 
-    auto *addBtn = new QPushButton(LineIcon::get("plus"), "Додати", this);
-    auto *editBtn = new QPushButton(LineIcon::get("pencil"), "Редагувати", this);
-    auto *deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити", this);
-    auto *takeBtn = new QPushButton(LineIcon::get("calendar"), "Взяти з розкладу", this);
-    takeBtn->setToolTip("Додає до плану пари розкладу, яких у ньому ще немає");
+    auto *addBtn = new QPushButton(LineIcon::get("plus"), Lang::tr("Додати"), this);
+    auto *editBtn = new QPushButton(LineIcon::get("pencil"), Lang::tr("Редагувати"), this);
+    auto *deleteBtn = new QPushButton(LineIcon::get("trash"), Lang::tr("Видалити"), this);
+    auto *takeBtn = new QPushButton(LineIcon::get("calendar"), Lang::tr("Взяти з розкладу"), this);
+    takeBtn->setToolTip(Lang::tr("Додає до плану пари розкладу, яких у ньому ще немає"));
     m_groupCombo = new NameCombo(this);
 
     auto *topLayout = new QHBoxLayout();
@@ -135,10 +136,10 @@ PlanDialog::PlanDialog(QWidget *parent) : QDialog(parent) {
     topLayout->addWidget(deleteBtn);
     topLayout->addWidget(takeBtn);
     topLayout->addStretch(1);
-    topLayout->addWidget(new QLabel("Група:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Група:"), this));
     topLayout->addWidget(m_groupCombo);
 
-    const QStringList headers = {"Групи", "Підгрупа", "Предмет", "Викладач", "Пар на тиждень", "Аудиторія", "У розкладі"};
+    const QStringList headers = {Lang::tr("Групи"), Lang::tr("Підгрупа"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Пар на тиждень"), Lang::tr("Аудиторія"), Lang::tr("У розкладі")};
     m_tableWidget = new QTableWidget(0, headers.size(), this);
     m_tableWidget->setHorizontalHeaderLabels(headers);
     m_tableWidget->verticalHeader()->hide();
@@ -155,11 +156,11 @@ PlanDialog::PlanDialog(QWidget *parent) : QDialog(parent) {
     m_missingLabel->setTextFormat(Qt::PlainText);
     m_missingLabel->setWordWrap(true);
 
-    auto *importBtn = new QPushButton(LineIcon::get("import"), "Імпорт (Excel/CSV)", this);
-    auto *exportBtn = new QPushButton(LineIcon::get("export"), "Експорт (Excel/CSV)", this);
-    m_generateBtn = new QPushButton(LineIcon::get("generate", QPalette::HighlightedText), "Скласти розклад...", this);
+    auto *importBtn = new QPushButton(LineIcon::get("import"), Lang::tr("Імпорт (Excel/CSV)"), this);
+    auto *exportBtn = new QPushButton(LineIcon::get("export"), Lang::tr("Експорт (Excel/CSV)"), this);
+    m_generateBtn = new QPushButton(LineIcon::get("generate", QPalette::HighlightedText), Lang::tr("Скласти розклад..."), this);
     ThemeManager::setRole(m_generateBtn, "primary");
-    auto *closeBtn = new QPushButton("Закрити", this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(importBtn);
     bottomLayout->addWidget(exportBtn);
@@ -198,7 +199,7 @@ void PlanDialog::reload() {
     const auto missing = Curriculum::missingInPlan(db.getGroupSubjects(), plan);
     if (!db.readError().isEmpty()) {
         // Поки вікно ще не показано, про збій повідомляє той, хто його відкриває.
-        if (isVisible()) Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        if (isVisible()) Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
     // Новий рядок стає вибраним, тоді наступний предмет додається тій самій групі.
@@ -220,7 +221,7 @@ void PlanDialog::reload() {
         const QSignalBlocker blocker(m_groupCombo);
         const int current = m_groupCombo->currentData().toInt();
         m_groupCombo->clear();
-        m_groupCombo->addItem("Усі групи", 0);
+        m_groupCombo->addItem(Lang::tr("Усі групи"), 0);
         for (const auto &g : groups) m_groupCombo->addItem(g.name, g.id);
         selectData(m_groupCombo, current);
     }
@@ -251,8 +252,8 @@ void PlanDialog::showPlan() {
 
         const QStringList cells = {
             item.groupNames.join(", "), item.subgroup > 0 ? QString::number(item.subgroup) : QString(), item.subjectName, item.teacherName,
-            Curriculum::pairsText(need / 4.0), item.roomNumber.isEmpty() ? QString("будь-яка") : item.roomNumber,
-            QString("%1 з %2").arg(Curriculum::pairsText(placed / 4.0), Curriculum::pairsText(need / 4.0))};
+            Curriculum::pairsText(need / 4.0), item.roomNumber.isEmpty() ? Lang::tr("будь-яка") : item.roomNumber,
+            Lang::tr("%1 з %2").arg(Curriculum::pairsText(placed / 4.0), Curriculum::pairsText(need / 4.0))};
         const int row = m_tableWidget->rowCount();
         m_tableWidget->insertRow(row);
         for (int c = 0; c < cells.size(); ++c) {
@@ -270,8 +271,8 @@ void PlanDialog::showPlan() {
 
     const bool empty = m_plan.isEmpty();
     ThemeManager::setRole(m_summaryLabel, empty ? "secondary" : "strong");
-    m_summaryLabel->setText(empty ? QString("План порожній. Додайте рядки, імпортуйте файл або візьміть пари, які вже є в розкладі.")
-                                  : QString("Пар на тиждень за планом: %1 | у розкладі: %2 | лишилося поставити: %3")
+    m_summaryLabel->setText(empty ? Lang::tr("План порожній. Додайте рядки, імпортуйте файл або візьміть пари, які вже є в розкладі.")
+                                  : Lang::tr("Пар на тиждень за планом: %1 | у розкладі: %2 | лишилося поставити: %3")
                                         .arg(Curriculum::pairsText(needed / 4.0), Curriculum::pairsText(ready / 4.0), Curriculum::pairsText((needed - ready) / 4.0)));
 
     QStringList missing;
@@ -282,7 +283,7 @@ void PlanDialog::showPlan() {
         const auto count = m_missing.value(m_groupCombo->itemData(i).toInt()).size();
         if (count > 0) missing << QString("%1 (%2)").arg(m_groupCombo->itemText(i)).arg(count);
     }
-    m_missingLabel->setText((groupId > 0 ? "Предмети групи, яких ще немає в плані: " : "У плані ще немає частини предметів груп: ") + missing.join(", "));
+    m_missingLabel->setText((groupId > 0 ? Lang::tr("Предмети групи, яких ще немає в плані: ") : Lang::tr("У плані ще немає частини предметів груп: ")) + missing.join(", "));
     m_missingLabel->setVisible(!missing.isEmpty());
 }
 
@@ -320,7 +321,7 @@ void PlanDialog::onAddClicked() {
 void PlanDialog::onEditClicked() {
     const PlanItem *item = currentItem();
     if (!item) {
-        Messages::information(this, "Інформація", "Оберіть рядок плану для редагування.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть рядок плану для редагування."));
         return;
     }
     if (editPlanItem(this, *item)) reload();
@@ -329,15 +330,15 @@ void PlanDialog::onEditClicked() {
 void PlanDialog::onDeleteClicked() {
     const PlanItem *item = currentItem();
     if (!item) {
-        Messages::information(this, "Інформація", "Оберіть рядок плану для видалення.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть рядок плану для видалення."));
         return;
     }
     const QString name = planLine(*item);
-    if (Messages::question(this, "Підтвердження", "Видалити з плану: " + name + "?" + kNewLine + "Пари, що вже є в розкладі, лишаться.") != QMessageBox::Yes) return;
+    if (Messages::question(this, Lang::tr("Підтвердження"), Lang::tr("Видалити з плану: ") + name + "?" + kNewLine + Lang::tr("Пари, що вже є в розкладі, лишаться.")) != QMessageBox::Yes) return;
 
     QString error;
-    const UndoStep step("видалення з плану: " + name);
-    if (!DatabaseManager::instance().deletePlanItem(item->id, error)) Messages::critical(this, "Помилка", error);
+    const UndoStep step(Lang::tr("видалення з плану: ") + name);
+    if (!DatabaseManager::instance().deletePlanItem(item->id, error)) Messages::critical(this, Lang::tr("Помилка"), error);
     reload();
 }
 
@@ -346,35 +347,35 @@ void PlanDialog::onTakeClicked() {
     db.clearReadError();
     const auto items = Curriculum::fromSchedule(db.getPlanItems(), db.getAllScheduleRecords());
     if (!db.readError().isEmpty()) {
-        Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
     if (items.isEmpty()) {
-        Messages::information(this, "Навчальний план", "Усі пари розкладу вже є в плані.");
+        Messages::information(this, Lang::tr("Навчальний план"), Lang::tr("Усі пари розкладу вже є в плані."));
         return;
     }
-    if (Messages::question(this, "Навчальний план", QString("Додати до плану пари, які вже є в розкладі? Нових рядків: %1.").arg(items.size())) != QMessageBox::Yes) return;
+    if (Messages::question(this, Lang::tr("Навчальний план"), Lang::tr("Додати до плану пари, які вже є в розкладі? Нових рядків: %1.").arg(items.size())) != QMessageBox::Yes) return;
 
     QString error;
-    const UndoStep step("план із розкладу");
+    const UndoStep step(Lang::tr("план із розкладу"));
     bool ok = db.beginTransaction();
-    if (!ok) error = "не вдалося почати запис у базу даних.";
+    if (!ok) error = Lang::tr("не вдалося почати запис у базу даних.");
     for (const auto &item : items) ok = ok && db.savePlanItem(item, error);
     if (!ok || !db.commitTransaction()) {
         db.rollbackTransaction();
-        Messages::critical(this, "Помилка", "План не змінено: " + error);
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("План не змінено: ") + error);
     }
     reload();
 }
 
 void PlanDialog::onImportClicked() {
-    const QString path = FileDialogs::openFile(this, "Імпорт навчального плану", "Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)");
+    const QString path = FileDialogs::openFile(this, Lang::tr("Імпорт навчального плану"), Lang::tr("Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)"));
     if (path.isEmpty()) return;
 
     QString error;
     const auto rows = Curriculum::parse(TableFile::read(path, error));
     if (rows.isEmpty()) {
-        Messages::warning(this, "Імпорт", !error.isEmpty() ? error : "У файлі немає рядків плану. Потрібні стовпці: " + Curriculum::header().join(", ") + ".");
+        Messages::warning(this, Lang::tr("Імпорт"), !error.isEmpty() ? error : Lang::tr("У файлі немає рядків плану. Потрібні стовпці: ") + Curriculum::header().join(", ") + ".");
         return;
     }
 
@@ -382,39 +383,39 @@ void PlanDialog::onImportClicked() {
     db.clearReadError();
     const QStringList missing = Curriculum::missingNames(rows);
     if (!db.readError().isEmpty()) {
-        Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
     const auto listed = [](const QStringList &lines) {
-        return lines.mid(0, 10).join(kNewLine) + (lines.size() > 10 ? kNewLine + QString("... та ще %1").arg(lines.size() - 10) : QString());
+        return lines.mid(0, 10).join(kNewLine) + (lines.size() > 10 ? kNewLine + Lang::tr("... та ще %1").arg(lines.size() - 10) : QString());
     };
     if (!missing.isEmpty()
-        && Messages::choose(this, "Імпорт", QString("Цього немає в довідниках, тому буде створено (%1):").arg(missing.size()) + kNewLine + listed(missing),
-                            {"Створити й імпортувати"}) != 0) {
+        && Messages::choose(this, Lang::tr("Імпорт"), Lang::tr("Цього немає в довідниках, тому буде створено (%1):").arg(missing.size()) + kNewLine + listed(missing),
+                            {Lang::tr("Створити й імпортувати")}) != 0) {
         return;
     }
 
-    const UndoStep step("імпорт навчального плану");
+    const UndoStep step(Lang::tr("імпорт навчального плану"));
     const auto report = Curriculum::import(rows);
     if (!report.failure.isEmpty()) {
-        Messages::critical(this, "Імпорт", "План не змінено. " + report.failure);
+        Messages::critical(this, Lang::tr("Імпорт"), Lang::tr("План не змінено. ") + report.failure);
         return;
     }
-    QString text = QString("Імпортовано рядків: %1 з %2.").arg(report.saved).arg(rows.size());
-    if (!report.errors.isEmpty()) text += QString(kNewLine) + kNewLine + "Пропущено:" + kNewLine + listed(report.errors);
-    Messages::information(this, "Імпорт", text);
+    QString text = Lang::tr("Імпортовано рядків: %1 з %2.").arg(report.saved).arg(rows.size());
+    if (!report.errors.isEmpty()) text += QString(kNewLine) + kNewLine + Lang::tr("Пропущено:") + kNewLine + listed(report.errors);
+    Messages::information(this, Lang::tr("Імпорт"), text);
     reload();
 }
 
 void PlanDialog::onExportClicked() {
     QString selectedFilter;
-    QString path = FileDialogs::saveFile(this, "Експорт навчального плану", "Навчальний план.xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
+    QString path = FileDialogs::saveFile(this, Lang::tr("Експорт навчального плану"), Lang::tr("Навчальний план.xlsx"), "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
 
     QString error;
-    if (TableFile::write(path, Curriculum::toRows(m_plan), error)) Messages::information(this, "Експорт", "План успішно збережено.");
-    else Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
+    if (TableFile::write(path, Curriculum::toRows(m_plan), error)) Messages::information(this, Lang::tr("Експорт"), Lang::tr("План успішно збережено."));
+    else Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося зберегти файл: ") + error);
 }
 
 void PlanDialog::onGenerateClicked() {

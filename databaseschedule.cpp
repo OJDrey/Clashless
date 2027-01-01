@@ -1,4 +1,5 @@
 #include "databasemanager.h"
+#include "language.h"
 #include "databaseutils.h"
 #include <algorithm>
 
@@ -36,7 +37,7 @@ QString StudyBreaks::title(const QDate &date) const {
     for (const auto &dayOff : daysOff) {
         if (dayOff.includes(date)) return dayOff.name;
     }
-    return semesterEnd.isValid() && date > semesterEnd ? QString("семестр закінчився") : QString();
+    return semesterEnd.isValid() && date > semesterEnd ? Lang::tr("семестр закінчився") : QString();
 }
 
 QString StudyBreaks::reason(const QDate &date) const {
@@ -44,9 +45,9 @@ QString StudyBreaks::reason(const QDate &date) const {
     for (const auto &dayOff : daysOff) {
         if (!dayOff.includes(date)) continue;
         const QString dates = dayOff.from == dayOff.to ? dayOff.from.toString(format) : dayOff.from.toString(format) + " - " + dayOff.to.toString(format);
-        return QString("Пар немає: %1 (%2).").arg(dayOff.name, dates);
+        return Lang::tr("Пар немає: %1 (%2).").arg(dayOff.name, dates);
     }
-    return semesterEnd.isValid() && date > semesterEnd ? "Семестр закінчився " + semesterEnd.toString(format) + "." : QString();
+    return semesterEnd.isValid() && date > semesterEnd ? Lang::tr("Семестр закінчився ") + semesterEnd.toString(format) + "." : QString();
 }
 
 int DatabaseManager::maxWeekType() {
@@ -105,7 +106,7 @@ bool DatabaseManager::saveDaysOff(const QList<DayOff> &daysOff, QString &outErro
             ok = query.exec();
         }
         if (ok) return true;
-        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
         abortAfterFailure(query.lastError());
         return false;
     }, outErrorMessage);
@@ -166,13 +167,13 @@ QString DatabaseManager::findConflict(const ScheduleRecord &record) {
         const char *column;
         int value;
         int subgroup;  // різні підгрупи займаються одночасно, але викладач і аудиторія в них мають бути різні
-        const char *message;
+        QString message;
     };
 
     const Check checks[] = {
-        {"s.teacher_id", record.teacherId, 0, "Конфлікт: викладач вже веде пару у групи %1 у цей час!"},
-        {"s.classroom_id", record.classroomId, 0, "Конфлікт: аудиторія вже зайнята групою %1 у цей час!"},
-        {"s.group_id", record.groupId, record.subgroup, "Конфлікт: у групи %1 вже є пара у цей час!"}
+        {"s.teacher_id", record.teacherId, 0, Lang::tr("Конфлікт: викладач вже веде пару у групи %1 у цей час!")},
+        {"s.classroom_id", record.classroomId, 0, Lang::tr("Конфлікт: аудиторія вже зайнята групою %1 у цей час!")},
+        {"s.group_id", record.groupId, record.subgroup, Lang::tr("Конфлікт: у групи %1 вже є пара у цей час!")}
     };
 
     for (const auto &c : checks) {
@@ -201,16 +202,16 @@ QString DatabaseManager::findConflict(const ScheduleRecord &record) {
         query.bindValue(":sub_same", record.subgroup);
 
         if (!query.exec())
-            return "Помилка бази даних: " + query.lastError().text();
+            return Lang::tr("Помилка бази даних: ") + query.lastError().text();
         if (query.next())
-            return QString::fromUtf8(c.message).arg(groupLabel(query.value(0).toString(), query.value(1).toInt()));
+            return c.message.arg(groupLabel(query.value(0).toString(), query.value(1).toInt()));
     }
     return QString();
 }
 
 bool DatabaseManager::addScheduleRecord(const ScheduleRecord &record, QString &outErrorMessage) {
     if (record.groupId <= 0 || record.subjectId <= 0 || record.teacherId <= 0 || record.classroomId <= 0) {
-        outErrorMessage = "Заповніть усі поля: група, предмет, викладач та аудиторія.";
+        outErrorMessage = Lang::tr("Заповніть усі поля: група, предмет, викладач та аудиторія.");
         return false;
     }
 
@@ -231,7 +232,7 @@ bool DatabaseManager::addScheduleRecord(const ScheduleRecord &record, QString &o
     bindLesson(query, record);
 
     if (!query.exec()) {
-        outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
         abortAfterFailure(query.lastError());
         return false;
     }
@@ -245,7 +246,7 @@ bool DatabaseManager::setLessonPinned(const ScheduleRecord &lesson, bool pinned,
     query.bindValue(":pinned_now", pinned ? 1 : 0);
     bindLesson(query, lesson);
     if (query.exec()) return true;
-    outErrorMessage = "Помилка бази даних: " + query.lastError().text();
+    outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
     abortAfterFailure(query.lastError());
     return false;
 }
@@ -253,7 +254,7 @@ bool DatabaseManager::setLessonPinned(const ScheduleRecord &lesson, bool pinned,
 bool DatabaseManager::saveLesson(const ScheduleRecord &lesson, const QList<int> &groupIds, const QList<int> &replacedIds,
                                  QString &outErrorMessage) {
     if (groupIds.isEmpty()) {
-        outErrorMessage = "Позначте хоча б одну групу.";
+        outErrorMessage = Lang::tr("Позначте хоча б одну групу.");
         return false;
     }
     QList<ScheduleRecord> records;
@@ -266,16 +267,16 @@ bool DatabaseManager::saveLesson(const ScheduleRecord &lesson, const QList<int> 
 
 bool DatabaseManager::replaceRecords(const QList<int> &replacedIds, const QList<ScheduleRecord> &records, QString &outErrorMessage) {
     if (!m_db.transaction()) {
-        outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + m_db.lastError().text();
         return false;
     }
 
     // Старі записи прибираємо до перевірки: інакше пара конфліктувала б сама із собою.
     bool ok = replacedIds.isEmpty() || deleteScheduleRecords(replacedIds);
-    if (!ok) outErrorMessage = "Не вдалося замінити пару: її вже видалено або база недоступна.";
+    if (!ok) outErrorMessage = Lang::tr("Не вдалося замінити пару: її вже видалено або база недоступна.");
     for (int i = 0; ok && i < records.size(); ++i) ok = addScheduleRecord(records[i], outErrorMessage);
     if (ok && !m_db.commit()) {
-        outErrorMessage = "Помилка бази даних: " + m_db.lastError().text();
+        outErrorMessage = Lang::tr("Помилка бази даних: ") + m_db.lastError().text();
         ok = false;
     }
     if (!ok) m_db.rollback();

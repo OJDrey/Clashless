@@ -1,4 +1,5 @@
 #include "daysoffdialog.h"
+#include "language.h"
 #include "lineicon.h"
 #include "messages.h"
 #include "theme.h"
@@ -16,7 +17,7 @@ enum Column { FromColumn, ToColumn, NameColumn, DeleteColumn };
 }
 
 DaysOffDialog::DaysOffDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Свята й канікули");
+    setWindowTitle(Lang::tr("Свята й канікули"));
     resize(660, 420);
 
     auto &db = DatabaseManager::instance();
@@ -25,13 +26,13 @@ DaysOffDialog::DaysOffDialog(QWidget *parent) : QDialog(parent) {
     m_saturdayStudied = db.studyDays() == MaxWeekDays;
     m_saturdays = db.saturdayPeriod();
 
-    auto *hint = new QLabel("У ці дні пар немає ні в кого: їх пропускають заміни викладачів і експорт у календар. "
-                            "Тижні циклу рахуються далі, ніби канікул не було.", this);
+    auto *hint = new QLabel(Lang::tr("У ці дні пар немає ні в кого: їх пропускають заміни викладачів і експорт у календар. "
+                            "Тижні циклу рахуються далі, ніби канікул не було."), this);
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");
 
     m_table = new QTableWidget(0, 4, this);
-    m_table->setHorizontalHeaderLabels({"Від", "До", "Назва", ""});
+    m_table->setHorizontalHeaderLabels({Lang::tr("Від"), Lang::tr("До"), Lang::tr("Назва"), ""});
     m_table->verticalHeader()->hide();
     m_table->verticalHeader()->setDefaultSectionSize(40);
     m_table->horizontalHeader()->setSectionResizeMode(NameColumn, QHeaderView::Stretch);
@@ -46,11 +47,11 @@ DaysOffDialog::DaysOffDialog(QWidget *parent) : QDialog(parent) {
     m_infoLabel->setWordWrap(true);
     m_infoLabel->setMinimumHeight(2 * fontMetrics().lineSpacing());  // вікно не змінює висоти разом із текстом
 
-    auto *addBtn = new QPushButton(LineIcon::get("plus"), "Додати", this);
-    m_saveBtn = new QPushButton("Зберегти", this);
+    auto *addBtn = new QPushButton(LineIcon::get("plus"), Lang::tr("Додати"), this);
+    m_saveBtn = new QPushButton(Lang::tr("Зберегти"), this);
     m_saveBtn->setDefault(true);
     ThemeManager::setRole(m_saveBtn, "primary");
-    auto *cancelBtn = new QPushButton("Скасувати", this);
+    auto *cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
 
     auto *topLayout = new QHBoxLayout();
     topLayout->addWidget(addBtn);
@@ -88,11 +89,11 @@ void DaysOffDialog::appendRow(const DayOff &dayOff) {
     auto *to = dateEdit(dayOff.to);
     auto *name = new QLineEdit(dayOff.name, m_table);
     name->setMaxLength(100);
-    name->setPlaceholderText("Наприклад, зимові канікули");
+    name->setPlaceholderText(Lang::tr("Наприклад, зимові канікули"));
     auto *deleteBtn = new QPushButton(LineIcon::get("trash"), QString(), m_table);
     deleteBtn->setAutoDefault(false);
-    deleteBtn->setToolTip("Видалити");
-    deleteBtn->setAccessibleName("Видалити");
+    deleteBtn->setToolTip(Lang::tr("Видалити"));
+    deleteBtn->setAccessibleName(Lang::tr("Видалити"));
 
     m_table->setCellWidget(row, FromColumn, from);
     m_table->setCellWidget(row, ToColumn, to);
@@ -137,9 +138,9 @@ QList<DayOff> DaysOffDialog::daysOff() const {
 QString DaysOffDialog::problem(const QList<DayOff> &list) {
     for (int i = 0; i < list.size(); ++i) {
         const auto &dayOff = list[i];
-        if (dayOff.from > dayOff.to) return QString("Рядок %1: останній день раніше за перший.").arg(i + 1);
-        if (dayOff.from.addYears(1) < dayOff.to) return QString("Рядок %1: період довший за рік.").arg(i + 1);
-        if (dayOff.name.isEmpty()) return QString("Рядок %1: вкажіть назву.").arg(i + 1);
+        if (dayOff.from > dayOff.to) return Lang::tr("Рядок %1: останній день раніше за перший.").arg(i + 1);
+        if (dayOff.from.addYears(1) < dayOff.to) return Lang::tr("Рядок %1: період довший за рік.").arg(i + 1);
+        if (dayOff.name.isEmpty()) return Lang::tr("Рядок %1: вкажіть назву.").arg(i + 1);
     }
     return QString();
 }
@@ -149,7 +150,7 @@ void DaysOffDialog::updateState() {
     const QString error = problem(list);
     QStringList info;
     if (error.isEmpty() && list.isEmpty()) {
-        info << "Свят і канікул не вказано.";
+        info << Lang::tr("Свят і канікул не вказано.");
     } else if (error.isEmpty()) {
         QSet<QDate> days;  // періоди можуть перетинатися
         for (const auto &dayOff : list) {
@@ -158,9 +159,9 @@ void DaysOffDialog::updateState() {
                 if (day < Qt::Saturday || (day == Qt::Saturday && m_saturdayStudied && m_saturdays.includes(date))) days << date;
             }
         }
-        info << QString("Навчальних днів без пар: %1.").arg(days.size());
+        info << Lang::tr("Навчальних днів без пар: %1.").arg(days.size());
         const auto lost = std::count_if(m_substitutions.cbegin(), m_substitutions.cend(), [&days](const Substitution &s) { return days.contains(s.date); });
-        if (lost > 0) info << QString("На ці дні вже призначено замін: %1. Вони не відбудуться.").arg(lost);
+        if (lost > 0) info << Lang::tr("На ці дні вже призначено замін: %1. Вони не відбудуться.").arg(lost);
     }
     ThemeManager::setRole(m_infoLabel, error.isEmpty() ? "secondary" : "error");
     m_infoLabel->setText(error.isEmpty() ? info.join(" ") : error);
@@ -183,7 +184,7 @@ void DaysOffDialog::onSaveClicked() {
         return;
     }
     QString error;
-    const UndoStep step("зміна свят і канікул");
+    const UndoStep step(Lang::tr("зміна свят і канікул"));
     if (DatabaseManager::instance().saveDaysOff(list, error)) accept();
-    else Messages::critical(this, "Свята й канікули не збережено", error);
+    else Messages::critical(this, Lang::tr("Свята й канікули не збережено"), error);
 }

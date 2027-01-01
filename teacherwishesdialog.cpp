@@ -1,4 +1,5 @@
 #include "teacherwishesdialog.h"
+#include "language.h"
 #include "messages.h"
 #include "schedulefilter.h"
 #include "theme.h"
@@ -19,7 +20,7 @@ WishLevel levelOf(const QTableWidgetItem *item) {
 TeacherWishesDialog::TeacherWishesDialog(int teacherId, const QString &name, QWidget *parent)
     : QDialog(parent), m_teacherId(teacherId)
 {
-    setWindowTitle("Побажання викладача: " + name);
+    setWindowTitle(Lang::tr("Побажання викладача: ") + name);
     resize(760, 460);
 
     auto &db = DatabaseManager::instance();
@@ -27,17 +28,17 @@ TeacherWishesDialog::TeacherWishesDialog(int teacherId, const QString &name, QWi
     m_bells = db.getBellSchedule();
     const TeacherWishes saved = db.getTeacherWishes(teacherId);
 
-    auto *hint = new QLabel("Виберіть позначку й клацніть час у таблиці; повторний клік її прибирає. Клік по назві дня чи номеру пари "
+    auto *hint = new QLabel(Lang::tr("Виберіть позначку й клацніть час у таблиці; повторний клік її прибирає. Клік по назві дня чи номеру пари "
                             "позначає весь стовпець або рядок. Складання розкладу не займає час «не може», а «небажано» займає, лише коли "
-                            "інакше розклад гірший. Вручну пару можна додати будь-коли, але програма попередить.", this);
+                            "інакше розклад гірший. Вручну пару можна додати будь-коли, але програма попередить."), this);
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");
 
-    m_busyRadio = new QRadioButton("Не може", this);
-    m_unwantedRadio = new QRadioButton("Небажано", this);
+    m_busyRadio = new QRadioButton(Lang::tr("Не може"), this);
+    m_unwantedRadio = new QRadioButton(Lang::tr("Небажано"), this);
     m_busyRadio->setChecked(true);
     auto *levelLayout = new QHBoxLayout();
-    levelLayout->addWidget(new QLabel("Позначати як:", this));
+    levelLayout->addWidget(new QLabel(Lang::tr("Позначати як:"), this));
     levelLayout->addWidget(m_busyRadio);
     levelLayout->addWidget(m_unwantedRadio);
     levelLayout->addStretch(1);
@@ -53,7 +54,7 @@ TeacherWishesDialog::TeacherWishesDialog(int teacherId, const QString &name, QWi
     QStringList pairs;
     for (int row = 0; row < m_bells.size(); ++row) {
         const BellItem &bell = m_bells[row];
-        pairs << QString("%1 пара").arg(bell.pairNumber) + kNewLine + QString("%1 - %2").arg(bell.startTime, bell.endTime);
+        pairs << Lang::tr("%1 пара").arg(bell.pairNumber) + kNewLine + QString("%1 - %2").arg(bell.startTime, bell.endTime);
         for (int column = 0; column < days.size(); ++column) {
             auto *item = new QTableWidgetItem;
             item->setTextAlignment(Qt::AlignCenter);
@@ -78,10 +79,10 @@ TeacherWishesDialog::TeacherWishesDialog(int teacherId, const QString &name, QWi
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setWordWrap(true);
 
-    auto *saveBtn = new QPushButton("Зберегти", this);
+    auto *saveBtn = new QPushButton(Lang::tr("Зберегти"), this);
     saveBtn->setDefault(true);
     ThemeManager::setRole(saveBtn, "primary");
-    auto *cancelBtn = new QPushButton("Скасувати", this);
+    auto *cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
 
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(m_summaryLabel, 1);
@@ -121,13 +122,13 @@ void TeacherWishesDialog::showFor(int teacherId, const QString &name, QWidget *p
     if (error.isEmpty()) {
         dlg.exec();
     } else {
-        Messages::critical(parent, "Помилка", Messages::readFailure(error));
+        Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(error));
     }
 }
 
 void TeacherWishesDialog::mark(QTableWidgetItem *item, WishLevel level) {
     item->setData(Qt::UserRole, static_cast<int>(level));
-    item->setText(level == WishLevel::Busy ? "не може" : level == WishLevel::Unwanted ? "небажано" : "");
+    item->setText(level == WishLevel::Busy ? Lang::tr("не може") : level == WishLevel::Unwanted ? Lang::tr("небажано") : "");
     QColor color = level == WishLevel::Busy ? ThemePalette::errorColor(palette()) : palette().color(QPalette::PlaceholderText);
     color.setAlpha(level == WishLevel::Busy ? 70 : 50);
     item->setBackground(level == WishLevel::None ? QBrush() : QBrush(color));
@@ -163,25 +164,25 @@ void TeacherWishesDialog::updateSummary() {
     const auto describe = [this](const QString &title, const BusyTimes &times) {
         QStringList days;
         for (int day = 1; day <= m_table->columnCount(); ++day) {
-            if (times.contains(qMakePair(day, 0))) days << scheduleDayNames().value(day - 1).toLower();
+            if (times.contains(qMakePair(day, 0))) days << Lang::dayInSentence(scheduleDayNames().value(day - 1));
         }
         const int pairs = static_cast<int>(times.size() - days.size());
         QStringList parts;
-        if (!days.isEmpty()) parts << "увесь день: " + days.join(", ");
-        if (pairs > 0) parts << QString("окремих пар: %1").arg(pairs);
+        if (!days.isEmpty()) parts << Lang::tr("увесь день: ") + days.join(", ");
+        if (pairs > 0) parts << Lang::tr("окремих пар: %1").arg(pairs);
         return parts.isEmpty() ? QString() : title + parts.join("; ") + ".";
     };
-    QStringList parts = {describe("Не може: ", marked.busy - m_hiddenTimes.busy), describe("Небажано: ", marked.unwanted - m_hiddenTimes.unwanted)};
+    QStringList parts = {describe(Lang::tr("Не може: "), marked.busy - m_hiddenTimes.busy), describe(Lang::tr("Небажано: "), marked.unwanted - m_hiddenTimes.unwanted)};
     parts.removeAll(QString());
-    m_summaryLabel->setText(parts.isEmpty() ? QString("Побажань немає") : parts.join(" "));
+    m_summaryLabel->setText(parts.isEmpty() ? Lang::tr("Побажань немає") : parts.join(" "));
 }
 
 void TeacherWishesDialog::onSaveClicked() {
     QString error;
-    const UndoStep step("зміна побажань викладача");
+    const UndoStep step(Lang::tr("зміна побажань викладача"));
     if (DatabaseManager::instance().saveTeacherWishes(m_teacherId, markedTimes(), error)) {
         accept();
     } else {
-        Messages::critical(this, "Помилка", error);
+        Messages::critical(this, Lang::tr("Помилка"), error);
     }
 }

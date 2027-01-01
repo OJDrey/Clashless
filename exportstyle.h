@@ -2,6 +2,7 @@
 #define EXPORTSTYLE_H
 
 #include <QColor>
+#include "language.h"
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -40,11 +41,11 @@ inline QString unbroken(QString text) {
 }
 
 inline Card card(const ScheduleRecord &r, ViewMode mode) {
-    Card card{cardTag(r), r.subjectName, unbroken(r.teacherName), unbroken("ауд. " + r.roomNumber), QString()};
+    Card card{cardTag(r), r.subjectName, unbroken(r.teacherName), unbroken(Lang::tr("ауд. ") + r.roomNumber), QString()};
     QStringList extra;
     if (mode == ViewMode::Teacher) card.person = lessonGroups(r);
     if (mode == ViewMode::Classroom) card.place = lessonGroups(r);
-    if (mode == ViewMode::Group && isStream(r)) extra << "Потік: " + lessonGroups(r);
+    if (mode == ViewMode::Group && isStream(r)) extra << Lang::tr("Потік: ") + lessonGroups(r);
     if (r.noteDetails != r.note) extra << r.noteDetails;
     card.extra = extra.join("; ");
     return card;
@@ -53,7 +54,7 @@ inline Card card(const ScheduleRecord &r, ViewMode mode) {
 // Пояснення позначок під розкладом; порожнє, якщо всі пари щотижневі.
 inline QString weekLegend(const QList<ScheduleRecord> &records) {
     const bool marked = std::any_of(records.cbegin(), records.cend(), [](const ScheduleRecord &r) { return r.weekType > 0; });
-    return marked ? QString("Пари без позначки тижня відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й.") : QString();
+    return marked ? Lang::tr("Пари без позначки тижня відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й.") : QString();
 }
 
 }

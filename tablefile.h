@@ -2,6 +2,7 @@
 #define TABLEFILE_H
 
 #include <QString>
+#include "language.h"
 #include <QStringList>
 #include <QList>
 #include <QColor>
@@ -111,7 +112,7 @@ inline bool saveDocument(const QXlsx::Document &doc, const QString &path, QStrin
     buffer.close();
     if (written && !layouts.isEmpty()) data = withLayouts(data, layouts);
     if (!written || data.isEmpty()) {
-        error = "не вдалося сформувати файл Excel.";
+        error = Lang::tr("не вдалося сформувати файл Excel.");
         return false;
     }
     QSaveFile file(path);
@@ -176,26 +177,28 @@ inline QList<QStringList> read(const QString &path, QString &error) {
 
     QXlsx::Document doc(path);
     if (!doc.load()) {
-        error = "Не вдалося відкрити файл Excel.";
+        error = Lang::tr("Не вдалося відкрити файл Excel.");
         return {};
     }
     return readCurrentSheet(doc);
 }
 
-inline QList<QStringList> readSheet(const QString &path, const QString &sheetName, QString &error) {
+// source - назва аркуша українською; підходить і аркуш, який програма назвала англійською.
+inline QList<QStringList> readSheet(const QString &path, const char *source, QString &error) {
     if (!isXlsx(path)) return Csv::read(path, error);
 
     QXlsx::Document doc(path);
     if (!doc.load()) {
-        error = "Не вдалося відкрити файл Excel.";
+        error = Lang::tr("Не вдалося відкрити файл Excel.");
         return {};
     }
-    if (!doc.sheetNames().contains(sheetName)) {
-        error = QString("Аркуш «%1» не знайдено. Імпортуйте файл, експортований цією програмою.").arg(sheetName);
-        return {};
+    for (const QString &name : Lang::everywhere(source)) {
+        if (!doc.sheetNames().contains(name)) continue;
+        doc.selectSheet(name);
+        return readCurrentSheet(doc);
     }
-    doc.selectSheet(sheetName);
-    return readCurrentSheet(doc);
+    error = Lang::tr("Аркуш «%1» не знайдено. Імпортуйте файл, експортований цією програмою.").arg(Lang::tr(source));
+    return {};
 }
 
 // Document::write() перетворює текст, що починається з «=», на формулу; тут текст завжди лишається текстом.
@@ -248,7 +251,7 @@ inline void writeRows(QXlsx::Document &doc, const QList<QStringList> &rows, cons
 
 inline bool writeSheets(const QString &path, const QList<Sheet> &sheets, QString &error) {
     if (sheets.isEmpty()) {
-        error = "Немає даних для запису.";
+        error = Lang::tr("Немає даних для запису.");
         return false;
     }
     if (!isXlsx(path)) {
@@ -277,7 +280,7 @@ inline bool writeSheets(const QString &path, const QList<Sheet> &sheets, QString
 }
 
 inline bool write(const QString &path, const QList<QStringList> &rows, QString &error) {
-    return writeSheets(path, {Sheet{"Аркуш1", rows}}, error);
+    return writeSheets(path, {Sheet{Lang::tr("Аркуш1"), rows}}, error);
 }
 
 }
