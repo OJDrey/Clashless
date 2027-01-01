@@ -59,3 +59,12 @@ jobs:
 
       - name: Тести
         run: ctest --test-dir build --output-on-failure --timeout 900
+
+      - name: Які тести не пройдено
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path build/test-results.txt) {
+            Get-Content build/test-results.txt -Encoding utf8 | Select-String '^(FAIL!|QFATAL|QWARN)' -Context 0,4
+            Get-Content build/test-results.txt -Encoding utf8 -Tail 8
+          }

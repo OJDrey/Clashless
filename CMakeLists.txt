@@ -229,7 +229,8 @@ if(SMARTSCHEDULE_BUILD_TESTS)
     target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg Qt6::GuiPrivate Qt6::Test)
     target_compile_definitions(tst_smartschedule PRIVATE SCHEMA_SQL="${CMAKE_CURRENT_SOURCE_DIR}/db/schema.sql" SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     set_target_properties(tst_smartschedule PROPERTIES FOLDER qtc_runnable)
-    add_test(NAME tst_smartschedule COMMAND tst_smartschedule)
+    # У Windows вивід тестів до ctest не доходить, тому пишемо його й у файл.
+    add_test(NAME tst_smartschedule COMMAND tst_smartschedule -o ${CMAKE_CURRENT_BINARY_DIR}/test-results.txt,txt -o -,txt)
     if(UNIX AND NOT APPLE)
         # Тести не відкривають вікон, тому працюють і на сервері без графічного середовища.
         set_tests_properties(tst_smartschedule PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
