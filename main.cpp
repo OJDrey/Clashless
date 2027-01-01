@@ -2,6 +2,7 @@
 #include "language.h"
 #include "autobackupdialog.h"
 #include "databasemanager.h"
+#include "setupwizard.h"
 #include "theme.h"
 #include "updateshared.h"
 #include "version.h"
@@ -45,6 +46,7 @@ int main(int argc, char *argv[])
     }
 
     WeekCycle::rememberSemesterStart();
+    SetupWizard::showOnFirstRun();  // до головного вікна: воно вже буде вибраною мовою і з даними
 
     std::unique_ptr<MainWindow> window;
     int result = 0;

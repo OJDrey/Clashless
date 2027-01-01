@@ -17,6 +17,7 @@ public:
     // Усе, що змінено між beginStep() і endStep(), скасовується разом. Вкладені кроки стають частиною зовнішнього.
     void beginStep(const QString &name);
     void endStep();
+    void clear();  // забути всі дії
 
     Result undo(QString &outErrorMessage) { return replay(m_undo, m_redo, outErrorMessage); }
     Result redo(QString &outErrorMessage) { return replay(m_redo, m_undo, outErrorMessage); }
@@ -37,7 +38,6 @@ private:
     int fileVersion() const;
     bool outdated() const;
     void forget(const Step &step);
-    void clear();
 
     QSqlDatabase m_db;
     bool m_ready = false;

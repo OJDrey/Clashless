@@ -166,6 +166,7 @@ void MainWindow::setupMenus() {
     fileMenu->addAction(LineIcon::get("save"), Lang::tr("Резервна копія бази даних..."), this, &MainWindow::onBackupDatabase);
     fileMenu->addAction(LineIcon::get("restore"), Lang::tr("Відновити базу з копії..."), this, &MainWindow::onRestoreDatabase);
     fileMenu->addAction(LineIcon::get("archive"), Lang::tr("Автоматичні копії..."), this, &MainWindow::onOpenAutoBackups);
+    fileMenu->addAction(LineIcon::get("plus"), Lang::tr("Почати заново..."), this, &MainWindow::onStartOver);
     fileMenu->addSeparator();
     fileMenu->addAction(LineIcon::get("exit"), Lang::tr("Вийти"), this, &QWidget::close);
 

@@ -73,6 +73,7 @@ private slots:
     void onBackupDatabase();
     void onRestoreDatabase();
     void onOpenAutoBackups();
+    void onStartOver();
     void refreshScheduleTable();
     void updateCurrentWeekInfo();
 

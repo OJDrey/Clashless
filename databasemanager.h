@@ -313,6 +313,11 @@ public:
     QString setting(const QString &key);
     bool saveSetting(const QString &key, const QString &value);
 
+    bool isEmpty();     // жодної групи, викладача, предмета, аудиторії чи свята; false й тоді, коли прочитати не вдалося
+    bool needsSetup();  // базу щойно створено, і майстер першого запуску ще не показано
+    // Видаляє все, разом із налаштуваннями в базі, повертає типові дзвінки й викликає fill: зберігаються всі зміни або жодна.
+    bool startOver(const std::function<bool()> &fill, QString &outErrorMessage);
+
     UndoLog &undoLog() { return m_undoLog; }
 
     bool beginTransaction();
@@ -338,7 +343,7 @@ private:
     bool createTables();
     bool upgradeTables();
     bool allowSaturday();
-    bool seedInitialData(bool withDemoData);
+    bool seedBells();
     bool runSave(int id, const QString &insertSql, const QString &updateSql, const QVariantMap &values,
                  const QString &duplicateMessage, QString &outErrorMessage);
     QString findConflict(const ScheduleRecord &record);

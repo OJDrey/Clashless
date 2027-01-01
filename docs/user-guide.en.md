@@ -29,11 +29,18 @@ If you cannot install programs on the computer, download the `Windows.zip` file,
 
 ## First steps
 
-A new copy of the app already has a few sample groups, teachers, subjects and rooms. Rename them, or delete them once you have added your own.
+When you start the app for the first time, it asks for the language, how you would like to start and the first day of term.
 
-To change the language of the app, open *Settings → Language (Мова)*.
+- Choose **Sample timetable** to look around: it has made-up groups and teachers and a finished timetable. Group SE-124 has only a curriculum, so you can try [building a timetable automatically](#building-a-timetable-automatically) on it.
+- Choose **Empty timetable** if you want to enter your own data straight away.
 
-1. *Settings → Start and end of term*. Enter the first day of term: the app uses it to work out whether this is the 1st or the 2nd week.
+To move from the sample to your own timetable, open *File → Start over → Empty timetable*. The app deletes everything it had, but saves a copy first. To get that data back, choose *File → Restore database from a copy*.
+
+To change the language of the app later, open *Settings → Language (Мова)*.
+
+Then fill in your own data:
+
+1. *Settings → Start and end of term*. Check the first day of term: the app uses it to work out whether this is the 1st or the 2nd week.
 2. *Data → Bell schedule*. Check when each period starts and ends.
 3. In the same menu, fill in “Groups”, “Subjects”, “Teachers” and “Rooms”. It is worth entering the number of students in a group, so that the app can warn you when a room is too small.
 4. If you have lessons on Saturday, turn it on: *Settings → Teaching Saturdays*.

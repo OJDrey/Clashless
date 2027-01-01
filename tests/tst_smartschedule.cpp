@@ -20,6 +20,7 @@
 #include <private/qzipwriter_p.h>
 #include "autobackup.h"
 #include "databasemanager.h"
+#include "demodata.h"
 #include "language.h"
 #include "filedialogs.h"
 #include "scheduleimporter.h"
@@ -52,6 +53,22 @@ class TstSmartSchedule : public QObject {
         r.groupId = g; r.subjectId = 1; r.teacherId = t; r.classroomId = c;
         r.dayOfWeek = day; r.pairNumber = pair; r.weekType = week;
         return r;
+    }
+    // Записи, на які посилаються тести: номери 1-3 для груп, аудиторій і предметів, 1-2 для викладачів.
+    void addSamples() {
+        const bool english = Lang::isEnglish();
+        QSqlQuery q(QSqlDatabase::database());
+        for (const char *sql : {
+                 english ? "INSERT INTO groups (name) VALUES ('CS-106'), ('SE-223'), ('CS-405');"
+                         : "INSERT INTO groups (name) VALUES ('КІ-106'), ('КН-223'), ('КІ-405');",
+                 english ? "INSERT INTO teachers (full_name, department) VALUES ('O. Martsiuk', 'Systems Programming'), ('M. Henyk', 'Computer Science');"
+                         : "INSERT INTO teachers (full_name, department) VALUES ('Марцюк О. В.', 'Системного програмування'), ('Геник М. С.', 'Інформатики');",
+                 "INSERT INTO classrooms (room_number, capacity) VALUES ('201', 30), ('204', 40), ('312', 25);",
+                 english ? "INSERT INTO subjects (name, color_hex) VALUES ('Systems Programming', '#4CAF50'), ('C++ Basics', '#2196F3'), ('Databases', '#FF9800');"
+                         : "INSERT INTO subjects (name, color_hex) VALUES ('Системне програмування', '#4CAF50'), ('Основи C++', '#2196F3'), ('Бази даних', '#FF9800');"}) {
+            QVERIFY2(q.exec(QString::fromUtf8(sql)), sql);
+        }
+        db.undoLog().clear();
     }
     // Повертає українську, навіть коли перевірка не пройшла й тест перервано.
     struct UkrainianAgain {
@@ -240,6 +257,7 @@ private slots:
         m_path = m_dir.filePath(QString("t%1.db").arg(QTest::currentTestFunction()));
         QFile::remove(m_path);
         QVERIFY(db.connectToDatabase(m_path));
+        addSamples();
     }
     void cleanup() { db.closeDatabase(); }
 
@@ -4027,7 +4045,7 @@ private slots:
                 }
             }
         }
-        QCOMPARE(sections, 8);
+        QCOMPARE(sections, 9);
         // Встановлення описано лише на GitHub: тут програма вже є.
         QVERIFY(!guide.showSection("встановлення"));
         QVERIFY(!guide.toPlainText().contains("Windows.exe") && !guide.toPlainText().contains("<!--"));
@@ -4138,16 +4156,17 @@ private slots:
         QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
 
         // Новий рядок коду, для якого не запустили update_translations.
-        static const QRegularExpression call("Lang::tr\\(\"((?:[^\"\\\\]|\\\\.)*)\"");
+        static const QRegularExpression call("Lang::tr\\(\\s*((?:\"(?:[^\"\\\\]|\\\\.)*\"\\s*)+)"), literal("\"((?:[^\"\\\\]|\\\\.)*)\"");
         int calls = 0;
         const QDir dir(SOURCE_DIR);
         for (const QString &name : dir.entryList({"*.cpp", "*.h"}, QDir::Files)) {
             const QString code = QString::fromUtf8(readAll(dir.filePath(name)));
             for (auto it = call.globalMatch(code); it.hasNext(); ++calls) {
-                const QString text = it.next().captured(1).replace("\\n", "\n").replace("\\\"", "\"");
-                // Довгий рядок поділено в коді на частини, тому тут може бути лише його початок.
-                const bool known = std::any_of(sources.cbegin(), sources.cend(), [&text](const QString &source) { return source.startsWith(text); });
-                QVERIFY2(known, qPrintable(name + ": " + text));
+                // Довгий рядок поділено в коді на частини.
+                QString text;
+                for (auto part = literal.globalMatch(it.next().captured(1)); part.hasNext();) text += part.next().captured(1);
+                text.replace("\\n", "\n").replace("\\\"", "\"");
+                QVERIFY2(sources.contains(text), qPrintable(name + ": " + text));
             }
         }
         QVERIFY2(calls > 800, qPrintable(QString::number(calls)));
@@ -4171,12 +4190,6 @@ private slots:
         Lang::use("en");
         QCOMPARE(Lang::tr("Понеділок"), QString("Monday"));
         QCOMPARE(QLocale().dayName(1), QString("Monday"));
-        // Нова база отримує зразки даних вибраною мовою.
-        db.closeDatabase();
-        QVERIFY(db.connectToDatabase(m_dir.filePath("english.db")));
-        for (const auto &group : db.getGroups()) QVERIFY2(!hasUkrainian(group.name), qPrintable(group.name));
-        for (const auto &subject : db.getSubjects()) QVERIFY2(!hasUkrainian(subject.name), qPrintable(subject.name));
-        for (const auto &teacher : db.getTeachers()) QVERIFY2(!hasUkrainian(teacher.name + teacher.department), qPrintable(teacher.name));
         Lang::use("uk");
         QCOMPARE(Lang::tr("Понеділок"), QString("Понеділок"));
     }
@@ -4228,6 +4241,7 @@ private slots:
         QString err;
         db.closeDatabase();
         QVERIFY(db.connectToDatabase(m_dir.filePath("export.db")));
+        addSamples();
         QVERIFY2(db.saveLesson(rec(1, 1, 1, 1, 1), {1, 2}, {}, err), qPrintable(err));
         QVERIFY2(db.saveLesson(rec(1, 2, 2, 2, 2, 1), {1}, {}, err), qPrintable(err));
         QVERIFY2(db.saveLesson(rec(1, 1, 1, 3, 2), {1}, {}, err), qPrintable(err));
@@ -4282,7 +4296,7 @@ private slots:
                 }
             }
         }
-        QCOMPARE(sections, 8);
+        QCOMPARE(sections, 9);
         QCOMPARE(images, 4);
         QVERIFY(!guide.showSection("installation"));
         const QString text = guide.toPlainText().remove("Language (Мова)");
@@ -4374,6 +4388,121 @@ private slots:
         QCOMPARE(release.installer, QUrl("https://github.com/OJDrey/Clashless/releases/download/v1.10.0/Clashless-1.10.0-Windows.exe"));
         QCOMPARE(release.size, 9);
         QCOMPARE(release.sha256, QCryptographicHash::hash("installer", QCryptographicHash::Sha256).toHex());
+    }
+
+    void T147_newDatabaseWaitsForSetup() {
+        QVERIFY(!db.needsSetup());  // у ній уже є дані
+        db.closeDatabase();
+        const QString path = m_dir.filePath("new.db");
+        QVERIFY(db.connectToDatabase(path));
+        QVERIFY(db.isEmpty() && db.needsSetup());
+        QCOMPARE(db.getBellSchedule().size(), 5);
+
+        // Програму закрили, не завершивши майстра.
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(path));
+        QVERIFY(db.needsSetup());
+
+        // Вибрано порожню базу: вона такою й лишається, а майстер більше не з'являється.
+        QString err;
+        QVERIFY2(db.startOver([] { return true; }, err), qPrintable(err));
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(path));
+        QVERIFY(db.isEmpty() && !db.needsSetup());
+
+        // База попередньої версії: позначки в ній немає, навіть якщо всі записи видалено.
+        db.closeDatabase();
+        QVERIFY(db.connectToDatabase(m_dir.filePath("previous.db")));
+        QVERIFY(QSqlQuery(QSqlDatabase::database()).exec("DELETE FROM settings;"));
+        QVERIFY(db.isEmpty() && !db.needsSetup());
+    }
+
+    void T148_demoData() {
+        const UkrainianAgain restore;
+        for (const QString &code : Lang::codes()) {
+            Lang::use(code);
+            QString err;
+            QVERIFY2(db.startOver([&err] { return DemoData::fill(err); }, err), qPrintable(err));
+            QVERIFY(!db.needsSetup());
+            QCOMPARE(db.getGroups().size(), 4);
+            QString names;
+            for (const auto &g : db.getGroups()) names += g.name;
+            for (const auto &t : db.getTeachers()) names += t.name + t.department;
+            for (const auto &s : db.getSubjects()) names += s.name;
+            QCOMPARE(hasUkrainian(names), code == "uk");
+
+            // Розклад, на якому показують програму, не має ні накладок, ні вікон, ні замалих аудиторій.
+            const auto records = db.getAllScheduleRecords();
+            const auto conflicts = ScheduleAnalyzer::findConflicts(records, db.getBellSchedule());
+            QVERIFY2(conflicts.isEmpty(), conflicts.isEmpty() ? "" : qPrintable(conflicts.first().description));
+            for (const auto &g : db.getGroups()) QCOMPARE(ScheduleAnalyzer::findWindows(db.getScheduleForGroup(g.id), 0).size(), 0);
+            for (const auto &r : ScheduleAnalyzer::mergeStreams(records)) {
+                QVERIFY2(r.students > 0 && r.students <= r.roomCapacity, qPrintable(r.subjectName + " " + r.roomNumber));
+                QVERIFY(r.wish == WishLevel::None);
+            }
+            // Є що показати: потік, підгрупи, чисельник і знаменник.
+            QVERIFY(std::any_of(records.cbegin(), records.cend(), [](const auto &r) { return r.groupNames.size() > 1; }));
+            QVERIFY(std::any_of(records.cbegin(), records.cend(), [](const auto &r) { return r.subgroup > 0; }));
+            QCOMPARE(ScheduleAnalyzer::cycleLength(records), 2);
+
+            // План трьох груп уже виконано, а для четвертої складання знаходить місце кожній парі.
+            GeneratorInput input = generatorInput();
+            const auto placed = Curriculum::cover(input.plan, input.schedule).placed;
+            int waiting = 0;
+            for (const auto &item : std::as_const(input.plan)) {
+                if (placed.value(item.id) >= Curriculum::neededPerFourWeeks(item)) continue;
+                ++waiting;
+                QCOMPARE(item.groupNames, QStringList{code == "uk" ? "КН-124" : "SE-124"});
+            }
+            QCOMPARE(waiting, 5);
+            const auto result = ScheduleGenerator(input).run();
+            QVERIFY2(result.unplaced.isEmpty(), result.unplaced.isEmpty() ? "" : qPrintable(result.unplaced.first().reason));
+            QCOMPARE(scheduleProblem(input, result), QString());
+        }
+    }
+
+    void T149_startOverKeepsDataOnFailure() {
+        QString err, copy, second;
+        {
+            const UndoStep step("Пара");
+            QVERIFY2(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err), qPrintable(err));
+        }
+        QVERIFY(WeekCycle::saveSemester(QDate(2026, 9, 14), QDate(2026, 12, 20)));
+        QVERIFY(db.saveSaturday(true));
+        QVERIFY2(db.updateBellSchedule({{1, "09:00", "10:20"}}, err), qPrintable(err));
+        TeacherWishes wishes;
+        wishes.busy = {{2, 3}};
+        QVERIFY2(db.saveTeacherWishes(1, wishes, err), qPrintable(err));
+        const QString folder = m_dir.filePath("reset/backups");
+        QVERIFY2(AutoBackup::saveBeforeReset(folder, copy, err), qPrintable(err));
+        QVERIFY2(AutoBackup::saveBeforeReset(folder, second, err), qPrintable(err));
+        QVERIFY(copy != second && QFile::exists(copy) && QFile::exists(second));
+        QVERIFY(AutoBackup::copies(folder).isEmpty());  // щоденні копії їх не витісняють
+
+        // Збій посередині нічого не змінює.
+        QVERIFY(!db.startOver([&err] { DemoData::fill(err); err = "збій"; return false; }, err));
+        QCOMPARE(err, QString("збій"));
+        const auto unchanged = [&] {
+            QCOMPARE(db.getGroups().size(), 3);
+            QCOMPARE(db.getAllScheduleRecords().size(), 1);
+            QCOMPARE(db.getBellSchedule().size(), 1);
+            QCOMPARE(WeekCycle::semesterStart(), QDate(2026, 9, 14));
+            QCOMPARE(db.studyDays(), 6);
+            QVERIFY(db.getTeacherWishes(1) == wishes);
+        };
+        unchanged();
+
+        QVERIFY2(db.startOver([] { return true; }, err), qPrintable(err));
+        QVERIFY(db.isEmpty());
+        QCOMPARE(db.getAllScheduleRecords().size(), 0);
+        QCOMPARE(db.getBellSchedule().size(), 5);
+        QCOMPARE(db.studyDays(), 5);
+        QVERIFY(!db.studyBreaks().semesterEnd.isValid());
+        QVERIFY(db.undoLog().undoName().isEmpty());
+
+        // Копія повертає все назад.
+        QVERIFY2(db.restoreFrom(copy, err), qPrintable(err));
+        unchanged();
     }
 };
 

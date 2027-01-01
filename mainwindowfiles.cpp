@@ -2,6 +2,7 @@
 #include "mainwindow.h"
 #include "language.h"
 #include "autobackupdialog.h"
+#include "setupwizard.h"
 #include "calendarexportdialog.h"
 #include "filedialogs.h"
 #include "tablefile.h"
@@ -207,6 +208,14 @@ void MainWindow::onOpenAutoBackups() {
     dlg.exec();
     if (dlg.restorePath().isEmpty()) makeDailyCopy();  // копії могли щойно ввімкнути
     else restoreDatabase(dlg.restorePath());
+}
+
+void MainWindow::onStartOver() {
+    DatabaseManager::instance().clearReadError();
+    SetupWizard dlg(SetupWizard::Mode::StartOver, this);
+    if (!readSucceeded() || dlg.exec() != QDialog::Accepted) return;
+    std::fill(std::begin(m_lastIds), std::end(m_lastIds), 0);
+    loadEntities();
 }
 
 void MainWindow::makeDailyCopy() {

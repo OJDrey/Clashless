@@ -1,6 +1,7 @@
 #include "autobackup.h"
 #include "language.h"
 #include "databasemanager.h"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,6 +14,21 @@ const QString kSuffix = ".db";
 bool sameContent(const QString &first, const QString &second) {
     QFile a(first), b(second);
     return a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly) && a.size() == b.size() && a.readAll() == b.readAll();
+}
+
+bool saveChecked(const QString &path, QString &outErrorMessage) {
+    const QString folder = QFileInfo(path).path();
+    if (!QDir().mkpath(folder)) {
+        outErrorMessage = Lang::tr("Не вдалося створити теку: ") + QDir::toNativeSeparators(folder);
+        return false;
+    }
+    auto &db = DatabaseManager::instance();
+    if (!db.backupTo(path, outErrorMessage)) return false;
+    // Копія пошкодженої бази не повинна витіснити справних.
+    if (db.isValidBackup(path)) return true;
+    QFile::remove(path);
+    outErrorMessage = Lang::tr("Копія не пройшла перевірку: можливо, базу пошкоджено. Попередні копії лишилися.");
+    return false;
 }
 }
 
@@ -35,23 +51,19 @@ AutoBackup::Result AutoBackup::run(const QString &folder, int keep, const QDate 
     const auto previous = copies(folder);
     if (std::any_of(previous.cbegin(), previous.cend(), [&today](const Copy &copy) { return copy.date == today; })) return Result::NotNeeded;
 
-    if (!QDir().mkpath(folder)) {
-        outErrorMessage = Lang::tr("Не вдалося створити теку: ") + QDir::toNativeSeparators(folder);
-        return Result::Failed;
-    }
-    auto &db = DatabaseManager::instance();
     const QString path = QDir(folder).filePath(kPrefix + today.toString(Qt::ISODate) + kSuffix);
-    if (!db.backupTo(path, outErrorMessage)) return Result::Failed;
-    // Копія пошкодженої бази не повинна витіснити справних.
-    if (!db.isValidBackup(path)) {
-        QFile::remove(path);
-        outErrorMessage = Lang::tr("Копія не пройшла перевірку: можливо, базу пошкоджено. Попередні копії лишилися.");
-        return Result::Failed;
-    }
+    if (!saveChecked(path, outErrorMessage)) return Result::Failed;
     if (!previous.isEmpty() && sameContent(path, previous.first().path)) {
         QFile::remove(path);
         return Result::NotNeeded;
     }
     for (qsizetype i = qMax(1, keep) - 1; i < previous.size(); ++i) QFile::remove(previous[i].path);
     return Result::Created;
+}
+
+bool AutoBackup::saveBeforeReset(const QString &folder, QString &outPath, QString &outErrorMessage) {
+    const QString base = QDir(folder).filePath("schedule-before-reset-" + QDateTime::currentDateTime().toString("yyyy-MM-dd-HHmmss"));
+    outPath = base + kSuffix;
+    for (int i = 2; QFileInfo::exists(outPath); ++i) outPath = base + "-" + QString::number(i) + kSuffix;
+    return saveChecked(outPath, outErrorMessage);
 }

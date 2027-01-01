@@ -29,10 +29,11 @@ bool DatabaseManager::connectToDatabase(const QString &dbPath) {
     QSqlQuery pragma(m_db);
     if (!pragma.exec("PRAGMA foreign_keys = OFF;")) return false;
 
-    // Одна транзакція: перерваний перший запуск не лишає бази без початкових даних.
+    // Одна транзакція: перерваний перший запуск не лишає бази без дзвінків і без позначки, що майстер ще не показано.
     if (!m_db.transaction()) return false;
     const int tables = countTables();
-    if (tables < 0 || !createTables() || !seedInitialData(tables == 0) || !m_db.commit()) {
+    if (tables < 0 || !createTables() || !seedBells()
+        || (tables == 0 && !saveSetting("setupPending", "1")) || !m_db.commit()) {
         m_db.rollback();
         return false;
     }
@@ -101,6 +102,39 @@ bool DatabaseManager::saveSetting(const QString &key, const QString &value) {
     query.bindValue(":key", key);
     query.bindValue(":value", value);
     return query.exec();
+}
+
+bool DatabaseManager::isEmpty() {
+    QSqlQuery query(m_db);
+    // Решта таблиць без цих порожня: їхні записи посилаються на групи, викладачів та інше.
+    const bool read = query.exec("SELECT EXISTS(SELECT 1 FROM groups) OR EXISTS(SELECT 1 FROM teachers) OR EXISTS(SELECT 1 FROM classrooms) "
+                                 "OR EXISTS(SELECT 1 FROM subjects) OR EXISTS(SELECT 1 FROM days_off);") && query.next();
+    return read && query.value(0).toInt() == 0;
+}
+
+bool DatabaseManager::needsSetup() {
+    return setting("setupPending") == "1" && isEmpty();
+}
+
+bool DatabaseManager::startOver(const std::function<bool()> &fill, QString &outErrorMessage) {
+    const bool done = runAtomic([&] {
+        QSqlQuery query(m_db);
+        for (const char *table : {"lesson_changes", "substitutions", "schedule", "plan_groups", "plan_items", "group_subjects", "teacher_busy_times",
+                                  "days_off", "groups", "teachers", "classrooms", "subjects", "bells", "settings"}) {
+            if (query.exec(QString("DELETE FROM %1;").arg(table))) continue;
+            outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
+            abortAfterFailure(query.lastError());
+            return false;
+        }
+        if (!seedBells()) {
+            outErrorMessage = Lang::tr("Помилка бази даних: ") + m_db.lastError().text();
+            return false;
+        }
+        return fill();
+    }, outErrorMessage);
+    // Дати семестру в журнал не потрапляють, тому Ctrl+Z повернув би попередні дані лише частково.
+    if (done) m_undoLog.clear();
+    return done;
 }
 
 bool DatabaseManager::beginTransaction() {
