@@ -23,9 +23,11 @@ QByteArray fileHash(const QString &path) {
 }
 }
 
-// Номер репозиторію, а не назва: він не зміниться після перейменування.
+// Файл update.json додають до кожного випуску. На нього, на відміну від API, не діє обмеження в 60 запитів на годину.
+// API лишається на випадок, коли файлу немає. Там номер репозиторію, а не назва: він не зміниться після перейменування.
 Updater::Source Updater::gitHub() {
-    return {QUrl("https://api.github.com/repositories/1426199042/releases/latest"), "https://github.com/"};
+    return {QUrl(RELEASE_PAGE "/download/update.json"), "https://github.com/",
+            QUrl("https://api.github.com/repositories/1426199042/releases/latest")};
 }
 
 Updater::Updater(const Source &source, const QString &cacheDir, QObject *parent)
@@ -46,15 +48,22 @@ QNetworkReply *Updater::get(const QUrl &url, int timeout) {
 
 void Updater::check() {
     if (m_state == State::Checking || m_state == State::Downloading) return;
-    QNetworkReply *reply = get(m_source.latestRelease, 15000);
-    connect(reply, &QNetworkReply::finished, this, [this, reply] { onChecked(reply); });
+    requestRelease(m_source.latestRelease, m_source.fallback);
     setState(State::Checking);
 }
 
-void Updater::onChecked(QNetworkReply *reply) {
+void Updater::requestRelease(const QUrl &url, const QUrl &fallback) {
+    QNetworkReply *reply = get(url, 15000);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, fallback] { onChecked(reply, fallback); });
+}
+
+void Updater::onChecked(QNetworkReply *reply, const QUrl &fallback) {
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
-        setState(State::Idle, networkMessage(reply));
+        // Коли сервер не відповів зовсім, другий запит лише подовжив би чекання.
+        const bool answered = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() >= 400;
+        if (answered && !fallback.isEmpty()) requestRelease(fallback, QUrl());
+        else setState(State::Idle, networkMessage(reply));
         return;
     }
 
@@ -62,7 +71,8 @@ void Updater::onChecked(QNetworkReply *reply) {
     switch (UpdatePolicy::parseRelease(reply->readAll(), QVersionNumber::fromString(QCoreApplication::applicationVersion()),
                                        m_source.downloadRoot, m_release)) {
     case UpdatePolicy::Answer::Invalid:
-        setState(State::Idle, Lang::tr("GitHub надіслав неповні дані про нову версію. Спробуйте пізніше."));
+        if (!fallback.isEmpty()) requestRelease(fallback, QUrl());
+        else setState(State::Idle, Lang::tr("GitHub надіслав неповні дані про нову версію. Спробуйте пізніше."));
         break;
     case UpdatePolicy::Answer::Latest:
         // Завантажене раніше вже встановлено.

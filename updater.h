@@ -18,6 +18,7 @@ public:
     struct Source {
         QUrl latestRelease;
         QString downloadRoot;
+        QUrl fallback = QUrl();  // куди звернутися, якщо за першою адресою даних немає
     };
     static Source gitHub();
 
@@ -49,7 +50,8 @@ signals:
 private:
     QNetworkReply *get(const QUrl &url, int timeout);
     void setState(State state, const QString &error = QString());
-    void onChecked(QNetworkReply *reply);
+    void requestRelease(const QUrl &url, const QUrl &fallback);
+    void onChecked(QNetworkReply *reply, const QUrl &fallback);
     void onDownloaded(QNetworkReply *reply);
     QString installerPath() const;
     QString attemptPath() const;

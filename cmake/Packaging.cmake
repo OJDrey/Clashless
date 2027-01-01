@@ -11,6 +11,7 @@ set(CPACK_PACKAGE_EXECUTABLES "Clashless" "Clashless")
  
 if(WIN32)
     set(CPACK_GENERATOR "NSIS;ZIP")
+    set(CPACK_POST_BUILD_SCRIPTS "${CMAKE_CURRENT_LIST_DIR}/UpdateInfo.cmake")
     set(CPACK_NSIS_DISPLAY_NAME "Clashless")
     set(CPACK_NSIS_PACKAGE_NAME "Clashless")
     set(CPACK_NSIS_INSTALLED_ICON_NAME "bin/Clashless.exe")
