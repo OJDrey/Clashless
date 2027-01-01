@@ -1539,6 +1539,10 @@
         <translation>Automatic copies...</translation>
     </message>
     <message>
+        <source>Почати заново...</source>
+        <translation>Start over...</translation>
+    </message>
+    <message>
         <source>Вийти</source>
         <translation>Exit</translation>
     </message>
@@ -3525,6 +3529,95 @@
     <message>
         <source>Оберіть викладача у таблиці.</source>
         <translation>Select a teacher in the table.</translation>
+    </message>
+    <message>
+        <source>Почати заново</source>
+        <translation>Start over</translation>
+    </message>
+    <message>
+        <source>Назад</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Вітаємо в Clashless</source>
+        <translation>Welcome to Clashless</translation>
+    </message>
+    <message>
+        <source>Програма допомагає скласти розклад занять і стежить, щоб у ньому не було накладок. Виберіть мову; змінити її можна будь-коли в меню «Налаштування».</source>
+        <translation>The app helps you build a timetable and makes sure nothing in it clashes. Choose a language; you can change it at any time in the “Settings” menu.</translation>
+    </message>
+    <message>
+        <source>Демонстраційний розклад</source>
+        <translation>Sample timetable</translation>
+    </message>
+    <message>
+        <source>Порожній розклад</source>
+        <translation>Empty timetable</translation>
+    </message>
+    <message>
+        <source>З чого почати?</source>
+        <translation>How would you like to start?</translation>
+    </message>
+    <message>
+        <source>Якщо ви ще не знаєте програму, спробуйте її на прикладі. Свій розклад можна почати пізніше: Файл → Почати заново.</source>
+        <translation>If you are new to the app, try it on a sample. You can start your own timetable later: File → Start over.</translation>
+    </message>
+    <message>
+        <source>Усі дані програми буде замінено: групи, викладачів, предмети, аудиторії, дзвінки, розклад, план, заміни й дати. Перед цим програма збереже їхню копію.</source>
+        <translation>All data in the app will be replaced: groups, teachers, subjects, rooms, bells, timetable, curriculum, substitutions and dates. The app saves a copy of it first.</translation>
+    </message>
+    <message>
+        <source>Вигадані групи, викладачі й аудиторії, готовий розклад трьох груп і навчальний план четвертої. Її розклад можна скласти автоматично: Керування даними → Скласти розклад.</source>
+        <translation>Made-up groups, teachers and rooms, a finished timetable for three groups and a curriculum for a fourth. You can build its timetable automatically: Data → Build timetable.</translation>
+    </message>
+    <message>
+        <source>Лише типовий розклад дзвінків. Далі заповніть групи, предмети, викладачів та аудиторії в меню «Керування даними».</source>
+        <translation>Only a typical bell schedule. Next, fill in groups, subjects, teachers and rooms in the “Data” menu.</translation>
+    </message>
+    <message>
+        <source>Перший день семестру</source>
+        <translation>First day of term</translation>
+    </message>
+    <message>
+        <source>Від нього програма рахує тижні: перший буде чисельником, другий знаменником, і далі по черзі.</source>
+        <translation>The app counts weeks from this day: the 1st week, then the 2nd week, and so on in turn.</translation>
+    </message>
+    <message>
+        <source>Цю дату, кінець семестру, свята й навчальні суботи можна змінити в меню «Налаштування», а час пар у вікні «Керування даними → Розклад дзвінків».</source>
+        <translation>You can change this date, the end of term, holidays and teaching Saturdays in the “Settings” menu, and lesson times in “Data → Bell schedule”.</translation>
+    </message>
+    <message>
+        <source>Крок %1 з %2</source>
+        <translation>Step %1 of %2</translation>
+    </message>
+    <message>
+        <source>Далі</source>
+        <translation>Next</translation>
+    </message>
+    <message>
+        <source>Готово</source>
+        <comment>майстер</comment>
+        <translation>Finish</translation>
+    </message>
+    <message>
+        <source>Усі поточні дані буде замінено. Їхню копію програма збереже в теці автоматичних копій.</source>
+        <translation>All current data will be replaced. The app saves a copy of it in the folder with automatic copies.</translation>
+    </message>
+    <message>
+        <source>Копію не збережено, тому дані не змінено.</source>
+        <translation>The copy was not saved, so the data has not been changed.</translation>
+    </message>
+    <message>
+        <source>Не вдалося записати дані. У базі нічого не змінено.</source>
+        <translation>Could not write the data. Nothing in the database has been changed.</translation>
+    </message>
+    <message>
+        <source>Попередні дані збережено у файлі: </source>
+        <translation>Your previous data is saved in the file: </translation>
+    </message>
+    <message>
+        <source>Повернути їх можна так: Файл → Відновити базу з копії.</source>
+        <translation>To get it back, open File → Restore database from a copy.</translation>
     </message>
 </context>
 </TS>

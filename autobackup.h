@@ -41,6 +41,8 @@ QString folder();  // для відкритої бази
 QList<Copy> copies(const QString &folder);  // від найновішої
 // Одна копія на день, і лише якщо дані змінилися: однакові копії витіснили б ті, до яких варто повернутися.
 Result run(const QString &folder, int keep, const QDate &today, QString &outErrorMessage);
+// Окрема копія перед заміною всіх даних. Її назва інша, тому щоденні копії її не витісняють.
+bool saveBeforeReset(const QString &folder, QString &outPath, QString &outErrorMessage);
 
 }
 

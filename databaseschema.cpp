@@ -224,24 +224,8 @@ bool DatabaseManager::allowSaturday() {
     return true;
 }
 
-bool DatabaseManager::seedInitialData(bool withDemoData) {
+bool DatabaseManager::seedBells() {
     QSqlQuery query(m_db);
-    if (withDemoData) {
-        const bool english = Lang::isEnglish();
-        const QStringList seed = {
-            english ? "INSERT INTO groups (name) VALUES ('CS-106'), ('SE-223'), ('CS-405');"
-                    : "INSERT INTO groups (name) VALUES ('КІ-106'), ('КН-223'), ('КІ-405');",
-            english ? "INSERT INTO teachers (full_name, department) VALUES ('O. Martsiuk', 'Systems Programming'), ('M. Henyk', 'Computer Science');"
-                    : "INSERT INTO teachers (full_name, department) VALUES ('Марцюк О. В.', 'Системного програмування'), ('Геник М. С.', 'Інформатики');",
-            "INSERT INTO classrooms (room_number, capacity) VALUES ('201', 30), ('204', 40), ('312', 25);",
-            english ? "INSERT INTO subjects (name, color_hex) VALUES ('Systems Programming', '#4CAF50'), ('C++ Basics', '#2196F3'), ('Databases', '#FF9800');"
-                    : "INSERT INTO subjects (name, color_hex) VALUES ('Системне програмування', '#4CAF50'), ('Основи C++', '#2196F3'), ('Бази даних', '#FF9800');"
-        };
-        for (const QString &sql : seed) {
-            if (!query.exec(sql)) return false;
-        }
-    }
-
     query.exec("SELECT COUNT(*) FROM bells;");
     if (query.next() && query.value(0).toInt() == 0) {
         if (!query.exec("INSERT INTO bells (pair_number, start_time, end_time) VALUES "

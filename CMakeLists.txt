@@ -68,6 +68,8 @@ set(DATABASE_SOURCES
     language.h language.cpp
     undolog.h undolog.cpp
     autobackup.h autobackup.cpp
+    curriculum.h curriculum.cpp
+    demodata.h demodata.cpp
 )
 
 qt_add_executable(Clashless
@@ -111,7 +113,6 @@ qt_add_executable(Clashless
     groupchecklist.h
     groupsubjectsdialog.h groupsubjectsdialog.cpp
     subjectcombo.h
-    curriculum.h curriculum.cpp
     schedulegenerator.h schedulegenerator.cpp
     plandialog.h plandialog.cpp
     generatedialog.h generatedialog.cpp
@@ -125,6 +126,7 @@ qt_add_executable(Clashless
     saturdaydialog.h saturdaydialog.cpp
     daysoffdialog.h daysoffdialog.cpp
     autobackupdialog.h autobackupdialog.cpp
+    setupwizard.h setupwizard.cpp
     updatepolicy.h updateshared.h
     updater.h updater.cpp
     updatedialog.h updatedialog.cpp
@@ -205,7 +207,6 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         tests/tst_smartschedule.cpp
         ${DATABASE_SOURCES}
         namelookup.h subjectcombo.h
-        curriculum.h curriculum.cpp
         schedulegenerator.h schedulegenerator.cpp
         scheduleimporter.h scheduleimporter.cpp
         scheduleanalysis.h schedulefilter.h
