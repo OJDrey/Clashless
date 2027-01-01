@@ -1,4 +1,5 @@
 #include "schedulegenerator.h"
+#include "language.h"
 #include "curriculum.h"
 #include "scheduleanalysis.h"
 #include <QMap>
@@ -450,8 +451,8 @@ void ScheduleGenerator::improve() {
 // Чому пару не поставлено: шукаємо першу умову, після якої не лишається жодного місця.
 QString ScheduleGenerator::reasonFor(const Unit &unit) const {
     const Item &item = m_items[unit.item];
-    if (m_times == 0) return "розклад дзвінків порожній";
-    if (item.rooms.empty()) return m_input.rooms.isEmpty() ? QString("у довіднику немає аудиторій") : QString("немає аудиторії на стільки студентів: %1").arg(item.students);
+    if (m_times == 0) return Lang::tr("розклад дзвінків порожній");
+    if (item.rooms.empty()) return m_input.rooms.isEmpty() ? Lang::tr("у довіднику немає аудиторій") : Lang::tr("немає аудиторії на стільки студентів: %1").arg(item.students);
 
     const int teacherLimit = m_input.maxTeacherPairsPerDay;
     bool wanted = false, teacherFree = false, teacherDayFree = false, groupFree = false, dayFree = false, bothFree = false;
@@ -478,13 +479,13 @@ QString ScheduleGenerator::reasonFor(const Unit &unit) const {
         }
     }
     const bool stream = m_input.plan[item.plan].groupIds.size() > 1;
-    if (!wanted) return "за побажаннями викладач не може вести пари в жоден час";
-    if (!teacherFree) return "у викладача не лишилося вільного часу";
-    if (!teacherDayFree) return QString("у вільні дні викладача вже досягнуто найбільшої кількості пар на день (%1)").arg(teacherLimit);
-    if (!groupFree) return stream ? "у груп потоку немає спільного вільного часу" : "у групи не лишилося вільного часу";
-    if (!dayFree) return QString("у вільні дні групи вже досягнуто найбільшої кількості пар на день (%1)").arg(m_input.maxPairsPerDay);
-    if (!bothFree) return stream ? "вільний час викладача й груп потоку не збігається" : "вільний час викладача й групи не збігається";
-    return "у спільний вільний час немає вільної аудиторії";
+    if (!wanted) return Lang::tr("за побажаннями викладач не може вести пари в жоден час");
+    if (!teacherFree) return Lang::tr("у викладача не лишилося вільного часу");
+    if (!teacherDayFree) return Lang::tr("у вільні дні викладача вже досягнуто найбільшої кількості пар на день (%1)").arg(teacherLimit);
+    if (!groupFree) return stream ? Lang::tr("у груп потоку немає спільного вільного часу") : Lang::tr("у групи не лишилося вільного часу");
+    if (!dayFree) return Lang::tr("у вільні дні групи вже досягнуто найбільшої кількості пар на день (%1)").arg(m_input.maxPairsPerDay);
+    if (!bothFree) return stream ? Lang::tr("вільний час викладача й груп потоку не збігається") : Lang::tr("вільний час викладача й групи не збігається");
+    return Lang::tr("у спільний вільний час немає вільної аудиторії");
 }
 
 GeneratorResult ScheduleGenerator::result() const {

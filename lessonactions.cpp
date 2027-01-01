@@ -1,4 +1,5 @@
 #include "lessonactions.h"
+#include "language.h"
 #include "messages.h"
 #include "scheduleanalysis.h"
 #include <algorithm>
@@ -23,12 +24,12 @@ bool LessonActions::save(QWidget *parent, const QString &action, const ScheduleR
     sortNames(groupNames);
     planned.first().groupNames = groupNames;
     if (!db.readError().isEmpty()) {
-        Messages::critical(parent, "Помилка", Messages::readFailure(db.readError()));
+        Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return false;
     }
     if (!joined.isEmpty()
-        && Messages::question(parent, "Потокова пара", "Така сама пара в цей час уже є в розкладі: " + joined.join(", ")
-                                                           + ". Об'єднати групи в потік?") != QMessageBox::Yes) {
+        && Messages::question(parent, Lang::tr("Потокова пара"), Lang::tr("Така сама пара в цей час уже є в розкладі: ") + joined.join(", ")
+                                                           + Lang::tr(". Об'єднати групи в потік?")) != QMessageBox::Yes) {
         return false;
     }
 
@@ -39,7 +40,7 @@ bool LessonActions::save(QWidget *parent, const QString &action, const ScheduleR
     QStringList remarks;
     for (const auto &remark : ScheduleAnalyzer::findRemarks(planned)) {
         const bool known = std::any_of(accepted.cbegin(), accepted.cend(), [&remark, sameTime](const ScheduleAnalyzer::Conflict &old) {
-            return old.description == remark.description && (sameTime || old.type != "Побажання");
+            return old.description == remark.description && (sameTime || old.type != Lang::tr("Побажання"));
         });
         if (!known) remarks << remark.description;
     }
@@ -51,14 +52,14 @@ bool LessonActions::save(QWidget *parent, const QString &action, const ScheduleR
         changed.removeIf([&replacedIds](const ScheduleRecord &r) { return replacedIds.contains(r.id); });
         const QString cycle = ScheduleAnalyzer::cycleChange(all, changed + planned);
         if (!db.readError().isEmpty()) {
-            Messages::critical(parent, "Помилка", Messages::readFailure(db.readError()));
+            Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
             return false;
         }
         if (!cycle.isEmpty()) remarks << cycle;
     }
     if (!remarks.isEmpty()
-        && Messages::choose(parent, "Зауваження", remarks.join(kNewLine) + kNewLine + kNewLine + "Зберегти пару попри це?",
-                            {"Зберегти"}) != 0) {
+        && Messages::choose(parent, Lang::tr("Зауваження"), remarks.join(kNewLine) + kNewLine + kNewLine + Lang::tr("Зберегти пару попри це?"),
+                            {Lang::tr("Зберегти")}) != 0) {
         return false;
     }
 
@@ -68,7 +69,7 @@ bool LessonActions::save(QWidget *parent, const QString &action, const ScheduleR
         const UndoStep step(action + ": " + lessonSummary(planned.first()));
         saved = db.saveLesson(lesson, groupIds, replacedIds, error);
     }
-    if (!saved) Messages::critical(parent, "Пару не збережено", error);
+    if (!saved) Messages::critical(parent, Lang::tr("Пару не збережено"), error);
     return saved;
 }
 
@@ -78,11 +79,11 @@ bool LessonActions::move(QWidget *parent, int recordId, int day, int pair) {
     ScheduleRecord found;
     const auto previous = db.getScheduleRecord(recordId, found) ? db.getLessonRecords(found) : QList<ScheduleRecord>();
     if (!db.readError().isEmpty()) {
-        Messages::critical(parent, "Помилка", Messages::readFailure(db.readError()));
+        Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return false;
     }
     if (previous.isEmpty()) {
-        Messages::information(parent, "Перенесення", "Цієї пари вже немає в розкладі.");
+        Messages::information(parent, Lang::tr("Перенесення"), Lang::tr("Цієї пари вже немає в розкладі."));
         return false;
     }
 
@@ -95,5 +96,5 @@ bool LessonActions::move(QWidget *parent, int recordId, int day, int pair) {
         r.pairNumber = pair;
         r.wish = wish;
     }
-    return save(parent, "перенесення пари", planned.first(), planned, previous, ids);
+    return save(parent, Lang::tr("перенесення пари"), planned.first(), planned, previous, ids);
 }

@@ -1,4 +1,5 @@
 #include "schedulehtml.h"
+#include "language.h"
 #include "exportstyle.h"
 #include "scheduleanalysis.h"
 #include <QDate>
@@ -98,8 +99,8 @@ QString ScheduleHtml::page(const QString &title, const QString &subtitle, const 
 
     const int dayWidth = 90 / qMax(1, days);  // однакові стовпці, хоч би якими довгими були назви
     for (const auto &bell : bells) {
-        html += QString("<tr><td width='%4%' style='vertical-align: middle;' align='center'><span class='pair'>%1 пара</span><br><span class='time'>%2 - %3</span></td>")
-                    .arg(QString::number(bell.pairNumber), bell.startTime, bell.endTime, QString::number(100 - dayWidth * days));
+        html += QString("<tr><td width='%4%' style='vertical-align: middle;' align='center'><span class='pair'>%1</span><br><span class='time'>%2 - %3</span></td>")
+                    .arg(Lang::tr("%1 пара").arg(bell.pairNumber), bell.startTime, bell.endTime, QString::number(100 - dayWidth * days));
         for (int day = 1; day <= days; ++day) {
             const auto list = ScheduleAnalyzer::mergeStreams(cells.value(qMakePair(bell.pairNumber, day)));
             QStringList cards;
@@ -141,7 +142,7 @@ bool ScheduleHtml::print(const QStringList &schedules, QPagedPaintDevice *device
     const qreal numberHeight = painter.fontMetrics().height() * 1.5;
     const QSizeF area(device->width(), device->height() - numberHeight);
     const QPageRanges ranges = device->pageRanges();
-    const QString created = "Станом на " + QDate::currentDate().toString("dd.MM.yyyy");
+    const QString created = Lang::tr("Станом на ") + QDate::currentDate().toString("dd.MM.yyyy");
     int number = 0;
     bool started = false;
 

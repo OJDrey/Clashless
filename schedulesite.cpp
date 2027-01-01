@@ -1,4 +1,5 @@
 #include "schedulesite.h"
+#include "language.h"
 #include "exportstyle.h"
 #include "scheduleanalysis.h"
 #include "schedulefilter.h"
@@ -84,7 +85,7 @@ var now=document.getElementById('now'),names=JSON.parse(now.dataset.weeks),d=new
 var today=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5;
 var start=Date.parse(now.dataset.monday)/864e5,end=Date.parse(now.dataset.end)/864e5;
 if(today>=start&&!(today>end)){
-now.textContent='Зараз '+names[Math.floor((today-start)/7)%names.length];
+now.textContent=now.dataset.now+' '+names[Math.floor((today-start)/7)%names.length];
 document.querySelectorAll('.day[data-day="'+d.getDay()+'"]').forEach(function(day){day.classList.add('today')});
 }
 })();
@@ -96,7 +97,7 @@ QString escape(const QString &text) {
 
 QString timeHtml(int pair, const QMap<int, BellItem> &bells) {
     const auto bell = bells.constFind(pair);
-    return QString("<div class=\"time\"><b>%1 пара</b>").arg(pair)
+    return "<div class=\"time\"><b>" + Lang::tr("%1 пара").arg(pair) + "</b>"
            + (bell == bells.cend() ? QString() : escape(bell->startTime + " - " + bell->endTime)) + "</div>";
 }
 
@@ -147,25 +148,25 @@ QString ScheduleSite::html(const Page &page, const StudyCalendar &calendar) {
     for (const auto &group : page.groups) {
         const QString name = escape(group.item.name);
         options += QString("<option value=\"g%1\">").arg(group.item.id) + name + "</option>";
-        sections += QString("<section id=\"g%1\"><h2>Група ").arg(group.item.id) + name + "</h2>"
-                    + (group.records.isEmpty() ? QString("<p>Пар у розкладі ще немає.</p>") : gridHtml(page, group.records)) + "</section>\n";
+        sections += QString("<section id=\"g%1\"><h2>").arg(group.item.id) + Lang::tr("Група ") + name + "</h2>"
+                    + (group.records.isEmpty() ? "<p>" + Lang::tr("Пар у розкладі ще немає.") + "</p>" : gridHtml(page, group.records)) + "</section>\n";
     }
 
     const QString title = escape(page.title);
     const QDate end = calendar.breaks().semesterEnd;
-    QString html = "<!DOCTYPE html>\n<html lang=\"uk\">\n<head>\n<meta charset=\"utf-8\">\n"
+    QString html = "<!DOCTYPE html>\n<html lang=\"" + Lang::current() + "\">\n<head>\n<meta charset=\"utf-8\">\n"
                    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
                    // Забороняє сторінці будь-які звернення до мережі.
                    "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'\">\n"
                    "<title>" + title + "</title>\n<style>" + QString::fromUtf8(kStyle) + "</style>\n</head>\n<body>\n<main>\n<h1>" + title + "</h1>\n";
-    html += "<p>Станом на " + page.created.toString(kDateFormat) + "</p>\n";
+    html += "<p>" + Lang::tr("Станом на ") + page.created.toString(kDateFormat) + "</p>\n";
     html += "<p id=\"now\" data-monday=\"" + WeekCycle::mondayOf(calendar.semesterStart()).toString(Qt::ISODate) + "\" data-end=\"" + end.toString(Qt::ISODate)
-            + "\" data-weeks=\"" + escape("[" + weeks.join(",") + "]") + "\"></p>\n";
-    html += "<label hidden>Група: <select id=\"group\">" + options + "</select></label>\n" + sections;
-    html += "<footer><p>Пари без позначки відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й. Перший тиждень починається "
+            + "\" data-now=\"" + Lang::tr("Зараз") + "\" data-weeks=\"" + escape("[" + weeks.join(",") + "]") + "\"></p>\n";
+    html += "<label hidden>" + Lang::tr("Група: ") + "<select id=\"group\">" + options + "</select></label>\n" + sections;
+    html += "<footer><p>" + Lang::tr("Пари без позначки відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й. Перший тиждень починається ")
             + WeekCycle::mondayOf(calendar.semesterStart()).toString(kDateFormat) + ".</p>"
-            + (end.isValid() ? "<p>Останній день семестру: " + end.toString(kDateFormat) + ".</p>" : QString())
-            + "<p>Це постійний розклад: замін викладачів, разових змін, свят і канікул на сторінці немає.</p></footer>\n</main>\n";
+            + (end.isValid() ? "<p>" + Lang::tr("Останній день семестру: ") + end.toString(kDateFormat) + ".</p>" : QString())
+            + "<p>" + Lang::tr("Це постійний розклад: замін викладачів, разових змін, свят і канікул на сторінці немає.") + "</p></footer>\n</main>\n";
     return html + "<script>" + QString::fromUtf8(kScript) + "</script>\n</body>\n</html>\n";
 }
 

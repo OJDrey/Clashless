@@ -1,4 +1,6 @@
 #include "referencedialog.h"
+#include "language.h"
+#include "namelookup.h"
 #include "theme.h"
 #include "lineicon.h"
 #include "filedialogs.h"
@@ -32,11 +34,11 @@ ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
-    m_addBtn = new QPushButton(LineIcon::get("plus", QPalette::HighlightedText), "Додати", this);
+    m_addBtn = new QPushButton(LineIcon::get("plus", QPalette::HighlightedText), Lang::tr("Додати"), this);
     ThemeManager::setRole(m_addBtn, "primary");
-    m_editBtn = new QPushButton(LineIcon::get("pencil"), "Редагувати", this);
-    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити", this);
-    m_closeBtn = new QPushButton("Закрити", this);
+    m_editBtn = new QPushButton(LineIcon::get("pencil"), Lang::tr("Редагувати"), this);
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), Lang::tr("Видалити"), this);
+    m_closeBtn = new QPushButton(Lang::tr("Закрити"), this);
 
     auto *topBtnLayout = new QHBoxLayout();
     topBtnLayout->addWidget(m_addBtn);
@@ -51,8 +53,8 @@ ReferenceDialog::ReferenceDialog(const ReferenceConfig &config, QWidget *parent)
 
     auto *mainLayout = new QVBoxLayout(this);
     mainLayout->addLayout(topBtnLayout);
-    m_importBtn = new QPushButton(LineIcon::get("import"), "Імпорт (Excel/CSV)", this);
-    m_exportBtn = new QPushButton(LineIcon::get("export"), "Експорт (Excel/CSV)", this);
+    m_importBtn = new QPushButton(LineIcon::get("import"), Lang::tr("Імпорт (Excel/CSV)"), this);
+    m_exportBtn = new QPushButton(LineIcon::get("export"), Lang::tr("Експорт (Excel/CSV)"), this);
     auto *csvLayout = new QHBoxLayout();
     csvLayout->addWidget(m_importBtn);
     csvLayout->addWidget(m_exportBtn);
@@ -79,7 +81,7 @@ void ReferenceDialog::reload() {
     const auto rows = m_config.load();
     if (!db.readError().isEmpty()) {
         // Поки вікно ще не показано, про збій повідомляє той, хто його відкриває.
-        if (isVisible()) Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        if (isVisible()) Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
 
@@ -121,7 +123,7 @@ QStringList ReferenceDialog::currentValues() const {
 
 bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
     QDialog dlg(this);
-    dlg.setWindowTitle(id > 0 ? "Редагування запису" : "Додавання запису");
+    dlg.setWindowTitle(id > 0 ? Lang::tr("Редагування запису") : Lang::tr("Додавання запису"));
     dlg.setMinimumWidth(380);
 
     auto *form = new QFormLayout();
@@ -134,7 +136,7 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
         if (field.type == ReferenceField::Number) {
             auto *spin = new QSpinBox(&dlg);
             spin->setRange(field.minimum, 500);
-            if (field.minimum == 0) spin->setSpecialValueText("не вказано");
+            if (field.minimum == 0) spin->setSpecialValueText(Lang::tr("не вказано"));
             spin->setValue(value.toInt() > 0 ? value.toInt() : field.minimum == 0 ? 0 : 30);
             form->addRow(field.label + ":", spin);
             getters.append([spin] { return QString::number(spin->value()); });
@@ -167,8 +169,8 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
     }
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    buttons->button(QDialogButtonBox::Ok)->setText("Зберегти");
-    buttons->button(QDialogButtonBox::Cancel)->setText("Скасувати");
+    buttons->button(QDialogButtonBox::Ok)->setText(Lang::tr("Зберегти"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(Lang::tr("Скасувати"));
 
     auto *layout = new QVBoxLayout(&dlg);
     layout->addLayout(form);
@@ -182,11 +184,11 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
         }
 
         QString error;
-        const UndoStep step(QString(id > 0 ? "зміна «%1»" : "додавання «%1»").arg(values.first().trimmed()));
+        const UndoStep step(QString(id > 0 ? Lang::tr("зміна «%1»") : Lang::tr("додавання «%1»")).arg(values.first().trimmed()));
         if (m_config.save(id, values, error)) {
             dlg.accept();
         } else {
-            Messages::critical(&dlg, "Помилка", error);
+            Messages::critical(&dlg, Lang::tr("Помилка"), error);
         }
     });
 
@@ -202,7 +204,7 @@ void ReferenceDialog::onAddClicked() {
 void ReferenceDialog::onEditClicked() {
     const int id = currentId();
     if (id <= 0) {
-        Messages::information(this, "Інформація", "Оберіть запис для редагування.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть запис для редагування."));
         return;
     }
 
@@ -214,61 +216,64 @@ void ReferenceDialog::onEditClicked() {
 void ReferenceDialog::onDeleteClicked() {
     const int id = currentId();
     if (id <= 0) {
-        Messages::information(this, "Інформація", "Оберіть запис для видалення.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть запис для видалення."));
         return;
     }
 
     const QString name = m_tableWidget->item(m_tableWidget->currentRow(), 0)->text();
     const int lessons = m_config.usage ? m_config.usage(id) : 0;
 
-    QString question = QString("Видалити запис «%1»?").arg(name);
+    QString question = Lang::tr("Видалити запис «%1»?").arg(name);
     if (lessons > 0) {
-        question += kNewLine + QString("Разом з ним буде видалено занять у розкладі: %1.").arg(lessons);
+        question += kNewLine + Lang::tr("Разом з ним буде видалено занять у розкладі: %1.").arg(lessons);
     } else if (lessons < 0) {
-        question += QString(kNewLine) + "Не вдалося перевірити розклад: разом із записом можуть зникнути його заняття.";
+        question += QString(kNewLine) + Lang::tr("Не вдалося перевірити розклад: разом із записом можуть зникнути його заняття.");
     }
     const int planRows = m_config.planUsage ? m_config.planUsage(id) : 0;
-    if (planRows > 0) question += kNewLine + QString("Зміниться й навчальний план, рядків: %1.").arg(planRows);
+    if (planRows > 0) question += kNewLine + Lang::tr("Зміниться й навчальний план, рядків: %1.").arg(planRows);
     const int substitutions = m_config.substitutionUsage ? m_config.substitutionUsage(id) : 0;
-    if (substitutions > 0) question += kNewLine + QString("Зникнуть і заміни викладачів: %1.").arg(substitutions);
+    if (substitutions > 0) question += kNewLine + Lang::tr("Зникнуть і заміни викладачів: %1.").arg(substitutions);
     const int changes = m_config.changeUsage ? m_config.changeUsage(id) : 0;
-    if (changes > 0) question += kNewLine + QString("Зникнуть і разові зміни пар: %1.").arg(changes);
+    if (changes > 0) question += kNewLine + Lang::tr("Зникнуть і разові зміни пар: %1.").arg(changes);
 
-    if (Messages::question(this, "Підтвердження", question, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+    if (Messages::question(this, Lang::tr("Підтвердження"), question, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
 
     QString error;
-    const UndoStep step(QString("видалення «%1»").arg(name));
+    const UndoStep step(Lang::tr("видалення «%1»").arg(name));
     if (m_config.remove(id, error)) {
         reload();
     } else {
-        Messages::critical(this, "Помилка", error);
+        Messages::critical(this, Lang::tr("Помилка"), error);
     }
 }
 
 void ReferenceDialog::onExtraClicked() {
     const int id = currentId();
     if (id <= 0) {
-        Messages::information(this, "Інформація", "Спершу оберіть запис у таблиці.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Спершу оберіть запис у таблиці."));
         return;
     }
     m_config.extra(id, currentValues().value(0), this);
 }
 
 void ReferenceDialog::onImportClicked() {
-    const QString path = FileDialogs::openFile(this, "Імпорт довідника", "Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)");
+    const QString path = FileDialogs::openFile(this, Lang::tr("Імпорт довідника"), Lang::tr("Таблиці (*.xlsx *.csv *.txt);;Excel (*.xlsx);;CSV (*.csv *.txt)"));
     if (path.isEmpty()) return;
 
     QString error;
     auto rows = TableFile::read(path, error);
     rows.removeIf([](const QStringList &row) { return row.isEmpty(); });
     if (rows.isEmpty()) {
-        Messages::warning(this, "Імпорт", error.isEmpty() ? QString("Файл порожній.") : error);
+        Messages::warning(this, Lang::tr("Імпорт"), error.isEmpty() ? Lang::tr("Файл порожній.") : error);
         return;
     }
 
-    if (rows.first().value(0).trimmed().compare(m_config.fields.first().label, Qt::CaseInsensitive) == 0) {
+    // Заголовок міг бути збережений іншою мовою інтерфейсу.
+    const char *titles[] = {"Назва групи", "Назва предмета", "ПІБ викладача", "Номер аудиторії"};
+    const QString title = rows.first().value(0);
+    if (std::any_of(std::begin(titles), std::end(titles), [&title](const char *source) { return NameLookup::isLabel(title, source); })) {
         rows.removeFirst();
     }
 
@@ -278,9 +283,9 @@ void ReferenceDialog::onImportClicked() {
 
     // Одна транзакція на весь файл: інакше кожен рядок окремо записується на диск.
     auto &db = DatabaseManager::instance();
-    const UndoStep step("імпорт довідника");
+    const UndoStep step(Lang::tr("імпорт довідника"));
     if (!db.beginTransaction()) {
-        Messages::critical(this, "Імпорт", "Не вдалося почати запис у базу даних.");
+        Messages::critical(this, Lang::tr("Імпорт"), Lang::tr("Не вдалося почати запис у базу даних."));
         return;
     }
 
@@ -295,32 +300,32 @@ void ReferenceDialog::onImportClicked() {
             ++imported;
         } else {
             if (!db.transactionActive()) {
-                Messages::critical(this, "Імпорт", "Збій запису в базу даних. Довідник не змінено." + QString(kNewLine) + rowError);
+                Messages::critical(this, Lang::tr("Імпорт"), Lang::tr("Збій запису в базу даних. Довідник не змінено.") + QString(kNewLine) + rowError);
                 return;
             }
-            if (problems.size() < 5) problems << QString("«%1»: %2").arg(values.first(), rowError);
+            if (problems.size() < 5) problems << Lang::tr("«%1»: %2").arg(values.first(), rowError);
         }
     }
 
     if (!db.commitTransaction()) {
         db.rollbackTransaction();
-        Messages::critical(this, "Імпорт", "Не вдалося зберегти зміни. Довідник не змінено.");
+        Messages::critical(this, Lang::tr("Імпорт"), Lang::tr("Не вдалося зберегти зміни. Довідник не змінено."));
         return;
     }
 
-    QString report = QString("Імпортовано записів: %1").arg(imported);
+    QString report = Lang::tr("Імпортовано записів: %1").arg(imported);
     const int skipped = rows.size() - imported;
     if (skipped > 0) {
-        report += kNewLine + QString("Пропущено: %1").arg(skipped) + kNewLine + problems.join(kNewLine);
+        report += kNewLine + Lang::tr("Пропущено: %1").arg(skipped) + kNewLine + problems.join(kNewLine);
     }
 
-    Messages::information(this, "Імпорт", report);
+    Messages::information(this, Lang::tr("Імпорт"), report);
     reload();
 }
 
 void ReferenceDialog::onExportClicked() {
     QString selectedFilter;
-    QString path = FileDialogs::saveFile(this, "Експорт довідника", m_config.title + ".xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
+    QString path = FileDialogs::saveFile(this, Lang::tr("Експорт довідника"), m_config.title + ".xlsx", "Excel (*.xlsx);;CSV (*.csv)", &selectedFilter);
     if (path.isEmpty()) return;
     if (!TableFile::hasKnownSuffix(path)) path += selectedFilter.contains("csv") ? ".csv" : ".xlsx";
 
@@ -337,14 +342,14 @@ void ReferenceDialog::onExportClicked() {
         rows.append(row.values);
     }
     if (!db.readError().isEmpty()) {
-        Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
 
     QString error;
     if (TableFile::write(path, rows, error)) {
-        Messages::information(this, "Експорт", "Дані успішно збережено.");
+        Messages::information(this, Lang::tr("Експорт"), Lang::tr("Дані успішно збережено."));
     } else {
-        Messages::critical(this, "Помилка", "Не вдалося зберегти файл: " + error);
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося зберегти файл: ") + error);
     }
 }

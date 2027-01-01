@@ -1,4 +1,5 @@
 #include "schedulegrid.h"
+#include "language.h"
 #include "lineicon.h"
 #include "themepalette.h"
 #include <QApplication>
@@ -184,7 +185,7 @@ void ScheduleGrid::setBells(const QList<BellItem> &bells, int days, const Saturd
 
     m_pairHeaders.clear();
     for (const auto &b : m_bells) {
-        m_pairHeaders << QString("%1 пара").arg(b.pairNumber) + kNewLine + QString("%1 - %2").arg(b.startTime, b.endTime);
+        m_pairHeaders << Lang::tr("%1 пара").arg(b.pairNumber) + kNewLine + QString("%1 - %2").arg(b.startTime, b.endTime);
     }
     refreshHighlight();
 }
@@ -230,12 +231,12 @@ void ScheduleGrid::refreshHighlight() {
     }
 
     QStringList days = m_monday.isValid() ? dayTitles(m_monday, columnCount(), m_breaks) : scheduleDayNames().mid(0, columnCount());
-    if (today >= 0) days[today] += " (сьогодні)";
+    if (today >= 0) days[today] += Lang::tr(" (сьогодні)");
     if (!m_monday.isValid() && columnCount() == MaxWeekDays && m_saturdays.isLimited()) days.last() += kNewLine + m_saturdays.text();
     setHorizontalHeaderLabels(days);
 
     QStringList pairs = m_pairHeaders;
-    if (currentRow >= 0 && currentRow < pairs.size()) pairs[currentRow].insert(pairs[currentRow].indexOf(kNewLine), ", зараз");
+    if (currentRow >= 0 && currentRow < pairs.size()) pairs[currentRow].insert(pairs[currentRow].indexOf(kNewLine), Lang::tr(", зараз"));
     setVerticalHeaderLabels(pairs);
 
     m_delegate->todayColumn = today;
@@ -271,7 +272,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
         bool anyMatch = !filterActive;
         for (const auto &rec : list) {
             lines << recordText(rec, mode);
-            labels << recordTitle(rec) + " — " + recordDetails(rec, mode) + (rec.pinned ? " — закріплено" : "");
+            labels << recordTitle(rec) + " — " + recordDetails(rec, mode) + (rec.pinned ? Lang::tr(" — закріплено") : "");
             ids << rec.id;
             cards << QVariant(QStringList{rec.colorHex, cardTag(rec), rec.subjectName} + recordPlace(rec, mode)
                               + QStringList{recordShortPlace(rec, mode), rec.pinned ? "pin" : "", rec.dropped ? "dropped" : ""});
@@ -296,10 +297,10 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
         for (const auto &w : windows) {
             const int cell = LessonDelegate::key(w.pair - 1, w.day - 1);
             if (w.subgroup > 0) subgroups[cell] << QString::number(w.subgroup);
-            else m_delegate->windows.insert(cell, "вікно");
+            else m_delegate->windows.insert(cell, Lang::tr("вікно"));
         }
         for (auto it = subgroups.constBegin(); it != subgroups.constEnd(); ++it) {
-            m_delegate->windows.insert(it.key(), "вікно: " + it.value().join(", ") + " підгр.");
+            m_delegate->windows.insert(it.key(), Lang::tr("вікно: %1 підгр.").arg(it.value().join(", ")));
         }
         for (auto it = cells.constBegin(); it != cells.constEnd(); ++it) {
             if (!m_delegate->windows.contains(LessonDelegate::key(it.key().first, it.key().second))) continue;
@@ -309,7 +310,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
     for (int row = 0; row < m_bells.size(); ++row) {
         for (int day = 1; day <= columnCount(); ++day) {
             const WishLevel wish = wishes.at(day, m_bells[row].pairNumber);
-            if (wish != WishLevel::None) m_delegate->wishes.insert(LessonDelegate::key(row, day - 1), wish == WishLevel::Busy ? "недоступно" : "небажано");
+            if (wish != WishLevel::None) m_delegate->wishes.insert(LessonDelegate::key(row, day - 1), wish == WishLevel::Busy ? Lang::tr("недоступно") : Lang::tr("небажано"));
         }
     }
     verticalHeader()->setMinimumSectionSize(LessonDelegate::cellHeight(fontMetrics(), mostLessons));

@@ -1,4 +1,5 @@
 #include "roomloaddialog.h"
+#include "language.h"
 #include "theme.h"
 #include "lineicon.h"
 #include "entityscheduledialog.h"
@@ -11,11 +12,11 @@
 #include <algorithm>
 
 RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Завантаженість аудиторій");
+    setWindowTitle(Lang::tr("Завантаженість аудиторій"));
     resize(960, 680);
 
     m_weekCombo = new QComboBox(this);
-    m_weekCombo->addItem("Середнє за цикл тижнів", 0);
+    m_weekCombo->addItem(Lang::tr("Середнє за цикл тижнів"), 0);
     for (int w = 1; w <= 4; ++w) {
         m_weekCombo->addItem(weekTypeName(w), w);
     }
@@ -24,7 +25,7 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
     m_infoLabel->setWordWrap(true);
 
     m_tableWidget = new QTableWidget(0, 4, this);
-    m_tableWidget->setHorizontalHeaderLabels({"Аудиторія", "Місткість", "Зайнято пар / тиждень", "Завантаженість, %"});
+    m_tableWidget->setHorizontalHeaderLabels({Lang::tr("Аудиторія"), Lang::tr("Місткість"), Lang::tr("Зайнято пар / тиждень"), Lang::tr("Завантаженість, %")});
     m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -36,12 +37,12 @@ RoomLoadDialog::RoomLoadDialog(QWidget *parent) : QDialog(parent) {
     scroll->setWidgetResizable(true);
     scroll->setWidget(m_chart);
 
-    auto *scheduleBtn = new QPushButton(LineIcon::get("calendar"), "Розклад аудиторії...", this);
+    auto *scheduleBtn = new QPushButton(LineIcon::get("calendar"), Lang::tr("Розклад аудиторії..."), this);
     m_reportButtons = new ReportButtons([this] { return report(); }, this);
-    auto *closeBtn = new QPushButton("Закрити", this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
 
     auto *topLayout = new QHBoxLayout();
-    topLayout->addWidget(new QLabel("Тиждень:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Тиждень:"), this));
     topLayout->addWidget(m_weekCombo);
     topLayout->addStretch(1);
 
@@ -117,29 +118,29 @@ void RoomLoadDialog::reload() {
     QList<double> values;
     for (int i = 0; i < m_rows.size(); ++i) {
         const Row &r = m_rows[i];
-        auto *nameItem = new QTableWidgetItem(QString("Ауд. %1").arg(r.room));
+        auto *nameItem = new QTableWidgetItem(Lang::tr("Ауд. %1").arg(r.room));
         nameItem->setData(Qt::UserRole, r.roomId);
         m_tableWidget->setItem(i, 0, nameItem);
         m_tableWidget->setItem(i, 1, centered(QString::number(r.capacity)));
         m_tableWidget->setItem(i, 2, centered(QString::number(r.load.busyPairs, 'f', 1)));
         m_tableWidget->setItem(i, 3, centered(QString::number(r.load.percent, 'f', 1) + "%"));
 
-        labels << QString("Ауд. %1 (місць: %2)").arg(r.room).arg(r.capacity);
+        labels << Lang::tr("Ауд. %1 (місць: %2)").arg(r.room).arg(r.capacity);
         values << r.load.percent;
     }
 
-    m_infoLabel->setText(QString("Усього слотів на тиждень в одній аудиторії: %1 (%2 днів × %3 пар). "
+    m_infoLabel->setText(Lang::tr("Усього слотів на тиждень в одній аудиторії: %1 (%2 днів × %3 пар). "
                                  "Завантаженість = зайняті слоти / усі слоти.")
                              .arg(days * pairsPerDay).arg(days).arg(pairsPerDay));
-    m_chart->setData("Завантаженість аудиторій, %", labels, values, "%", 100.0);
+    m_chart->setData(Lang::tr("Завантаженість аудиторій, %"), labels, values, "%", 100.0);
     m_reportButtons->setEnabled(!m_rows.isEmpty());
 }
 
 Report RoomLoadDialog::report() const {
     Report report;
     report.title = windowTitle();
-    report.subtitle = m_weekCombo->currentText() + ", станом на " + QDate::currentDate().toString("dd.MM.yyyy");
-    report.headers = QStringList{"Аудиторія", "Місткість", "Зайнято пар / тиждень", "Завантаженість, %"};
+    report.subtitle = m_weekCombo->currentText() + Lang::tr(", станом на ") + QDate::currentDate().toString("dd.MM.yyyy");
+    report.headers = QStringList{Lang::tr("Аудиторія"), Lang::tr("Місткість"), Lang::tr("Зайнято пар / тиждень"), Lang::tr("Завантаженість, %")};
     report.centered = {1, 2, 3};
     report.decimals = {2, 3};
     report.note = m_infoLabel->text();
@@ -153,7 +154,7 @@ Report RoomLoadDialog::report() const {
 void RoomLoadDialog::onShowScheduleClicked() {
     const auto *item = m_tableWidget->item(m_tableWidget->currentRow(), 0);
     if (!item) {
-        Messages::information(this, "Інформація", "Оберіть аудиторію у таблиці.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть аудиторію у таблиці."));
         return;
     }
 

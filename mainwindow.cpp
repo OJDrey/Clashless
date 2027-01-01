@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "language.h"
 #include "theme.h"
 #include "lineicon.h"
 #include "lessonactions.h"
@@ -19,6 +20,7 @@
 #include "weekcycle.h"
 #include "weekdialog.h"
 #include <QActionGroup>
+#include <QApplication>
 #include <QCalendarWidget>
 #include <QCheckBox>
 #include <QDateEdit>
@@ -64,8 +66,8 @@ void MainWindow::setupUi() {
         statusLayout->addWidget(m_weekLabels[i]);
     }
     m_datesBtn = new QPushButton(LineIcon::get("calendar-once"), QString(), this);
-    m_datesBtn->setAccessibleName("Тиждень за датами");
-    m_datesBtn->setToolTip("Розклад певного тижня із замінами, разовими змінами й святами");
+    m_datesBtn->setAccessibleName(Lang::tr("Тиждень за датами"));
+    m_datesBtn->setToolTip(Lang::tr("Розклад певного тижня із замінами, разовими змінами й святами"));
     connect(m_datesBtn, &QPushButton::clicked, this, &MainWindow::onOpenWeek);
     statusLayout->addWidget(m_datesBtn);
 
@@ -76,33 +78,33 @@ void MainWindow::setupUi() {
     ThemeManager::setRole(m_readErrorLabel, "error");
 
     m_modeCombo = new QComboBox(this);
-    m_modeCombo->addItem(LineIcon::get("group"), "Група", 0);
-    m_modeCombo->addItem(LineIcon::get("teacher"), "Викладач", 1);
-    m_modeCombo->addItem(LineIcon::get("room"), "Аудиторія", 2);
+    m_modeCombo->addItem(LineIcon::get("group"), Lang::tr("Група"), 0);
+    m_modeCombo->addItem(LineIcon::get("teacher"), Lang::tr("Викладач"), 1);
+    m_modeCombo->addItem(LineIcon::get("room"), Lang::tr("Аудиторія"), 2);
 
-    m_entityLabel = new QLabel("Група:", this);
+    m_entityLabel = new QLabel(Lang::tr("Група:"), this);
     m_entityCombo = new NameCombo(this);
 
     m_weekFilterCombo = new QComboBox(this);
-    m_weekFilterCombo->addItem("Усі тижні (повний розклад)", 0);
+    m_weekFilterCombo->addItem(Lang::tr("Усі тижні (повний розклад)"), 0);
     for (int w = 1; w <= 4; ++w) {
         m_weekFilterCombo->addItem(weekTypeName(w), w);
     }
 
-    m_windowsCheck = new QCheckBox("Показати вікна", this);
+    m_windowsCheck = new QCheckBox(Lang::tr("Показати вікна"), this);
     m_windowsLabel = new QLabel(this);
     ThemeManager::setRole(m_windowsLabel, "strong");
 
-    m_addBtn = new QPushButton(LineIcon::get("plus", QPalette::HighlightedText), "Додати пару", this);
+    m_addBtn = new QPushButton(LineIcon::get("plus", QPalette::HighlightedText), Lang::tr("Додати пару"), this);
     ThemeManager::setRole(m_addBtn, "primary");
-    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити пару", this);
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), Lang::tr("Видалити пару"), this);
 
     auto *topLayout = new QHBoxLayout();
-    topLayout->addWidget(new QLabel("Перегляд:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Перегляд:"), this));
     topLayout->addWidget(m_modeCombo);
     topLayout->addWidget(m_entityLabel);
     topLayout->addWidget(m_entityCombo, 1);
-    topLayout->addWidget(new QLabel("Тиждень:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Тиждень:"), this));
     topLayout->addWidget(m_weekFilterCombo);
     topLayout->addWidget(m_windowsCheck);
     topLayout->addWidget(m_windowsLabel);
@@ -113,7 +115,7 @@ void MainWindow::setupUi() {
     m_grid = new ScheduleGrid(this);
     m_grid->setMovable(true);
     // Повідомлення про дії на кілька секунд заступають цю підказку.
-    auto *gridHint = new QLabel("Подвійний клік відкриває пару, перетягування мишею переносить її в інший час, права кнопка показує меню", this);
+    auto *gridHint = new QLabel(Lang::tr("Подвійний клік відкриває пару, перетягування мишею переносить її в інший час, права кнопка показує меню"), this);
     ThemeManager::setRole(gridHint, "secondary");
     gridHint->setContentsMargins(4, 0, 0, 0);  // повідомлення починаються з того самого місця
     statusBar()->addWidget(gridHint);
@@ -148,57 +150,57 @@ void MainWindow::setupUi() {
 }
 
 void MainWindow::setupMenus() {
-    QMenu *fileMenu = menuBar()->addMenu("Файл");
-    fileMenu->addAction(LineIcon::get("file"), "Експорт поточного розкладу у PDF...", this, &MainWindow::onExportPdf);
-    fileMenu->addAction(LineIcon::get("file"), "Експорт розкладів усіх груп в один PDF...", this, &MainWindow::onExportAllGroupsPdf);
-    fileMenu->addAction(LineIcon::get("table"), "Експорт поточного розкладу в Excel / CSV...", this, &MainWindow::onExportTable);
-    fileMenu->addAction(LineIcon::get("export"), "Експорт розкладів усіх груп в Excel / CSV...", this, &MainWindow::onExportAllData);
-    fileMenu->addAction(LineIcon::get("calendar-export"), "Експорт у календар (.ics)...", this, &MainWindow::onExportCalendar);
-    fileMenu->addAction(LineIcon::get("globe"), "Сторінка розкладу для сайту...", this, &MainWindow::onExportSite);
-    fileMenu->addAction(LineIcon::get("import"), "Імпорт розкладу з Excel / CSV...", this, &MainWindow::onImportSchedule);
+    QMenu *fileMenu = menuBar()->addMenu(Lang::tr("Файл"));
+    fileMenu->addAction(LineIcon::get("file"), Lang::tr("Експорт поточного розкладу у PDF..."), this, &MainWindow::onExportPdf);
+    fileMenu->addAction(LineIcon::get("file"), Lang::tr("Експорт розкладів усіх груп в один PDF..."), this, &MainWindow::onExportAllGroupsPdf);
+    fileMenu->addAction(LineIcon::get("table"), Lang::tr("Експорт поточного розкладу в Excel / CSV..."), this, &MainWindow::onExportTable);
+    fileMenu->addAction(LineIcon::get("export"), Lang::tr("Експорт розкладів усіх груп в Excel / CSV..."), this, &MainWindow::onExportAllData);
+    fileMenu->addAction(LineIcon::get("calendar-export"), Lang::tr("Експорт у календар (.ics)..."), this, &MainWindow::onExportCalendar);
+    fileMenu->addAction(LineIcon::get("globe"), Lang::tr("Сторінка розкладу для сайту..."), this, &MainWindow::onExportSite);
+    fileMenu->addAction(LineIcon::get("import"), Lang::tr("Імпорт розкладу з Excel / CSV..."), this, &MainWindow::onImportSchedule);
     fileMenu->addSeparator();
-    QAction *printAction = fileMenu->addAction(LineIcon::get("printer"), "Друк поточного розкладу...", this, &MainWindow::onPrint);
+    QAction *printAction = fileMenu->addAction(LineIcon::get("printer"), Lang::tr("Друк поточного розкладу..."), this, &MainWindow::onPrint);
     printAction->setShortcut(QKeySequence::Print);
-    fileMenu->addAction(LineIcon::get("printer"), "Друк розкладів усіх груп...", this, &MainWindow::onPrintAllGroups);
+    fileMenu->addAction(LineIcon::get("printer"), Lang::tr("Друк розкладів усіх груп..."), this, &MainWindow::onPrintAllGroups);
     fileMenu->addSeparator();
-    fileMenu->addAction(LineIcon::get("save"), "Резервна копія бази даних...", this, &MainWindow::onBackupDatabase);
-    fileMenu->addAction(LineIcon::get("restore"), "Відновити базу з копії...", this, &MainWindow::onRestoreDatabase);
-    fileMenu->addAction(LineIcon::get("archive"), "Автоматичні копії...", this, &MainWindow::onOpenAutoBackups);
+    fileMenu->addAction(LineIcon::get("save"), Lang::tr("Резервна копія бази даних..."), this, &MainWindow::onBackupDatabase);
+    fileMenu->addAction(LineIcon::get("restore"), Lang::tr("Відновити базу з копії..."), this, &MainWindow::onRestoreDatabase);
+    fileMenu->addAction(LineIcon::get("archive"), Lang::tr("Автоматичні копії..."), this, &MainWindow::onOpenAutoBackups);
     fileMenu->addSeparator();
-    fileMenu->addAction(LineIcon::get("exit"), "Вийти", this, &QWidget::close);
+    fileMenu->addAction(LineIcon::get("exit"), Lang::tr("Вийти"), this, &QWidget::close);
 
-    QMenu *editMenu = menuBar()->addMenu("Правка");
-    m_undoAction = editMenu->addAction(LineIcon::get("undo"), "Скасувати", this, &MainWindow::onUndo);
+    QMenu *editMenu = menuBar()->addMenu(Lang::tr("Правка"));
+    m_undoAction = editMenu->addAction(LineIcon::get("undo"), Lang::tr("Скасувати", "дія"), this, &MainWindow::onUndo);
     m_undoAction->setShortcut(QKeySequence::Undo);
-    m_redoAction = editMenu->addAction(LineIcon::get("redo"), "Повернути", this, &MainWindow::onRedo);
+    m_redoAction = editMenu->addAction(LineIcon::get("redo"), Lang::tr("Повернути", "дія"), this, &MainWindow::onRedo);
     m_redoAction->setShortcuts({QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")});
     editMenu->addSeparator();
-    QAction *pinAction = editMenu->addAction(LineIcon::get("pin"), "Закріпити або відкріпити пару", this, &MainWindow::onTogglePin);
+    QAction *pinAction = editMenu->addAction(LineIcon::get("pin"), Lang::tr("Закріпити або відкріпити пару"), this, &MainWindow::onTogglePin);
     pinAction->setShortcut(QKeySequence("Ctrl+L"));
 
-    QMenu *dataMenu = menuBar()->addMenu("Керування даними");
-    addReferenceAction(dataMenu, "group", "Групи...", ReferenceConfigs::groups);
-    addReferenceAction(dataMenu, "book", "Предмети...", ReferenceConfigs::subjects);
-    addReferenceAction(dataMenu, "teacher", "Викладачі...", ReferenceConfigs::teachers);
-    addReferenceAction(dataMenu, "room", "Аудиторії...", ReferenceConfigs::classrooms);
+    QMenu *dataMenu = menuBar()->addMenu(Lang::tr("Керування даними"));
+    addReferenceAction(dataMenu, "group", Lang::tr("Групи..."), ReferenceConfigs::groups);
+    addReferenceAction(dataMenu, "book", Lang::tr("Предмети..."), ReferenceConfigs::subjects);
+    addReferenceAction(dataMenu, "teacher", Lang::tr("Викладачі..."), ReferenceConfigs::teachers);
+    addReferenceAction(dataMenu, "room", Lang::tr("Аудиторії..."), ReferenceConfigs::classrooms);
     dataMenu->addSeparator();
-    dataMenu->addAction(LineIcon::get("subjects"), "Предмети груп...", this, &MainWindow::onOpenGroupSubjects);
-    dataMenu->addAction(LineIcon::get("plan"), "Навчальний план...", this, &MainWindow::onOpenPlan);
-    dataMenu->addAction(LineIcon::get("generate"), "Скласти розклад...", this, &MainWindow::onGenerateSchedule);
-    dataMenu->addAction(LineIcon::get("swap"), "Заміни викладачів...", this, &MainWindow::onOpenSubstitutions);
-    dataMenu->addAction(LineIcon::get("calendar-once"), "Разові зміни пар...", this, &MainWindow::onOpenLessonChanges);
-    dataMenu->addAction(LineIcon::get("bell"), "Розклад дзвінків...", this, &MainWindow::onOpenBellsDialog);
+    dataMenu->addAction(LineIcon::get("subjects"), Lang::tr("Предмети груп..."), this, &MainWindow::onOpenGroupSubjects);
+    dataMenu->addAction(LineIcon::get("plan"), Lang::tr("Навчальний план..."), this, &MainWindow::onOpenPlan);
+    dataMenu->addAction(LineIcon::get("generate"), Lang::tr("Скласти розклад..."), this, &MainWindow::onGenerateSchedule);
+    dataMenu->addAction(LineIcon::get("swap"), Lang::tr("Заміни викладачів..."), this, &MainWindow::onOpenSubstitutions);
+    dataMenu->addAction(LineIcon::get("calendar-once"), Lang::tr("Разові зміни пар..."), this, &MainWindow::onOpenLessonChanges);
+    dataMenu->addAction(LineIcon::get("bell"), Lang::tr("Розклад дзвінків..."), this, &MainWindow::onOpenBellsDialog);
 
-    QMenu *reportsMenu = menuBar()->addMenu("Звіти");
-    QAction *weekAction = reportsMenu->addAction(LineIcon::get("calendar-once"), "Розклад на тиждень за датами...", this, &MainWindow::onOpenWeek);
+    QMenu *reportsMenu = menuBar()->addMenu(Lang::tr("Звіти"));
+    QAction *weekAction = reportsMenu->addAction(LineIcon::get("calendar-once"), Lang::tr("Розклад на тиждень за датами..."), this, &MainWindow::onOpenWeek);
     weekAction->setShortcut(QKeySequence("Ctrl+T"));
     reportsMenu->addSeparator();
-    reportsMenu->addAction(LineIcon::get("chart"), "Навантаження викладачів...", this, &MainWindow::onShowWorkload);
-    reportsMenu->addAction(LineIcon::get("chart"), "Завантаженість аудиторій...", this, &MainWindow::onShowRoomLoad);
-    reportsMenu->addAction(LineIcon::get("warning"), "Перевірка конфліктів розкладу...", this, &MainWindow::onShowConflicts);
+    reportsMenu->addAction(LineIcon::get("chart"), Lang::tr("Навантаження викладачів..."), this, &MainWindow::onShowWorkload);
+    reportsMenu->addAction(LineIcon::get("chart"), Lang::tr("Завантаженість аудиторій..."), this, &MainWindow::onShowRoomLoad);
+    reportsMenu->addAction(LineIcon::get("warning"), Lang::tr("Перевірка конфліктів розкладу..."), this, &MainWindow::onShowConflicts);
 
-    QMenu *settingsMenu = menuBar()->addMenu("Налаштування");
-    QMenu *themeMenu = settingsMenu->addMenu(LineIcon::get("palette"), "Тема оформлення");
+    QMenu *settingsMenu = menuBar()->addMenu(Lang::tr("Налаштування"));
+    QMenu *themeMenu = settingsMenu->addMenu(LineIcon::get("palette"), Lang::tr("Тема оформлення"));
     auto *themeGroup = new QActionGroup(this);
 
     for (const ThemeCategory category : {ThemeCategory::Light, ThemeCategory::Dark, ThemeCategory::Other}) {
@@ -222,15 +224,31 @@ void MainWindow::setupMenus() {
         }
     }
 
-    settingsMenu->addAction(LineIcon::get("calendar"), "Початок і кінець семестру...", this, &MainWindow::onSetSemester);
-    settingsMenu->addAction(LineIcon::get("calendar-off"), "Свята й канікули...", this, &MainWindow::onSetDaysOff);
-    settingsMenu->addAction(LineIcon::get("saturday"), "Навчальні суботи...", this, &MainWindow::onSetSaturdays);
-    settingsMenu->addAction(LineIcon::get("refresh"), "Оновлення...", m_updates, &UpdateManager::openDialog);
+    // Назву видно обома мовами, щоб меню знайшов і той, хто не читає теперішньої.
+    QMenu *languageMenu = settingsMenu->addMenu(LineIcon::get("globe"), Lang::tr("Мова (Language)"));
+    auto *languageGroup = new QActionGroup(this);
+    for (const QString &code : Lang::codes()) {
+        QAction *action = languageMenu->addAction(Lang::nativeName(code));
+        action->setCheckable(true);
+        action->setActionGroup(languageGroup);
+        action->setChecked(code == Lang::current());
+        connect(action, &QAction::triggered, this, [code] {
+            if (code == Lang::current()) return;
+            Lang::save(code);
+            Lang::use(code);
+            QApplication::exit(Lang::ChangedExitCode);
+        });
+    }
 
-    QMenu *helpMenu = menuBar()->addMenu("Довідка");
-    QAction *guideAction = helpMenu->addAction(LineIcon::get("question"), "Інструкція", this, &MainWindow::onOpenUserGuide);
+    settingsMenu->addAction(LineIcon::get("calendar"), Lang::tr("Початок і кінець семестру..."), this, &MainWindow::onSetSemester);
+    settingsMenu->addAction(LineIcon::get("calendar-off"), Lang::tr("Свята й канікули..."), this, &MainWindow::onSetDaysOff);
+    settingsMenu->addAction(LineIcon::get("saturday"), Lang::tr("Навчальні суботи..."), this, &MainWindow::onSetSaturdays);
+    settingsMenu->addAction(LineIcon::get("refresh"), Lang::tr("Оновлення..."), m_updates, &UpdateManager::openDialog);
+
+    QMenu *helpMenu = menuBar()->addMenu(Lang::tr("Довідка"));
+    QAction *guideAction = helpMenu->addAction(LineIcon::get("question"), Lang::tr("Інструкція"), this, &MainWindow::onOpenUserGuide);
     guideAction->setShortcut(QKeySequence("F1"));
-    helpMenu->addAction(LineIcon::get("info"), "Про програму...", this, &MainWindow::onOpenAboutDialog);
+    helpMenu->addAction(LineIcon::get("info"), Lang::tr("Про програму..."), this, &MainWindow::onOpenAboutDialog);
 }
 
 void MainWindow::addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig) {
@@ -254,7 +272,7 @@ int MainWindow::currentEntityId() const {
 bool MainWindow::readSucceeded() {
     const QString error = DatabaseManager::instance().readError();
     if (error.isEmpty()) return true;
-    Messages::critical(this, "Помилка", Messages::readFailure(error));
+    Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(error));
     return false;
 }
 
@@ -272,7 +290,7 @@ bool MainWindow::ensureEntitySelected() {
     }
     if (!readSucceeded()) return false;
     if (currentEntityId() > 0) return true;
-    Messages::warning(this, "Увага", "Список порожній або нічого не вибрано. Додайте записи у меню «Керування даними».");
+    Messages::warning(this, Lang::tr("Увага"), Lang::tr("Список порожній або нічого не вибрано. Додайте записи у меню «Керування даними»."));
     return false;
 }
 
@@ -293,16 +311,16 @@ void MainWindow::loadEntities(int preferredId) {
 
         switch (mode) {
         case ViewMode::Group:
-            m_entityLabel->setText("Група:");
+            m_entityLabel->setText(Lang::tr("Група:"));
             for (const auto &g : db.getGroups()) m_entityCombo->addItem(g.name, g.id);
             break;
         case ViewMode::Teacher:
-            m_entityLabel->setText("Викладач:");
+            m_entityLabel->setText(Lang::tr("Викладач:"));
             for (const auto &t : db.getTeachers()) m_entityCombo->addItem(t.name, t.id);
             break;
         case ViewMode::Classroom:
-            m_entityLabel->setText("Аудиторія:");
-            for (const auto &r : db.getClassrooms()) m_entityCombo->addItem(QString("Ауд. %1").arg(r.roomNumber), r.id);
+            m_entityLabel->setText(Lang::tr("Аудиторія:"));
+            for (const auto &r : db.getClassrooms()) m_entityCombo->addItem(Lang::tr("Ауд. %1").arg(r.roomNumber), r.id);
             break;
         }
 
@@ -326,7 +344,7 @@ void MainWindow::showGroup(int groupId) {
 
 void MainWindow::updateCurrentWeekInfo() {
     const QDate today = QDate::currentDate();
-    const QString day = QLocale(QLocale::Ukrainian).toString(today, "dddd, d MMMM yyyy");
+    const QString day = Lang::locale().toString(today, "dddd, d MMMM yyyy");
     m_dateLabel->setText(day.left(1).toUpper() + day.mid(1));
     m_breakLabel->setText(m_breaks.reason(today));
     m_breakLabel->setVisible(m_breaks.includes(today));
@@ -338,12 +356,12 @@ void MainWindow::updateCurrentWeekInfo() {
     if (!db.readError().isEmpty()) return;
 
     // Поруч із чотирма тижнями напис на кнопці розширив би вікно понад його звичайний розмір.
-    m_datesBtn->setText(cycle > 2 ? QString() : QString("Тиждень за датами..."));
-    m_weekCaption->setText(cycle > 2 ? "Поточний тиждень із чотирьох:" : "Поточний тиждень:");
-    const QString hint = cycle > 2 ? "<p>У розкладі є пари 3-го чи 4-го тижня, тому цикл триває чотири тижні. Пари чисельника проходять "
-                                     "лише 1-го тижня з чотирьох, а пари знаменника лише 2-го.</p>"
-                                   : "<p>Чисельник і знаменник чергуються. Якщо додати пару 3-го чи 4-го тижня, цикл стане чотиритижневим "
-                                     "для всього розкладу.</p>";
+    m_datesBtn->setText(cycle > 2 ? QString() : Lang::tr("Тиждень за датами..."));
+    m_weekCaption->setText(cycle > 2 ? Lang::tr("Поточний тиждень із чотирьох:") : Lang::tr("Поточний тиждень:"));
+    const QString hint = cycle > 2 ? Lang::tr("<p>У розкладі є пари 3-го чи 4-го тижня, тому цикл триває чотири тижні. Пари чисельника проходять "
+                                     "лише 1-го тижня з чотирьох, а пари знаменника лише 2-го.</p>")
+                                   : Lang::tr("<p>Чисельник і знаменник чергуються. Якщо додати пару 3-го чи 4-го тижня, цикл стане чотиритижневим "
+                                     "для всього розкладу.</p>");
     m_weekCaption->setToolTip(hint);
     for (int i = 0; i < 4; ++i) {
         m_weekLabels[i]->setToolTip(hint);
@@ -374,12 +392,12 @@ void MainWindow::showSchedule() {
 
     const bool windows = m_windowsCheck->isChecked() && mode != ViewMode::Classroom;
     m_grid->showRecords(m_records, mode, m_filterBar->filter(), windows, week, wishes);
-    m_windowsLabel->setText(windows ? QString("Вікон: %1").arg(m_grid->windowsCount()) : QString());
+    m_windowsLabel->setText(windows ? Lang::tr("Вікон: %1").arg(m_grid->windowsCount()) : QString());
     updateCurrentWeekInfo();
     updateUndoActions();
 
     const QString error = DatabaseManager::instance().readError();
-    m_readErrorLabel->setText(Messages::readFailure(error) + " Показаний розклад може бути неповним.");
+    m_readErrorLabel->setText(Messages::readFailure(error) + Lang::tr(" Показаний розклад може бути неповним."));
     m_readErrorLabel->setVisible(!error.isEmpty());
 }
 
@@ -448,7 +466,7 @@ void MainWindow::onCellDoubleClicked(int row, int column) {
 
     int recordId = 0;
     if (!m_grid->recordIdsAt(row, column).isEmpty()) {
-        recordId = pickRecordId(row, column, "Редагування", "Оберіть заняття для редагування:");
+        recordId = pickRecordId(row, column, Lang::tr("Редагування"), Lang::tr("Оберіть заняття для редагування:"));
         if (recordId <= 0) return;
     }
     openEntryDialog(recordId, presetForCell(row, column));
@@ -458,11 +476,11 @@ void MainWindow::onDeleteEntryClicked() {
     const int row = m_grid->currentRow();
     const int column = m_grid->currentColumn();
     if (row < 0 || column < 0 || m_grid->recordIdsAt(row, column).isEmpty()) {
-        Messages::information(this, "Видалення", "Будь ласка, оберіть комірку розкладу із заняттям для видалення.");
+        Messages::information(this, Lang::tr("Видалення"), Lang::tr("Будь ласка, оберіть комірку розкладу із заняттям для видалення."));
         return;
     }
 
-    const int recordId = pickRecordId(row, column, "Видалення", "Оберіть заняття для видалення:");
+    const int recordId = pickRecordId(row, column, Lang::tr("Видалення"), Lang::tr("Оберіть заняття для видалення:"));
     if (recordId > 0) deleteLesson(recordId);
 }
 
@@ -482,18 +500,18 @@ void MainWindow::deleteLesson(int recordId) {
     if (!readSucceeded()) return;
 
     if (!records.isEmpty() && isStream(records.first())) {
-        QStringList actions = {"В усіх груп"};
-        if (currentMode() == ViewMode::Group) actions.prepend("Лише в " + m_entityCombo->currentText());
-        const int action = Messages::choose(this, "Видалення",
-                                            "Це потокова пара: " + lessonGroups(records.first()) + ". У кого її видалити?", actions);
+        QStringList actions = {Lang::tr("В усіх груп")};
+        if (currentMode() == ViewMode::Group) actions.prepend(Lang::tr("Лише в ") + m_entityCombo->currentText());
+        const int action = Messages::choose(this, Lang::tr("Видалення"),
+                                            Lang::tr("Це потокова пара: ") + lessonGroups(records.first()) + Lang::tr(". У кого її видалити?"), actions);
         if (action < 0) return;
         if (action == actions.size() - 1) {
             ids = all;
-            if (!cycle.isEmpty() && Messages::question(this, "Підтвердження", cycle + " Видалити пару?") != QMessageBox::Yes) return;
+            if (!cycle.isEmpty() && Messages::question(this, Lang::tr("Підтвердження"), cycle + Lang::tr(" Видалити пару?")) != QMessageBox::Yes) return;
         }
     } else {
-        const auto answer = Messages::question(this, "Підтвердження",
-                                               "Ви дійсно бажаєте видалити обране заняття з розкладу?"
+        const auto answer = Messages::question(this, Lang::tr("Підтвердження"),
+                                               Lang::tr("Ви дійсно бажаєте видалити обране заняття з розкладу?")
                                                    + (cycle.isEmpty() ? QString() : QString(kNewLine) + kNewLine + cycle),
                                                QMessageBox::Yes | QMessageBox::No);
         if (answer != QMessageBox::Yes) return;
@@ -506,14 +524,14 @@ void MainWindow::deleteLesson(int recordId) {
     if (ids.size() < records.size()) deleted.groupNames = QStringList{deleted.groupName};
     bool ok = false;
     {
-        const UndoStep step("видалення пари: " + lessonSummary(deleted));
+        const UndoStep step(Lang::tr("видалення пари: ") + lessonSummary(deleted));
         ok = db.deleteScheduleRecords(ids);
     }
     if (ok) {
         refreshScheduleTable();
         announceChange();
     } else {
-        Messages::critical(this, "Помилка", "Не вдалося видалити заняття.");
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося видалити заняття."));
     }
 }
 
@@ -521,11 +539,11 @@ void MainWindow::onTogglePin() {
     const int row = m_grid->currentRow();
     const int column = m_grid->currentColumn();
     if (row < 0 || column < 0 || m_grid->recordIdsAt(row, column).isEmpty()) {
-        Messages::information(this, "Закріплення", "Оберіть комірку розкладу із заняттям. Закріплену пару складання розкладу за планом "
-                                                   "лишає на місці, навіть коли складає все заново.");
+        Messages::information(this, Lang::tr("Закріплення"), Lang::tr("Оберіть комірку розкладу із заняттям. Закріплену пару складання розкладу за планом "
+                                                   "лишає на місці, навіть коли складає все заново."));
         return;
     }
-    const int recordId = pickRecordId(row, column, "Закріплення", "Оберіть заняття, яке закріпити або відкріпити:");
+    const int recordId = pickRecordId(row, column, Lang::tr("Закріплення"), Lang::tr("Оберіть заняття, яке закріпити або відкріпити:"));
     if (recordId > 0) togglePin(recordId);
 }
 
@@ -539,11 +557,11 @@ void MainWindow::togglePin(int recordId) {
     QString error;
     bool ok = false;
     {
-        const UndoStep step((lesson.pinned ? "відкріплення пари: " : "закріплення пари: ") + lessonSummary(records.first()));
+        const UndoStep step((lesson.pinned ? Lang::tr("відкріплення пари: ") : Lang::tr("закріплення пари: ")) + lessonSummary(records.first()));
         ok = db.setLessonPinned(lesson, !lesson.pinned, error);
     }
     if (!ok) {
-        Messages::critical(this, "Помилка", error);
+        Messages::critical(this, Lang::tr("Помилка"), error);
         return;
     }
     const QModelIndex cell = m_grid->currentIndex();
@@ -562,14 +580,14 @@ void MainWindow::showLessonMenu(const QPoint &pos) {
     if (recordId > 0) {
         const auto record = std::find_if(m_records.cbegin(), m_records.cend(), [recordId](const ScheduleRecord &r) { return r.id == recordId; });
         const bool pinned = record != m_records.cend() && record->pinned;
-        menu.addAction(LineIcon::get("pencil"), "Редагувати пару...", this, [this, recordId] { openEntryDialog(recordId, EntryPreset()); });
-        menu.addAction(LineIcon::get("pin"), pinned ? "Відкріпити пару" : "Закріпити пару", this, [this, recordId] { togglePin(recordId); });
-        menu.addAction(LineIcon::get("swap"), "Заміна викладача...", this, [this, recordId] { substituteTeacher(recordId); });
-        menu.addAction(LineIcon::get("calendar-once"), "Зміна на один день...", this, [this, recordId] { changeLessonOnce(recordId); });
+        menu.addAction(LineIcon::get("pencil"), Lang::tr("Редагувати пару..."), this, [this, recordId] { openEntryDialog(recordId, EntryPreset()); });
+        menu.addAction(LineIcon::get("pin"), pinned ? Lang::tr("Відкріпити пару") : Lang::tr("Закріпити пару"), this, [this, recordId] { togglePin(recordId); });
+        menu.addAction(LineIcon::get("swap"), Lang::tr("Заміна викладача..."), this, [this, recordId] { substituteTeacher(recordId); });
+        menu.addAction(LineIcon::get("calendar-once"), Lang::tr("Зміна на один день..."), this, [this, recordId] { changeLessonOnce(recordId); });
         menu.addSeparator();
-        menu.addAction(LineIcon::get("trash"), "Видалити пару...", this, [this, recordId] { deleteLesson(recordId); });
+        menu.addAction(LineIcon::get("trash"), Lang::tr("Видалити пару..."), this, [this, recordId] { deleteLesson(recordId); });
     } else {
-        menu.addAction(LineIcon::get("plus"), "Додати пару...", this, &MainWindow::onAddEntryClicked);
+        menu.addAction(LineIcon::get("plus"), Lang::tr("Додати пару..."), this, &MainWindow::onAddEntryClicked);
     }
     menu.exec(m_grid->viewport()->mapToGlobal(pos));
 }
@@ -582,7 +600,7 @@ void MainWindow::substituteTeacher(int recordId) {
     const QDate date = StudyCalendar::load().nextDate(lesson, QDate::currentDate());
     if (!readSucceeded() || !found) return;
     if (!date.isValid()) {
-        Messages::information(this, "Заміна викладача", "Ця пара більше не відбувається: семестр або період навчальних субот уже закінчився.");
+        Messages::information(this, Lang::tr("Заміна викладача"), Lang::tr("Ця пара більше не відбувається: семестр або період навчальних субот уже закінчився."));
         return;
     }
     if (!SubstitutionEditor::showFor(date, lesson.teacherId, this)) return;
@@ -598,7 +616,7 @@ void MainWindow::changeLessonOnce(int recordId) {
     const QDate date = StudyCalendar::load().nextDate(lesson, QDate::currentDate());
     if (!readSucceeded() || !found) return;
     if (!date.isValid()) {
-        Messages::information(this, "Зміна на один день", "Ця пара більше не відбувається: семестр або період навчальних субот уже закінчився.");
+        Messages::information(this, Lang::tr("Зміна на один день"), Lang::tr("Ця пара більше не відбувається: семестр або період навчальних субот уже закінчився."));
         return;
     }
     if (!LessonChangeEditor::showFor(date, lesson.teacherId, lesson.pairNumber, this)) return;
@@ -641,7 +659,7 @@ void MainWindow::onLessonDropped(int recordId, int day, int pair) {
 void MainWindow::announceChange() {
     const QString name = DatabaseManager::instance().undoLog().undoName();
     if (name.isEmpty()) statusBar()->clearMessage();
-    else statusBar()->showMessage("Готово: " + name + ". Ctrl+Z скасує цю дію.", 10000);
+    else statusBar()->showMessage(Lang::tr("Готово: ") + name + Lang::tr(". Ctrl+Z скасує цю дію."), 10000);
 }
 
 void MainWindow::updateUndoActions() {
@@ -652,8 +670,8 @@ void MainWindow::updateUndoActions() {
         action->setEnabled(!name.isEmpty());
     };
     const UndoLog &log = DatabaseManager::instance().undoLog();
-    show(m_undoAction, "Скасувати", log.undoName());
-    show(m_redoAction, "Повернути", log.redoName());
+    show(m_undoAction, Lang::tr("Скасувати", "дія"), log.undoName());
+    show(m_redoAction, Lang::tr("Повернути", "дія"), log.redoName());
 }
 
 void MainWindow::onUndo() {
@@ -661,7 +679,7 @@ void MainWindow::onUndo() {
     const QString name = log.undoName();
     QString error;
     const auto result = log.undo(error);
-    afterUndo(result, "Скасовано: " + name, error);
+    afterUndo(result, Lang::tr("Скасовано: ") + name, error);
 }
 
 void MainWindow::onRedo() {
@@ -669,7 +687,7 @@ void MainWindow::onRedo() {
     const QString name = log.redoName();
     QString error;
     const auto result = log.redo(error);
-    afterUndo(result, "Повернуто: " + name, error);
+    afterUndo(result, Lang::tr("Повернуто: ") + name, error);
 }
 
 // Дія могла змінити не лише видимий розклад, а й списки груп чи викладачів, тому перечитуємо все.
@@ -680,10 +698,10 @@ void MainWindow::afterUndo(UndoLog::Result result, const QString &message, const
         statusBar()->showMessage(message, 10000);
         break;
     case UndoLog::Result::Outdated:
-        Messages::information(this, "Скасування", "Базу змінено в іншому вікні програми, тому попередні дії скасувати вже не можна.");
+        Messages::information(this, Lang::tr("Скасування"), Lang::tr("Базу змінено в іншому вікні програми, тому попередні дії скасувати вже не можна."));
         break;
     case UndoLog::Result::Failed:
-        Messages::critical(this, "Помилка", "Не вдалося виконати дію, базу не змінено: " + error);
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося виконати дію, базу не змінено: ") + error);
         break;
     case UndoLog::Result::Nothing:
         break;
@@ -719,9 +737,9 @@ void MainWindow::onGenerateSchedule() {
     const bool planned = !db.getPlanItems().isEmpty();
     if (!readSucceeded()) return;
     if (!planned) {
-        const QString text = "Програма складає розклад за навчальним планом, а він порожній. Спершу вкажіть у плані, скільки пар "
-                             "потрібно групам, або візьміть їх із наявного розкладу. Потім натисніть «Скласти розклад» унизу вікна плану.";
-        if (Messages::choose(this, "Складання розкладу", text, {"Відкрити план"}) == 0) onOpenPlan();
+        const QString text = Lang::tr("Програма складає розклад за навчальним планом, а він порожній. Спершу вкажіть у плані, скільки пар "
+                             "потрібно групам, або візьміть їх із наявного розкладу. Потім натисніть «Скласти розклад» унизу вікна плану.");
+        if (Messages::choose(this, Lang::tr("Складання розкладу"), text, {Lang::tr("Відкрити план")}) == 0) onOpenPlan();
         return;
     }
     GenerateDialog dlg(this);
@@ -763,11 +781,11 @@ void MainWindow::onSetSemester() {
     if (!readSucceeded()) return;
 
     QDialog dlg(this);
-    dlg.setWindowTitle("Початок і кінець семестру");
+    dlg.setWindowTitle(Lang::tr("Початок і кінець семестру"));
     dlg.setMinimumWidth(400);
 
-    auto *hint = new QLabel("Тиждень із датою початку вважається 1-м (чисельником), далі тижні чергуються. Цикл триває два тижні, "
-                             "а якщо в розкладі є пари 3-го чи 4-го тижня, то чотири. Після кінця семестру пар немає в замінах і календарі.", &dlg);
+    auto *hint = new QLabel(Lang::tr("Тиждень із датою початку вважається 1-м (чисельником), далі тижні чергуються. Цикл триває два тижні, "
+                             "а якщо в розкладі є пари 3-го чи 4-го тижня, то чотири. Після кінця семестру пар немає в замінах і календарі."), &dlg);
     hint->setWordWrap(true);
     const auto dateEdit = [&dlg](const QDate &date) {
         auto *edit = new QDateEdit(date, &dlg);
@@ -777,22 +795,22 @@ void MainWindow::onSetSemester() {
         return edit;
     };
     auto *startEdit = dateEdit(start);
-    auto *endCheck = new QCheckBox("Останній день:", &dlg);
+    auto *endCheck = new QCheckBox(Lang::tr("Останній день:"), &dlg);
     endCheck->setChecked(breaks.semesterEnd.isValid());
     auto *endEdit = dateEdit(WeekCycle::lastDay(start, breaks));
     auto *errorLabel = new QLabel(&dlg);
     ThemeManager::setRole(errorLabel, "error");
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    buttons->button(QDialogButtonBox::Ok)->setText("Зберегти");
-    buttons->button(QDialogButtonBox::Cancel)->setText("Скасувати");
+    buttons->button(QDialogButtonBox::Ok)->setText(Lang::tr("Зберегти"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(Lang::tr("Скасувати"));
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
     const auto update = [=] {
         const bool wrong = endCheck->isChecked() && endEdit->date() < startEdit->date();
         endEdit->setEnabled(endCheck->isChecked());
-        errorLabel->setText(wrong ? "Кінець семестру раніше за початок." : "");
+        errorLabel->setText(wrong ? Lang::tr("Кінець семестру раніше за початок.") : "");
         buttons->button(QDialogButtonBox::Ok)->setEnabled(!wrong);
     };
     connect(startEdit, &QDateEdit::dateChanged, &dlg, update);
@@ -801,7 +819,7 @@ void MainWindow::onSetSemester() {
     update();
 
     auto *form = new QFormLayout();
-    form->addRow("Перший день:", startEdit);
+    form->addRow(Lang::tr("Перший день:"), startEdit);
     form->addRow(endCheck, endEdit);
     auto *layout = new QVBoxLayout(&dlg);
     layout->addWidget(hint);
@@ -811,7 +829,7 @@ void MainWindow::onSetSemester() {
 
     if (dlg.exec() != QDialog::Accepted) return;
     if (!WeekCycle::saveSemester(startEdit->date(), endCheck->isChecked() ? endEdit->date() : QDate())) {
-        Messages::critical(this, "Помилка", "Не вдалося зберегти дати семестру в базі даних.");
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося зберегти дати семестру в базі даних."));
     }
     refreshScheduleTable();
 }
@@ -841,8 +859,8 @@ void MainWindow::onOpenUserGuide() {
 }
 
 void MainWindow::onOpenAboutDialog() {
-    QMessageBox::about(this, "Про програму Clashless",
-                       QString("<h2>Clashless v%1</h2>"
+    QMessageBox::about(this, Lang::tr("Про програму Clashless"),
+                       Lang::tr("<h2>Clashless v%1</h2>"
                                "<p><b>Автоматизація розкладу занять навчального закладу</b></p>"
                                "<p>Формування та керування розкладом, контроль конфліктів викладачів, аудиторій та груп, "
                                "перегляд розкладу за групою, викладачем чи аудиторією, пошук і фільтри, "

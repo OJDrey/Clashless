@@ -1,4 +1,5 @@
 #include "report.h"
+#include "language.h"
 #include "exportstyle.h"
 #include "schedulefilter.h"
 #include "schedulehtml.h"
@@ -44,7 +45,7 @@ QString Report::html() const {
 bool Report::save(const QString &path, QString &error) const {
     if (path.endsWith(".pdf", Qt::CaseInsensitive)) {
         if (ScheduleHtml::savePdf({html()}, path, minScale(), 1)) return true;
-        error = "не вдалося створити PDF-файл.";
+        error = Lang::tr("не вдалося створити PDF-файл.");
         return false;
     }
     return TableFile::writeSheets(path, {{TableFile::safeFileName(title).left(31), QList<QStringList>{headers} + rows, decimals}}, error);
@@ -68,9 +69,9 @@ Report SubstitutionReport::forDay(const StudyCalendar &calendar, const QList<Bel
     for (const auto &lesson : calendar.lessonsOn(date)) {
         if (lesson.substituteId <= 0 && !lesson.isChanged()) continue;
         QStringList change;
-        if (lesson.isMoved()) change << "перенесено з " + (lesson.plannedDate() == date ? QString() : lesson.plannedDate().toString(kDateFormat) + ", ")
-                                            + QString("%1 %2").arg(lesson.plannedPair()).arg(lesson.plannedDate() == date ? "пари" : "пара");
-        if (lesson.hasOtherRoom()) change << "замість ауд. " + lesson.plannedRoom;
+        if (lesson.isMoved()) change << Lang::tr("перенесено з ") + (lesson.plannedDate() == date ? QString() : lesson.plannedDate().toString(kDateFormat) + ", ")
+                                            + (lesson.plannedDate() == date ? Lang::tr("%1 пари") : Lang::tr("%1 пара", "у реченні")).arg(lesson.plannedPair());
+        if (lesson.hasOtherRoom()) change << Lang::tr("замість ауд. ") + lesson.plannedRoom;
         add(lesson.record, lesson.record.roomNumber, lesson.substituteName, change.join(", "));
     }
     // Пари, які студенти чекали б за розкладом саме тут.
@@ -83,17 +84,17 @@ Report SubstitutionReport::forDay(const StudyCalendar &calendar, const QList<Bel
     std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.pair < b.pair; });
 
     const bool changed = std::any_of(rows.cbegin(), rows.cend(), [](const Row &row) { return !row.change.isEmpty(); });
-    report.title = report.fileName = (changed ? "Зміни в розкладі на " : "Заміни на ") + date.toString(kDateFormat);
-    report.headers = QStringList{"Пара", "Групи", "Предмет", "Аудиторія", "За розкладом", "Замінює"};
-    if (changed) report.headers << "Зміна";
+    report.title = report.fileName = (changed ? Lang::tr("Зміни в розкладі на ") : Lang::tr("Заміни на ")) + date.toString(kDateFormat);
+    report.headers = QStringList{Lang::tr("Пара"), Lang::tr("Групи"), Lang::tr("Предмет"), Lang::tr("Аудиторія"), Lang::tr("За розкладом"), Lang::tr("Замінює")};
+    if (changed) report.headers << Lang::tr("Зміна");
     for (const auto &row : rows) report.rows << (changed ? row.cells + QStringList{row.change} : row.cells);
     return report;
 }
 
 Report SubstitutionReport::forList(const StudyCalendar &calendar, const QList<BellItem> &bells, const QList<Substitution> &list) {
     Report report;
-    report.title = report.fileName = "Заміни викладачів";
-    report.headers = QStringList{"Дата", "Пара", "Групи", "Предмет", "Аудиторія", "За розкладом", "Замінює"};
+    report.title = report.fileName = Lang::tr("Заміни викладачів");
+    report.headers = QStringList{Lang::tr("Дата"), Lang::tr("Пара"), Lang::tr("Групи"), Lang::tr("Предмет"), Lang::tr("Аудиторія"), Lang::tr("За розкладом"), Lang::tr("Замінює")};
     report.centered = {0, 1, 4};
     if (list.isEmpty()) return report;
 
@@ -102,11 +103,11 @@ Report SubstitutionReport::forList(const StudyCalendar &calendar, const QList<Be
                                                 : first->date.toString(kDateFormat) + " - " + last->date.toString(kDateFormat);
 
     const bool remarks = std::any_of(list.cbegin(), list.cend(), [&calendar](const Substitution &s) { return !calendar.problem(s).isEmpty(); });
-    if (remarks) report.headers << "Зауваження";
+    if (remarks) report.headers << Lang::tr("Зауваження");
     for (const auto &s : list) {
         const auto lessons = calendar.lessonsOf(s);
         const ScheduleRecord r = lessons.isEmpty() ? ScheduleRecord() : lessons.first().record;
-        QStringList row = {QString("%1, %2").arg(s.date.toString(kDateFormat), dateDayName(s.date).toLower()), pairText(s.pairNumber, bells),
+        QStringList row = {QString("%1, %2").arg(s.date.toString(kDateFormat), Lang::dayInSentence(dateDayName(s.date))), pairText(s.pairNumber, bells),
                            lessons.isEmpty() ? QString() : lessonGroupsLabel(r), r.subjectName, r.roomNumber, s.teacherName, s.substituteName};
         if (remarks) row << calendar.problem(s);
         report.rows << row;
@@ -116,8 +117,8 @@ Report SubstitutionReport::forList(const StudyCalendar &calendar, const QList<Be
 
 Report SubstitutionReport::forChanges(const StudyCalendar &calendar, const QList<BellItem> &bells, const QList<LessonChange> &list) {
     Report report;
-    report.title = report.fileName = "Разові зміни пар";
-    report.headers = QStringList{"За розкладом", "Пара", "Групи", "Предмет", "Викладач", "Зміна"};
+    report.title = report.fileName = Lang::tr("Разові зміни пар");
+    report.headers = QStringList{Lang::tr("За розкладом"), Lang::tr("Пара"), Lang::tr("Групи"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Зміна")};
     report.centered = {0, 1};
     if (list.isEmpty()) return report;
 
@@ -125,11 +126,11 @@ Report SubstitutionReport::forChanges(const StudyCalendar &calendar, const QList
     report.subtitle = first->date == last->date ? first->date.toString(kDateFormat)
                                                 : first->date.toString(kDateFormat) + " - " + last->date.toString(kDateFormat);
     const bool remarks = std::any_of(list.cbegin(), list.cend(), [&calendar](const LessonChange &c) { return !calendar.problem(c).isEmpty(); });
-    if (remarks) report.headers << "Зауваження";
+    if (remarks) report.headers << Lang::tr("Зауваження");
     for (const auto &c : list) {
         const auto lessons = calendar.scheduledLessons(c);
         const DatedLesson lesson = lessons.isEmpty() ? DatedLesson() : lessons.first();
-        QStringList row = {QString("%1, %2").arg(c.date.toString(kDateFormat), dateDayName(c.date).toLower()), pairText(c.pairNumber, bells),
+        QStringList row = {QString("%1, %2").arg(c.date.toString(kDateFormat), Lang::dayInSentence(dateDayName(c.date))), pairText(c.pairNumber, bells),
                            lessonGroupsLabel(lesson.record), lesson.record.subjectName, c.teacherName, changeText(c, lesson.plannedRoom)};
         if (remarks) row << calendar.problem(c);
         report.rows << row;

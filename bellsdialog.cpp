@@ -1,24 +1,25 @@
 #include "bellsdialog.h"
+#include "language.h"
 #include "theme.h"
 #include "lineicon.h"
 
 BellsDialog::BellsDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Налаштування розкладу дзвінків");
+    setWindowTitle(Lang::tr("Налаштування розкладу дзвінків"));
     resize(480, 380);
 
     m_tableWidget = new QTableWidget(0, 3, this);
-    m_tableWidget->setHorizontalHeaderLabels({"№ пари", "Час початку", "Час завершення"});
+    m_tableWidget->setHorizontalHeaderLabels({Lang::tr("№ пари"), Lang::tr("Час початку"), Lang::tr("Час завершення")});
     m_tableWidget->verticalHeader()->hide();
     m_tableWidget->verticalHeader()->setDefaultSectionSize(40);
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
 
-    m_addBtn = new QPushButton(LineIcon::get("plus"), "Додати пару", this);
-    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити пару", this);
-    m_saveBtn = new QPushButton("Зберегти зміни", this);
+    m_addBtn = new QPushButton(LineIcon::get("plus"), Lang::tr("Додати пару", "дзвінок"), this);
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), Lang::tr("Видалити пару", "дзвінок"), this);
+    m_saveBtn = new QPushButton(Lang::tr("Зберегти зміни"), this);
     ThemeManager::setRole(m_saveBtn, "primary");
-    m_cancelBtn = new QPushButton("Скасувати", this);
+    m_cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
 
     auto *topBtnLayout = new QHBoxLayout();
     topBtnLayout->addWidget(m_addBtn);
@@ -94,12 +95,12 @@ void BellsDialog::onDeleteRowClicked() {
     // Після видалення наступні пари зсуваються, тому заняття на них опинилися б в іншому часі.
     const int usedPair = DatabaseManager::instance().maxUsedPair();
     if (usedPair < 0) {
-        Messages::critical(this, "Помилка", "Не вдалося перевірити, чи є на цій парі заняття. Пару не видалено.");
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося перевірити, чи є на цій парі заняття. Пару не видалено."));
         return;
     }
     if (usedPair > row) {
-        Messages::warning(this, "Видалення неможливе",
-                          QString("У розкладі є заняття на %1-й парі. Видалити можна лише пари після неї.").arg(usedPair));
+        Messages::warning(this, Lang::tr("Видалення неможливе"),
+                          Lang::tr("У розкладі є заняття на %1-й парі. Видалити можна лише пари після неї.").arg(usedPair));
         return;
     }
 
@@ -114,11 +115,11 @@ QString BellsDialog::validate() const {
         const QTime end = timeAt(i, 2);
 
         if (!start.isValid() || !end.isValid())
-            return QString("Некоректний час у %1-й парі.").arg(i + 1);
+            return Lang::tr("Некоректний час у %1-й парі.").arg(i + 1);
         if (start >= end)
-            return QString("У %1-й парі час початку має бути раніше за час завершення.").arg(i + 1);
+            return Lang::tr("У %1-й парі час початку має бути раніше за час завершення.").arg(i + 1);
         if (previousEnd.isValid() && start < previousEnd)
-            return QString("%1-а пара починається раніше, ніж завершується попередня.").arg(i + 1);
+            return Lang::tr("%1-а пара починається раніше, ніж завершується попередня.").arg(i + 1);
 
         previousEnd = end;
     }
@@ -128,7 +129,7 @@ QString BellsDialog::validate() const {
 void BellsDialog::onSaveClicked() {
     const QString validationError = validate();
     if (!validationError.isEmpty()) {
-        Messages::warning(this, "Некоректні дані", validationError);
+        Messages::warning(this, Lang::tr("Некоректні дані"), validationError);
         return;
     }
 
@@ -138,12 +139,12 @@ void BellsDialog::onSaveClicked() {
     }
 
     QString errorMsg;
-    const UndoStep step("зміна розкладу дзвінків");
+    const UndoStep step(Lang::tr("зміна розкладу дзвінків"));
     if (!DatabaseManager::instance().updateBellSchedule(bells, errorMsg)) {
-        Messages::critical(this, "Помилка", QString("Не вдалося зберегти розклад дзвінків:") + kNewLine + errorMsg);
+        Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося зберегти розклад дзвінків:") + kNewLine + errorMsg);
         return;
     }
 
-    Messages::information(this, "Успіх", "Розклад дзвінків успішно оновлено.");
+    Messages::information(this, Lang::tr("Успіх"), Lang::tr("Розклад дзвінків успішно оновлено."));
     accept();
 }

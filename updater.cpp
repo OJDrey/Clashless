@@ -1,4 +1,5 @@
 #include "updater.h"
+#include "language.h"
 #include "updateshared.h"
 #include <QCoreApplication>
 #include <QProcess>
@@ -9,9 +10,9 @@ const char *const kHelperName = "ClashlessUpdate.exe";
 
 QString networkMessage(QNetworkReply *reply) {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (status == 403 || status == 429) return "GitHub тимчасово обмежив кількість перевірок. Спробуйте за годину.";
-    if (status >= 400) return QString("GitHub відповів помилкою %1. Спробуйте пізніше.").arg(status);
-    return "Не вдалося отримати дані з GitHub. Перевірте інтернет і спробуйте ще раз.";
+    if (status == 403 || status == 429) return Lang::tr("GitHub тимчасово обмежив кількість перевірок. Спробуйте за годину.");
+    if (status >= 400) return Lang::tr("GitHub відповів помилкою %1. Спробуйте пізніше.").arg(status);
+    return Lang::tr("Не вдалося отримати дані з GitHub. Перевірте інтернет і спробуйте ще раз.");
 }
 
 QByteArray fileHash(const QString &path) {
@@ -61,7 +62,7 @@ void Updater::onChecked(QNetworkReply *reply) {
     switch (UpdatePolicy::parseRelease(reply->readAll(), QVersionNumber::fromString(QCoreApplication::applicationVersion()),
                                        m_source.downloadRoot, m_release)) {
     case UpdatePolicy::Answer::Invalid:
-        setState(State::Idle, "GitHub надіслав неповні дані про нову версію. Спробуйте пізніше.");
+        setState(State::Idle, Lang::tr("GitHub надіслав неповні дані про нову версію. Спробуйте пізніше."));
         break;
     case UpdatePolicy::Answer::Latest:
         // Завантажене раніше вже встановлено.
@@ -105,7 +106,7 @@ void Updater::download() {
     QFile::remove(installerPath());
     m_file.setFileName(installerPath() + ".part");
     if (!QDir().mkpath(m_cacheDir) || !m_file.open(QIODevice::WriteOnly)) {
-        setState(State::Available, "Не вдалося зберегти оновлення: " + m_file.errorString());
+        setState(State::Available, Lang::tr("Не вдалося зберегти оновлення: ") + m_file.errorString());
         return;
     }
     m_hash.reset();
@@ -136,11 +137,11 @@ void Updater::onDownloaded(QNetworkReply *reply) {
     m_file.close();
 
     QString error;
-    if (!written) error = "Не вдалося зберегти оновлення: " + fileError;
+    if (!written) error = Lang::tr("Не вдалося зберегти оновлення: ") + fileError;
     else if (reply->error() != QNetworkReply::NoError && size <= m_release.size) error = networkMessage(reply);
     else if (size != m_release.size || m_hash.result().toHex() != m_release.sha256)
-        error = "Завантажений файл не збігається з опублікованим, тому його видалено. Спробуйте ще раз.";
-    else if (!m_file.rename(installerPath())) error = "Не вдалося зберегти оновлення: " + m_file.errorString();
+        error = Lang::tr("Завантажений файл не збігається з опублікованим, тому його видалено. Спробуйте ще раз.");
+    else if (!m_file.rename(installerPath())) error = Lang::tr("Не вдалося зберегти оновлення: ") + m_file.errorString();
 
     if (error.isEmpty()) {
         setState(State::Ready);
@@ -161,7 +162,7 @@ bool Updater::startInstaller(const QString &installDir, bool restart, QString &e
     const QString helper = m_cacheDir + "/" + kHelperName;
     QFile::remove(helper);
     if (m_state != State::Ready || !QFile::copy(QCoreApplication::applicationDirPath() + "/" + kHelperName, helper)) {
-        error = "Не вдалося підготувати встановлення оновлення.";
+        error = Lang::tr("Не вдалося підготувати встановлення оновлення.");
         return false;
     }
 
@@ -171,9 +172,10 @@ bool Updater::startInstaller(const QString &installDir, bool restart, QString &e
                                    QDir::toNativeSeparators(installDir),
                                    QDir::toNativeSeparators(attemptPath()),
                                    m_release.version.toString(),
-                                   restart ? "restart" : "quiet"};
+                                   restart ? "restart" : "quiet",
+                                   Lang::current()};
     if (!QProcess::startDetached(helper, arguments, m_cacheDir)) {
-        error = "Не вдалося запустити встановлення оновлення.";
+        error = Lang::tr("Не вдалося запустити встановлення оновлення.");
         return false;
     }
     return true;

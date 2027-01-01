@@ -1,9 +1,11 @@
 #include "scheduleimporter.h"
+#include "language.h"
 #include "namelookup.h"
 #include "schedulefilter.h"
 #include <QSet>
 
 using NameLookup::NameIndex;
+using NameLookup::isLabel;
 using NameLookup::normalize;
 using NameLookup::parseNumber;
 using NameLookup::parseSubgroup;
@@ -15,20 +17,24 @@ int parseDay(const QString &text) {
     const int number = key.toInt(&ok);
     if (ok) return (number >= 1 && number <= MaxWeekDays) ? number : 0;
 
-    const auto &names = scheduleDayNames();
-    for (int i = 0; i < names.size(); ++i) {
-        if (normalize(names[i]) == key) return i + 1;
+    const char *names[] = {"Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота"};
+    for (int i = 0; i < MaxWeekDays; ++i) {
+        if (isLabel(text, names[i])) return i + 1;
     }
     return 0;
 }
 
 int parseWeek(const QString &text) {
-    return normalize(text).startsWith("постійно") ? 0 : parseNumber(text);
+    // Початку досить: «Постійно» чи «Every week» дописують і від руки.
+    for (const QString &name : Lang::everywhere("Постійно (Кожного тижня)")) {
+        if (normalize(text).startsWith(normalize(name.section(" (", 0, 0)))) return 0;
+    }
+    return parseNumber(text);
 }
 }
 
 QStringList ScheduleImporter::header() {
-    return {"Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Підгрупа", "Закріплено"};
+    return {Lang::tr("Група"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Тиждень"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Аудиторія"), Lang::tr("Підгрупа"), Lang::tr("Закріплено")};
 }
 
 QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records) {
@@ -37,7 +43,7 @@ QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records
     for (const auto &r : records) {
         rows.append(QStringList{r.groupName, scheduleDayNames().value(r.dayOfWeek - 1), QString::number(r.pairNumber),
                                 weekTypeName(r.weekType), r.subjectName, r.teacherName, r.roomNumber,
-                                r.subgroup > 0 ? QString::number(r.subgroup) : QString(), r.pinned ? QString("так") : QString()});
+                                r.subgroup > 0 ? QString::number(r.subgroup) : QString(), r.pinned ? Lang::tr("так") : QString()});
     }
     return rows;
 }
@@ -52,11 +58,11 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
     for (int i = 0; i < rows.size(); ++i) {
         const QStringList &cells = rows[i];
         if (cells.isEmpty()) continue;
-        const bool isHeader = first && normalize(cells.value(0)) == normalize(header().first());
+        const bool isHeader = first && isLabel(cells.value(0), "Група");
         first = false;
         if (isHeader) {
-            hasSubgroups = normalize(cells.value(7)) == normalize(header().at(7));
-            hasPins = normalize(cells.value(8)) == normalize(header().at(8));
+            hasSubgroups = isLabel(cells.value(7), "Підгрупа");
+            hasPins = isLabel(cells.value(8), "Закріплено");
             continue;
         }
 
@@ -71,27 +77,27 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
         const int pair = cells.value(2).trimmed().toInt();
         const int week = parseWeek(cells.value(3));
         const int subgroup = hasSubgroups ? parseSubgroup(cells.value(7)) : 0;
-        const QString pin = hasPins ? normalize(cells.value(8)) : QString();
+        const QString pin = hasPins ? cells.value(8).trimmed() : QString();
 
         if (row.groupName.isEmpty() || row.subjectName.isEmpty() || row.teacherName.isEmpty() || row.roomName.isEmpty()) {
-            row.error = "порожнє поле (група, предмет, викладач або аудиторія)";
+            row.error = Lang::tr("порожнє поле (група, предмет, викладач або аудиторія)");
         } else if (day == 0) {
-            row.error = QString("невірний день тижня «%1»").arg(cells.value(1));
+            row.error = Lang::tr("невірний день тижня «%1»").arg(cells.value(1));
         } else if (pair <= 0) {
-            row.error = QString("невірний номер пари «%1»").arg(cells.value(2));
+            row.error = Lang::tr("невірний номер пари «%1»").arg(cells.value(2));
         } else if (week < 0) {
-            row.error = QString("невірний тиждень «%1»").arg(cells.value(3));
+            row.error = Lang::tr("невірний тиждень «%1»").arg(cells.value(3));
         } else if (subgroup < 0) {
-            row.error = QString("невірна підгрупа «%1»").arg(cells.value(7));
-        } else if (!pin.isEmpty() && pin != "так" && pin != "ні") {
-            row.error = QString("невірна позначка закріплення «%1»: потрібно «так» або порожньо").arg(cells.value(8));
+            row.error = Lang::tr("невірна підгрупа «%1»").arg(cells.value(7));
+        } else if (!pin.isEmpty() && !isLabel(pin, "так") && !isLabel(pin, QT_TRANSLATE_NOOP("Lang", "ні"))) {
+            row.error = Lang::tr("невірна позначка закріплення «%1»: потрібно «так» або порожньо").arg(cells.value(8));
         }
 
         row.record.dayOfWeek = day;
         row.record.pairNumber = pair;
         row.record.weekType = week < 0 ? 0 : week;
         row.record.subgroup = subgroup < 0 ? 0 : subgroup;
-        row.record.pinned = pin == "так";
+        row.record.pinned = isLabel(pin, "так");
         result.append(row);
     }
     return result;
@@ -110,19 +116,19 @@ void ScheduleImporter::resolveReferences(QList<ImportRow> &rows) {
         row.missing.clear();
         if (!row.error.isEmpty()) continue;
         if (!knownPairs.contains(row.record.pairNumber)) {
-            row.error = QString("пари %1 немає в розкладі дзвінків").arg(row.record.pairNumber);
+            row.error = Lang::tr("пари %1 немає в розкладі дзвінків").arg(row.record.pairNumber);
             continue;
         }
 
         auto lookup = [&row](const NameIndex &names, const QString &name, const QString &label, int &target) {
             target = names.find(name);
-            if (target == 0) row.missing << QString("%1 «%2»").arg(label, name);
+            if (target == 0) row.missing << Lang::tr("%1 «%2»").arg(label, name);
         };
 
-        lookup(known.groups, row.groupName, "група", row.record.groupId);
-        lookup(known.teachers, row.teacherName, "викладач", row.record.teacherId);
-        lookup(known.subjects, row.subjectName, "предмет", row.record.subjectId);
-        lookup(known.rooms, row.roomName, "аудиторія", row.record.classroomId);
+        lookup(known.groups, row.groupName, Lang::tr("група"), row.record.groupId);
+        lookup(known.teachers, row.teacherName, Lang::tr("викладач"), row.record.teacherId);
+        lookup(known.subjects, row.subjectName, Lang::tr("предмет"), row.record.subjectId);
+        lookup(known.rooms, row.roomName, Lang::tr("аудиторія"), row.record.classroomId);
     }
 }
 
@@ -143,17 +149,17 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
     db.clearReadError();
     resolveReferences(rows);
     if (!db.readError().isEmpty()) {
-        fail("Не вдалося прочитати довідники (" + db.readError() + "); зміни не збережено.");
+        fail(Lang::tr("Не вдалося прочитати довідники (") + db.readError() + Lang::tr("); зміни не збережено."));
         return report;
     }
     if (!db.beginTransaction()) {
-        fail("Не вдалося почати транзакцію в базі даних.");
+        fail(Lang::tr("Не вдалося почати транзакцію в базі даних."));
         return report;
     }
 
     auto transactionLost = [&db, &fail](const QString &cause) {
         if (db.transactionActive()) return false;
-        fail(QString("Збій запису в базу даних (%1); зміни не збережено.").arg(cause));
+        fail(Lang::tr("Збій запису в базу даних (%1); зміни не збережено.").arg(cause));
         return true;
     };
 
@@ -168,26 +174,26 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         bool lost = false;
         auto note = [&report, &lost, &transactionLost](bool ok, const QString &label, const QString &name, const QString &error) {
             if (ok) return;
-            report.errors << QString("Не вдалося створити %1 «%2»: %3").arg(label, name, error);
+            report.errors << Lang::tr("Не вдалося створити %1 «%2»: %3").arg(label, name, error);
             lost = transactionLost(error);
         };
         QString error;
         for (const auto &row : rows) {
             if (!row.error.isEmpty()) continue;
             if (row.record.groupId == 0 && once("g:" + normalize(row.groupName)))
-                note(db.saveGroup(0, row.groupName, 0, error), "групу", row.groupName, error);
+                note(db.saveGroup(0, row.groupName, 0, error), Lang::tr("групу"), row.groupName, error);
             if (!lost && row.record.teacherId == 0 && once("t:" + normalize(row.teacherName)))
-                note(db.saveTeacher(0, row.teacherName, QString(), error), "викладача", row.teacherName, error);
+                note(db.saveTeacher(0, row.teacherName, QString(), error), Lang::tr("викладача"), row.teacherName, error);
             if (!lost && row.record.subjectId == 0 && once("s:" + normalize(row.subjectName)))
-                note(db.saveSubject(0, row.subjectName, "#4CAF50", error), "предмет", row.subjectName, error);
+                note(db.saveSubject(0, row.subjectName, "#4CAF50", error), Lang::tr("предмет"), row.subjectName, error);
             if (!lost && row.record.classroomId == 0 && once("c:" + normalize(row.roomName)))
-                note(db.saveClassroom(0, row.roomName, 30, error), "аудиторію", row.roomName, error);
+                note(db.saveClassroom(0, row.roomName, 30, error), Lang::tr("аудиторію"), row.roomName, error);
             if (lost) return report;
         }
         resolveReferences(rows);
         if (!db.readError().isEmpty()) {
             db.rollbackTransaction();
-            fail("Не вдалося прочитати довідники (" + db.readError() + "); зміни не збережено.");
+            fail(Lang::tr("Не вдалося прочитати довідники (") + db.readError() + Lang::tr("); зміни не збережено."));
             return report;
         }
     }
@@ -200,7 +206,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         for (int id : groupIds) {
             if (!db.deleteScheduleForGroup(id)) {
                 db.rollbackTransaction();
-                fail("Не вдалося очистити старий розклад групи; зміни не збережено.");
+                fail(Lang::tr("Не вдалося очистити старий розклад групи; зміни не збережено."));
                 return report;
             }
         }
@@ -210,11 +216,11 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         ++report.total;
 
         if (!row.error.isEmpty()) {
-            report.errors << QString("Рядок %1: %2").arg(row.sourceRow).arg(row.error);
+            report.errors << Lang::tr("Рядок %1: %2").arg(row.sourceRow).arg(row.error);
             continue;
         }
         if (!row.missing.isEmpty()) {
-            report.errors << QString("Рядок %1: не знайдено — %2").arg(row.sourceRow).arg(row.missing.join(", "));
+            report.errors << Lang::tr("Рядок %1: не знайдено — %2").arg(row.sourceRow).arg(row.missing.join(", "));
             continue;
         }
 
@@ -222,7 +228,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
         if (db.addScheduleRecord(row.record, error)) {
             ++report.imported;
         } else {
-            report.errors << QString("Рядок %1: %2").arg(row.sourceRow).arg(error);
+            report.errors << Lang::tr("Рядок %1: %2").arg(row.sourceRow).arg(error);
             if (transactionLost(error)) return report;
         }
     }
@@ -258,7 +264,7 @@ ImportReport ScheduleImporter::run(QList<ImportRow> &rows, const ImportOptions &
 
     if (!db.commitTransaction()) {
         db.rollbackTransaction();
-        fail("Не вдалося зберегти зміни в базі даних.");
+        fail(Lang::tr("Не вдалося зберегти зміни в базі даних."));
     }
     return report;
 }

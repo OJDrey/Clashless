@@ -1,4 +1,5 @@
 #include "addentrydialog.h"
+#include "language.h"
 #include "theme.h"
 #include "lineicon.h"
 #include "lessonactions.h"
@@ -9,7 +10,7 @@
 
 namespace {
 QString roomLabel(const ClassroomItem &room) {
-    return QString("Ауд. %1 (місткість: %2)").arg(room.roomNumber, QString::number(room.capacity));
+    return Lang::tr("Ауд. %1 (місткість: %2)").arg(room.roomNumber, QString::number(room.capacity));
 }
 
 void selectData(QComboBox *combo, int value) {
@@ -21,7 +22,7 @@ void selectData(QComboBox *combo, int value) {
 AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, const EntryPreset &preset)
     : QDialog(parent)
 {
-    setWindowTitle(editRecordId > 0 ? "Редагування пари" : "Додати пару у розклад");
+    setWindowTitle(editRecordId > 0 ? Lang::tr("Редагування пари") : Lang::tr("Додати пару у розклад"));
     resize(460, 540);
 
     auto &db = DatabaseManager::instance();
@@ -53,7 +54,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
 
     m_pairCombo = new QComboBox(this);
     for (const auto &b : db.getBellSchedule()) {
-        m_pairCombo->addItem(QString("%1 пара (%2 - %3)").arg(b.pairNumber).arg(b.startTime, b.endTime), b.pairNumber);
+        m_pairCombo->addItem(Lang::tr("%1 пара (%2 - %3)").arg(b.pairNumber).arg(b.startTime, b.endTime), b.pairNumber);
     }
 
     m_weekTypeCombo = new QComboBox(this);
@@ -96,7 +97,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
         if (preset.classroomId > 0) selectData(m_roomCombo, preset.classroomId);
     }
 
-    m_findRoomBtn = new QPushButton(LineIcon::get("search"), "Вільні", this);
+    m_findRoomBtn = new QPushButton(LineIcon::get("search"), Lang::tr("Вільні"), this);
     auto *roomRow = new QHBoxLayout();
     roomRow->addWidget(m_roomCombo, 1);
     roomRow->addWidget(m_findRoomBtn);
@@ -106,26 +107,26 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     groupsColumn->setSpacing(4);
     groupsColumn->addWidget(m_groupList);
     groupsColumn->addWidget(m_groupsHint);
-    formLayout->addRow("Групи:", groupsColumn);
-    formLayout->addRow("Підгрупа:", m_subgroupCombo);
-    formLayout->addRow("День тижня:", m_dayCombo);
-    formLayout->addRow("Номер пари:", m_pairCombo);
+    formLayout->addRow(Lang::tr("Групи:"), groupsColumn);
+    formLayout->addRow(Lang::tr("Підгрупа:"), m_subgroupCombo);
+    formLayout->addRow(Lang::tr("День тижня:"), m_dayCombo);
+    formLayout->addRow(Lang::tr("Номер пари:"), m_pairCombo);
     auto *weekColumn = new QVBoxLayout();
     weekColumn->setSpacing(4);
     weekColumn->addWidget(m_weekTypeCombo);
     weekColumn->addWidget(m_weekHint);
-    formLayout->addRow("Цикл тижня:", weekColumn);
-    formLayout->addRow("Предмет:", m_subjectCombo);
-    formLayout->addRow("Викладач:", m_teacherCombo);
-    formLayout->addRow("Аудиторія:", roomRow);
-    m_pinCheck = new QCheckBox("Закріпити: складання розкладу її не перенесе", this);
+    formLayout->addRow(Lang::tr("Цикл тижня:"), weekColumn);
+    formLayout->addRow(Lang::tr("Предмет:"), m_subjectCombo);
+    formLayout->addRow(Lang::tr("Викладач:"), m_teacherCombo);
+    formLayout->addRow(Lang::tr("Аудиторія:"), roomRow);
+    m_pinCheck = new QCheckBox(Lang::tr("Закріпити: складання розкладу її не перенесе"), this);
     m_pinCheck->setChecked(hasExisting && existing.pinned);
     formLayout->addRow("", m_pinCheck);
 
-    m_saveBtn = new QPushButton("Зберегти", this);
+    m_saveBtn = new QPushButton(Lang::tr("Зберегти"), this);
     m_saveBtn->setDefault(true);
     ThemeManager::setRole(m_saveBtn, "primary");
-    m_cancelBtn = new QPushButton("Скасувати", this);
+    m_cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
 
     auto *btnLayout = new QHBoxLayout();
     btnLayout->addStretch(1);
@@ -196,15 +197,15 @@ void AddEntryDialog::updateGroups() {
     m_subjectCombo->setGroups(ids);
     bool allKnown = true;
     const int students = plannedStudents(&allKnown);
-    QString text = names.size() > 1 ? "Потік: " + names.join(", ") : QString("Для потокової пари позначте кілька груп");
-    if (students > 0) text += QString(". Студентів: %1%2").arg(allKnown ? "" : "щонайменше ").arg(students);
+    QString text = names.size() > 1 ? Lang::tr("Потік: ") + names.join(", ") : Lang::tr("Для потокової пари позначте кілька груп");
+    if (students > 0) text += Lang::tr(". Студентів: %1%2").arg(allKnown ? "" : Lang::tr("щонайменше ")).arg(students);
     m_groupsHint->setText(text);
 }
 
 void AddEntryDialog::updateWeekHint() {
     const int type = m_weekTypeCombo->currentData().toInt();
-    QString text = "Пара проходить " + ScheduleAnalyzer::weekFrequency(type, ScheduleAnalyzer::cycleLength(qMax(type, m_otherWeeks)));
-    if ((type == 1 || type == 2) && m_otherWeeks > 2) text += ", бо в розкладі є пари 3-го чи 4-го тижня";
+    QString text = Lang::tr("Пара проходить ") + ScheduleAnalyzer::weekFrequency(type, ScheduleAnalyzer::cycleLength(qMax(type, m_otherWeeks)));
+    if ((type == 1 || type == 2) && m_otherWeeks > 2) text += Lang::tr(", бо в розкладі є пари 3-го чи 4-го тижня");
     m_weekHint->setText(text);
 }
 
@@ -212,7 +213,7 @@ void AddEntryDialog::onSaveClicked() {
     QList<int> groupIds;
     for (const auto &g : m_groupList->checkedGroups()) groupIds << g.id;
     if (groupIds.isEmpty()) {
-        Messages::information(this, "Групи", "Позначте хоча б одну групу.");
+        Messages::information(this, Lang::tr("Групи"), Lang::tr("Позначте хоча б одну групу."));
         return;
     }
 
@@ -240,15 +241,15 @@ void AddEntryDialog::onSaveClicked() {
         // Незмінену пару залишити не можна: група знову опинилася б у тому самому потоці.
         const QString names = uncheckedNames.join(", ");
         const int action = sameLesson(lesson, m_records.first())
-            ? Messages::choose(this, "Групи", "Видалити цю пару з розкладу: " + names + "?", {"Видалити"})
-            : Messages::choose(this, "Групи", "Без позначки: " + names + ". Видалити там цю пару чи залишити як була?",
-                               {"Видалити", "Залишити"});
+            ? Messages::choose(this, Lang::tr("Групи"), Lang::tr("Видалити цю пару з розкладу: ") + names + "?", {Lang::tr("Видалити")})
+            : Messages::choose(this, Lang::tr("Групи"), Lang::tr("Без позначки: ") + names + Lang::tr(". Видалити там цю пару чи залишити як була?"),
+                               {Lang::tr("Видалити"), Lang::tr("Залишити")});
         if (action < 0) return;
         if (action == 0) replacedIds += uncheckedIds;
     }
 
     DatabaseManager::instance().clearReadError();
-    if (!LessonActions::save(this, m_records.isEmpty() ? "додавання пари" : "зміна пари", lesson, plannedRecords(lesson), m_records, replacedIds)) return;
+    if (!LessonActions::save(this, m_records.isEmpty() ? Lang::tr("додавання пари") : Lang::tr("зміна пари"), lesson, plannedRecords(lesson), m_records, replacedIds)) return;
     accept();
 }
 
@@ -263,11 +264,11 @@ void AddEntryDialog::onFindRoomClicked() {
         m_weekTypeCombo->currentData().toInt(), ownIds);
 
     if (!db.readError().isEmpty()) {
-        Messages::critical(this, "Вільні аудиторії", Messages::readFailure(db.readError()));
+        Messages::critical(this, Lang::tr("Вільні аудиторії"), Messages::readFailure(db.readError()));
         return;
     }
     if (rooms.isEmpty()) {
-        Messages::information(this, "Вільні аудиторії", "На вибраний час усі аудиторії зайняті.");
+        Messages::information(this, Lang::tr("Вільні аудиторії"), Lang::tr("На вибраний час усі аудиторії зайняті."));
         return;
     }
 
@@ -277,13 +278,13 @@ void AddEntryDialog::onFindRoomClicked() {
 
     QStringList labels;
     for (const auto &r : rooms) {
-        labels << roomLabel(r) + (r.capacity < students ? " - замала" : "");
+        labels << roomLabel(r) + (r.capacity < students ? Lang::tr(" - замала") : "");
     }
 
     bool ok = false;
-    const QString chosen = QInputDialog::getItem(this, "Вільні аудиторії",
-                                                 students > 0 ? QString("Оберіть аудиторію (студентів: %1):").arg(students)
-                                                              : QString("Оберіть аудиторію (від найменшої місткості):"), labels, 0, false, &ok);
+    const QString chosen = QInputDialog::getItem(this, Lang::tr("Вільні аудиторії"),
+                                                 students > 0 ? Lang::tr("Оберіть аудиторію (студентів: %1):").arg(students)
+                                                              : Lang::tr("Оберіть аудиторію (від найменшої місткості):"), labels, 0, false, &ok);
     if (!ok) return;
 
     selectData(m_roomCombo, rooms.at(qMax(0, labels.indexOf(chosen))).id);

@@ -1,4 +1,5 @@
 #include "lessonchangesdialog.h"
+#include "language.h"
 #include "lineicon.h"
 #include "messages.h"
 #include "scheduleanalysis.h"
@@ -35,11 +36,11 @@ void setText(QTableWidget *table, int row, int column, const QString &text) {
 }
 
 QString changeName(const LessonChange &change) {
-    return change.isCancelled() ? "скасування пари" : change.isMoved() ? "перенесення пари" : "зміна аудиторії";
+    return change.isCancelled() ? Lang::tr("скасування пари") : change.isMoved() ? Lang::tr("перенесення пари") : Lang::tr("зміна аудиторії");
 }
 
 QString plannedTime(const LessonChange &change) {
-    return QString("%1, %2 пара").arg(change.date.toString(kDateFormat)).arg(change.pairNumber);
+    return Lang::tr("%1, %2 пара").arg(change.date.toString(kDateFormat)).arg(change.pairNumber);
 }
 
 QList<LessonChange> without(QList<LessonChange> list, const QList<LessonChange> &removed) {
@@ -51,7 +52,7 @@ QList<LessonChange> without(QList<LessonChange> list, const QList<LessonChange> 
 }
 
 LessonChangeEditor::LessonChangeEditor(const QDate &date, int teacherId, int pair, QWidget *parent) : QDialog(parent), m_preferredPair(pair) {
-    setWindowTitle("Зміна пари на один день");
+    setWindowTitle(Lang::tr("Зміна пари на один день"));
     setMinimumWidth(620);
 
     auto &db = DatabaseManager::instance();
@@ -81,13 +82,13 @@ LessonChangeEditor::LessonChangeEditor(const QDate &date, int teacherId, int pai
     dateLayout->addWidget(m_dateEdit);
     dateLayout->addWidget(m_dayLabel, 1);
     auto *form = new QFormLayout();
-    form->addRow("Дата за розкладом:", dateLayout);
-    form->addRow("Викладач:", m_teacherCombo);
-    form->addRow("Пара:", m_lessonCombo);
+    form->addRow(Lang::tr("Дата за розкладом:"), dateLayout);
+    form->addRow(Lang::tr("Викладач:"), m_teacherCombo);
+    form->addRow(Lang::tr("Пара:", "заняття"), m_lessonCombo);
 
-    m_keepRadio = new QRadioButton("Відбудеться за розкладом", this);
-    m_cancelRadio = new QRadioButton("Скасувати пару цього дня", this);
-    m_moveRadio = new QRadioButton("Перенести або змінити аудиторію", this);
+    m_keepRadio = new QRadioButton(Lang::tr("Відбудеться за розкладом"), this);
+    m_cancelRadio = new QRadioButton(Lang::tr("Скасувати пару цього дня"), this);
+    m_moveRadio = new QRadioButton(Lang::tr("Перенести або змінити аудиторію"), this);
     m_movePanel = new QWidget(this);
     m_newDateEdit = makeDateEdit(m_dateEdit->date(), this);
     m_newDayLabel = new QLabel(this);
@@ -100,9 +101,9 @@ LessonChangeEditor::LessonChangeEditor(const QDate &date, int teacherId, int pai
     newDateLayout->addWidget(m_newDayLabel, 1);
     auto *moveForm = new QFormLayout(m_movePanel);
     moveForm->setContentsMargins(24, 0, 0, 0);
-    moveForm->addRow("Нова дата:", newDateLayout);
-    moveForm->addRow("Пара:", m_pairCombo);
-    moveForm->addRow("Аудиторія:", m_roomCombo);
+    moveForm->addRow(Lang::tr("Нова дата:"), newDateLayout);
+    moveForm->addRow(Lang::tr("Пара:"), m_pairCombo);
+    moveForm->addRow(Lang::tr("Аудиторія:"), m_roomCombo);
 
     m_infoLabel = new QLabel(this);
     m_infoLabel->setTextFormat(Qt::PlainText);
@@ -110,9 +111,9 @@ LessonChangeEditor::LessonChangeEditor(const QDate &date, int teacherId, int pai
     m_infoLabel->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     m_infoLabel->setMinimumHeight(3 * fontMetrics().lineSpacing());  // вікно не змінює висоти разом із текстом
 
-    m_saveBtn = new QPushButton("Зберегти", this);
+    m_saveBtn = new QPushButton(Lang::tr("Зберегти"), this);
     ThemeManager::setRole(m_saveBtn, "primary");
-    auto *cancelBtn = new QPushButton("Скасувати", this);
+    auto *cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addStretch(1);
     bottomLayout->addWidget(m_saveBtn);
@@ -149,7 +150,7 @@ bool LessonChangeEditor::showFor(const QDate &date, int teacherId, int pair, QWi
     LessonChangeEditor dlg(date, teacherId, pair, parent);
     const QString error = DatabaseManager::instance().readError();
     if (!error.isEmpty()) {
-        Messages::critical(parent, "Помилка", Messages::readFailure(error));
+        Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(error));
         return false;
     }
     return dlg.exec() == QDialog::Accepted;
@@ -213,7 +214,7 @@ void LessonChangeEditor::showLessons() {
             // У зіпсованому розкладі викладач може мати дві пари водночас: зміна тоді спільна.
             if (r.teacherId != teacherId() || (!m_lessons.isEmpty() && m_lessons.last().record.pairNumber == r.pairNumber)) continue;
             m_lessons << item;
-            m_lessonCombo->addItem(QString("%1 пара: %2, %3, ауд. %4").arg(QString::number(r.pairNumber), r.subjectName, lessonGroupsLabel(r), r.roomNumber), r.pairNumber);
+            m_lessonCombo->addItem(Lang::tr("%1 пара: %2, %3, ауд. %4").arg(QString::number(r.pairNumber), r.subjectName, lessonGroupsLabel(r), r.roomNumber), r.pairNumber);
         }
         m_lessonCombo->setCurrentIndex(m_lessons.isEmpty() ? -1 : qMax(0, m_lessonCombo->findData(pair)));
         m_lessonCombo->setEnabled(!m_lessons.isEmpty());
@@ -307,10 +308,10 @@ void LessonChangeEditor::fillRooms() {
             return a.rank != b.rank ? a.rank < b.rank : a.room.capacity < b.room.capacity;
         });
         for (const auto &option : options) {
-            QStringList notes = {QString("місць: %1").arg(option.room.capacity)};
-            if (option.rank == 0) notes << "за розкладом";
-            if (busy.contains(option.room.id)) notes << "зайнята: " + busy.value(option.room.id);
-            else if (option.room.capacity < current->students) notes << QString("замала, студентів %1").arg(current->students);
+            QStringList notes = {Lang::tr("місць: %1").arg(option.room.capacity)};
+            if (option.rank == 0) notes << Lang::tr("за розкладом");
+            if (busy.contains(option.room.id)) notes << Lang::tr("зайнята: ") + busy.value(option.room.id);
+            else if (option.room.capacity < current->students) notes << Lang::tr("замала, студентів %1").arg(current->students);
             m_roomCombo->addItem(option.room.roomNumber + " (" + notes.join("; ") + ")", option.room.id);
             if (busy.contains(option.room.id)) disableLast(m_roomCombo);
         }
@@ -328,31 +329,31 @@ void LessonChangeEditor::updateState() {
     const LessonChange change = chosen(), old = saved();
     if (!current) {
         const QDate date = m_dateEdit->date();
-        info << (m_calendar.scheduledOn(date).isEmpty() ? m_calendar.emptyReason(date) : QString("Цього дня у викладача пар немає."));
+        info << (m_calendar.scheduledOn(date).isEmpty() ? m_calendar.emptyReason(date) : Lang::tr("Цього дня у викладача пар немає."));
         const QDate next = m_calendar.nextLessonDate(teacherId(), date.addDays(1));
-        if (next.isValid()) info << QString("Найближчий день із парами: %1 (%2).").arg(next.toString(kDateFormat), dateDayName(next).toLower());
+        if (next.isValid()) info << Lang::tr("Найближчий день із парами: %1 (%2).").arg(next.toString(kDateFormat), Lang::dayInSentence(dateDayName(next)));
     } else {
         const QString closed = m_calendar.closedReason(current->date);
-        if (!closed.isEmpty()) info << closed << "Цю пару можна перенести на інший день.";
+        if (!closed.isEmpty()) info << closed << Lang::tr("Цю пару можна перенести на інший день.");
         if (change.date.isValid()) {
             const auto calendar = calendarWith(change);
             error = calendar.problem(change);
             const auto held = calendar.heldLessons(change);
             if (error.isEmpty() && !change.isCancelled()) {
-                info << "Пару буде " + changeText(change, current->plannedRoom).replace("в ауд.", "проведено в ауд.") + ".";
+                info << Lang::tr("Пару буде ") + (change.isMoved() ? QString() : Lang::tr("проведено ")) + changeText(change, current->plannedRoom) + ".";
                 const auto &r = held.first().record;
                 if (r.roomCapacity > 0 && held.first().students > r.roomCapacity)
-                    info << QString("Аудиторія %1 замала: місць %2, студентів щонайменше %3.").arg(r.roomNumber).arg(r.roomCapacity).arg(held.first().students);
+                    info << Lang::tr("Аудиторія %1 замала: місць %2, студентів щонайменше %3.").arg(r.roomNumber).arg(r.roomCapacity).arg(held.first().students);
                 const WishLevel wish = m_wishes.value(held.first().teacherId()).at(r.dayOfWeek, r.pairNumber);
                 if (change.isMoved() && wish != WishLevel::None)
-                    info << QString(wish == WishLevel::Busy ? "%1 за побажаннями не може вести пари в цей час." : "%1 просить не ставити пари в цей час.").arg(held.first().teacherName());
+                    info << QString(wish == WishLevel::Busy ? Lang::tr("%1 за побажаннями не може вести пари в цей час.") : Lang::tr("%1 просить не ставити пари в цей час.")).arg(held.first().teacherName());
             } else if (error.isEmpty()) {
-                info << QString("Пари %1 не буде.").arg(plannedTime(change));
+                info << Lang::tr("Пари %1 не буде.").arg(plannedTime(change));
             }
         } else if (old.date.isValid()) {
-            info << "Збережену зміну буде прибрано: " + changeText(old, current->plannedRoom) + ".";
+            info << Lang::tr("Збережену зміну буде прибрано: ") + changeText(old, current->plannedRoom) + ".";
         }
-        if (closed.isEmpty() && info.isEmpty()) info << "Зміна діє лише на цю дату, постійний розклад не змінюється.";
+        if (closed.isEmpty() && info.isEmpty()) info << Lang::tr("Зміна діє лише на цю дату, постійний розклад не змінюється.");
     }
     const bool same = change.date.isValid() == old.date.isValid() && (!change.date.isValid() || change.isSameChange(old));
     m_saveBtn->setEnabled(current && !same && error.isEmpty());
@@ -371,37 +372,37 @@ void LessonChangeEditor::onSaveClicked() {
         calendar.setChanges(without(m_calendar.changes(), {old}));
         const auto held = calendar.heldLessons(old);
         const QString clash = held.isEmpty() ? QString() : calendar.clash(held.first());
-        if (!clash.isEmpty() && Messages::choose(this, "Накладка", clash + ". Повернути пару на її місце попри це?", {"Повернути"}) != 0) return;
+        if (!clash.isEmpty() && Messages::choose(this, Lang::tr("Накладка"), clash + Lang::tr(". Повернути пару на її місце попри це?"), {Lang::tr("Повернути")}) != 0) return;
     }
 
     const LessonChange &named = removing ? old : change;
     QString error;
     bool ok = false;
     {
-        const UndoStep step((removing ? "повернення пари до розкладу: " : changeName(change) + ": ") + current->record.subjectName + ", " + plannedTime(named));
+        const UndoStep step((removing ? Lang::tr("повернення пари до розкладу: ") : changeName(change) + ": ") + current->record.subjectName + ", " + plannedTime(named));
         ok = DatabaseManager::instance().saveLessonChanges(removing ? QList<LessonChange>() : QList<LessonChange>{change},
                                                            removing ? QList<LessonChange>{old} : QList<LessonChange>(), error);
     }
     if (ok) accept();
-    else Messages::critical(this, "Зміну не збережено", error);
+    else Messages::critical(this, Lang::tr("Зміну не збережено"), error);
 }
 
 LessonChangesDialog::LessonChangesDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Разові зміни пар");
+    setWindowTitle(Lang::tr("Разові зміни пар"));
     resize(1060, 520);
 
-    auto *addBtn = new QPushButton(LineIcon::get("plus"), "Додати", this);
-    m_editBtn = new QPushButton(LineIcon::get("pencil"), "Редагувати", this);
-    m_deleteBtn = new QPushButton(LineIcon::get("trash"), "Видалити", this);
-    m_printBtn = new QPushButton(LineIcon::get("printer"), "Друк і збереження...", this);
-    m_pastCheck = new QCheckBox("Показати минулі", this);
+    auto *addBtn = new QPushButton(LineIcon::get("plus"), Lang::tr("Додати"), this);
+    m_editBtn = new QPushButton(LineIcon::get("pencil"), Lang::tr("Редагувати"), this);
+    m_deleteBtn = new QPushButton(LineIcon::get("trash"), Lang::tr("Видалити"), this);
+    m_printBtn = new QPushButton(LineIcon::get("printer"), Lang::tr("Друк і збереження..."), this);
+    m_pastCheck = new QCheckBox(Lang::tr("Показати минулі"), this);
     auto *topLayout = new QHBoxLayout();
     for (auto *button : {addBtn, m_editBtn, m_deleteBtn, m_printBtn}) topLayout->addWidget(button);
     topLayout->addStretch(1);
     topLayout->addWidget(m_pastCheck);
 
     m_table = new QTableWidget(0, 6, this);
-    m_table->setHorizontalHeaderLabels({"За розкладом", "Пара", "Викладач", "Предмет", "Групи", "Зміна"});
+    m_table->setHorizontalHeaderLabels({Lang::tr("За розкладом"), Lang::tr("Пара"), Lang::tr("Викладач"), Lang::tr("Предмет"), Lang::tr("Групи"), Lang::tr("Зміна")});
     m_table->verticalHeader()->hide();
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     for (int column : {3, 4, 5}) m_table->horizontalHeader()->setSectionResizeMode(column, QHeaderView::Stretch);
@@ -412,7 +413,7 @@ LessonChangesDialog::LessonChangesDialog(QWidget *parent) : QDialog(parent) {
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setTextFormat(Qt::PlainText);
     m_summaryLabel->setWordWrap(true);
-    auto *closeBtn = new QPushButton("Закрити", this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(m_summaryLabel, 1);
     bottomLayout->addWidget(closeBtn);
@@ -438,7 +439,7 @@ void LessonChangesDialog::reload() {
     const auto calendar = StudyCalendar::load();
     if (!db.readError().isEmpty()) {
         // Поки вікно ще не показано, про збій повідомляє той, хто його відкриває.
-        if (isVisible()) Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        if (isVisible()) Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
     m_calendar = calendar;
@@ -460,12 +461,12 @@ void LessonChangesDialog::showChanges() {
         const auto &c = m_shown[row];
         const auto lessons = m_calendar.scheduledLessons(c);
         const DatedLesson lesson = lessons.isEmpty() ? DatedLesson() : lessons.first();
-        setText(m_table, row, 0, QString("%1, %2").arg(c.date.toString(kDateFormat), dateDayName(c.date).toLower()));
+        setText(m_table, row, 0, QString("%1, %2").arg(c.date.toString(kDateFormat), Lang::dayInSentence(dateDayName(c.date))));
         setText(m_table, row, 1, QString::number(c.pairNumber));
         setText(m_table, row, 2, c.teacherName);
         setText(m_table, row, 3, lesson.record.subjectName);
         setText(m_table, row, 4, lessonGroupsLabel(lesson.record));
-        setText(m_table, row, 5, lessons.isEmpty() && !c.isCancelled() && !c.isMoved() ? "в ауд. " + c.roomNumber : changeText(c, lesson.plannedRoom));
+        setText(m_table, row, 5, lessons.isEmpty() && !c.isCancelled() && !c.isMoved() ? Lang::tr("в ауд. ") + c.roomNumber : changeText(c, lesson.plannedRoom));
         const QString problem = m_calendar.problem(c);
         if (problem.isEmpty()) continue;
         ++problems;
@@ -478,9 +479,9 @@ void LessonChangesDialog::showChanges() {
     m_printBtn->setEnabled(!m_calendar.changes().isEmpty());
 
     QStringList summary;
-    if (m_shown.isEmpty()) summary << "Змін немає. Натисніть «Додати» або виберіть «Зміна на один день...» у меню правої кнопки на парі в розкладі.";
-    if (problems > 0) summary << QString("Змін, що розійшлися з розкладом: %1. Їх позначено знаком, причина є в підказці.").arg(problems);
-    if (past > 0 && !m_pastCheck->isChecked()) summary << QString("Минулих змін сховано: %1.").arg(past);
+    if (m_shown.isEmpty()) summary << Lang::tr("Змін немає. Натисніть «Додати» або виберіть «Зміна на один день...» у меню правої кнопки на парі в розкладі.");
+    if (problems > 0) summary << Lang::tr("Змін, що розійшлися з розкладом: %1. Їх позначено знаком, причина є в підказці.").arg(problems);
+    if (past > 0 && !m_pastCheck->isChecked()) summary << Lang::tr("Минулих змін сховано: %1.").arg(past);
     ThemeManager::setRole(m_summaryLabel, problems > 0 ? "error" : "secondary");
     m_summaryLabel->setText(summary.join(" "));
 }
@@ -498,12 +499,12 @@ void LessonChangesDialog::onAddClicked() {
 void LessonChangesDialog::onEditClicked() {
     const int row = m_table->currentRow();
     if (row < 0 || selected().isEmpty()) {
-        Messages::information(this, "Інформація", "Оберіть зміну для редагування.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть зміну для редагування."));
         return;
     }
     const LessonChange change = m_shown[row];
     if (m_calendar.scheduledLessons(change).isEmpty()) {
-        Messages::information(this, "Інформація", "Цієї пари в розкладі вже немає, тому зміну можна лише видалити.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Цієї пари в розкладі вже немає, тому зміну можна лише видалити."));
         return;
     }
     if (LessonChangeEditor::showFor(change.date, change.teacherId, change.pairNumber, this)) reload();
@@ -512,7 +513,7 @@ void LessonChangesDialog::onEditClicked() {
 void LessonChangesDialog::onDeleteClicked() {
     const auto list = selected();
     if (list.isEmpty()) {
-        Messages::information(this, "Інформація", "Оберіть зміну для видалення.");
+        Messages::information(this, Lang::tr("Інформація"), Lang::tr("Оберіть зміну для видалення."));
         return;
     }
     StudyCalendar calendar = m_calendar;
@@ -523,19 +524,19 @@ void LessonChangesDialog::onDeleteClicked() {
         const QString clash = held.isEmpty() ? QString() : calendar.clash(held.first());
         if (!clash.isEmpty()) clashes << plannedTime(change) + ": " + clash + ".";
     }
-    QString question = list.size() > 1 ? QString("Видалити вибрані зміни (%1)? Ці пари знову відбудуться за розкладом.").arg(list.size())
-                                       : QString("Видалити зміну? Пара %1 (%2) знову відбудеться за розкладом.").arg(plannedTime(list.first()), list.first().teacherName);
-    if (!clashes.isEmpty()) question += QString(kNewLine) + kNewLine + "Після цього будуть накладки:" + kNewLine + clashes.join(kNewLine);
-    if (Messages::question(this, "Підтвердження", question) != QMessageBox::Yes) return;
+    QString question = list.size() > 1 ? Lang::tr("Видалити вибрані зміни (%1)? Ці пари знову відбудуться за розкладом.").arg(list.size())
+                                       : Lang::tr("Видалити зміну? Пара %1 (%2) знову відбудеться за розкладом.").arg(plannedTime(list.first()), list.first().teacherName);
+    if (!clashes.isEmpty()) question += QString(kNewLine) + kNewLine + Lang::tr("Після цього будуть накладки:") + kNewLine + clashes.join(kNewLine);
+    if (Messages::question(this, Lang::tr("Підтвердження"), question) != QMessageBox::Yes) return;
 
     QString error;
     bool ok = false;
     {
-        const UndoStep step(list.size() > 1 ? QString("видалення разових змін: %1").arg(list.size()) : "видалення разової зміни: " + plannedTime(list.first()));
+        const UndoStep step(list.size() > 1 ? Lang::tr("видалення разових змін: %1").arg(list.size()) : Lang::tr("видалення разової зміни: ") + plannedTime(list.first()));
         ok = DatabaseManager::instance().saveLessonChanges({}, list, error);
     }
     if (ok) reload();
-    else Messages::critical(this, "Помилка", error);
+    else Messages::critical(this, Lang::tr("Помилка"), error);
 }
 
 void LessonChangesDialog::onPrintClicked() {

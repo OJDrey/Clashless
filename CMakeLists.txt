@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(Clashless VERSION 1.18.0 LANGUAGES CXX)
+project(Clashless VERSION 1.19.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Sql PrintSupport Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Sql PrintSupport Svg LinguistTools)
 if(Qt6Gui_VERSION VERSION_GREATER_EQUAL "6.10.0")
     find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 endif()
@@ -36,6 +36,25 @@ set_source_files_properties(${QXLSX_SOURCES} PROPERTIES COMPILE_DEFINITIONS
 
 configure_file(version.h.in ${CMAKE_CURRENT_BINARY_DIR}/version.h @ONLY)
 
+# Переклад інтерфейсу. Після зміни текстів у коді: cmake --build build --target update_translations,
+# потім перекласти нові рядки у файлі .ts (Qt Linguist або текстовий редактор).
+set(TRANSLATION_TS ${CMAKE_CURRENT_SOURCE_DIR}/translations/clashless_en.ts)
+set(TRANSLATION_QM ${CMAKE_CURRENT_BINARY_DIR}/clashless_en.qm)
+add_custom_command(OUTPUT ${TRANSLATION_QM}
+    COMMAND Qt6::lrelease -silent ${TRANSLATION_TS} -qm ${TRANSLATION_QM}
+    DEPENDS ${TRANSLATION_TS}
+    VERBATIM)
+add_custom_target(translations DEPENDS ${TRANSLATION_QM})
+add_custom_target(update_translations
+    COMMAND Qt6::lupdate -no-obsolete -locations none . -ts ${TRANSLATION_TS}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    VERBATIM)
+
+function(add_translations target)
+    qt_add_resources(${target} translations PREFIX /i18n BASE ${CMAKE_CURRENT_BINARY_DIR} FILES ${TRANSLATION_QM})
+    add_dependencies(${target} translations)
+endfunction()
+
 # Робота з базою: програмі й тестам потрібні ті самі файли.
 set(DATABASE_SOURCES
     databasemanager.h databasemanager.cpp
@@ -46,6 +65,7 @@ set(DATABASE_SOURCES
     databaseplan.cpp
     databasesubstitutions.cpp
     databasebackup.cpp
+    language.h language.cpp
     undolog.h undolog.cpp
     autobackup.h autobackup.cpp
 )
@@ -113,6 +133,8 @@ qt_add_executable(Clashless
     ${QXLSX_SOURCES}
     ${QXLSX_HEADERS}
 )
+
+add_translations(Clashless)
 
 if(MINGW)
     set(CMAKE_RC_COMPILE_OBJECT "<CMAKE_RC_COMPILER> <DEFINES> -O coff <FLAGS> <SOURCE> <OBJECT>")
@@ -202,11 +224,13 @@ if(SMARTSCHEDULE_BUILD_TESTS)
         ${QXLSX_SOURCES}
         ${QXLSX_HEADERS}
     )
+    add_translations(tst_smartschedule)
     target_include_directories(tst_smartschedule PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${QXLSX_DIR}/header)
     target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg Qt6::GuiPrivate Qt6::Test)
-    target_compile_definitions(tst_smartschedule PRIVATE SCHEMA_SQL="${CMAKE_CURRENT_SOURCE_DIR}/db/schema.sql")
+    target_compile_definitions(tst_smartschedule PRIVATE SCHEMA_SQL="${CMAKE_CURRENT_SOURCE_DIR}/db/schema.sql" SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     set_target_properties(tst_smartschedule PROPERTIES FOLDER qtc_runnable)
-    add_test(NAME tst_smartschedule COMMAND tst_smartschedule)
+    # У Windows вивід тестів до ctest не доходить, тому пишемо його й у файл.
+    add_test(NAME tst_smartschedule COMMAND tst_smartschedule -o ${CMAKE_CURRENT_BINARY_DIR}/test-results.txt,txt -o -,txt)
     if(UNIX AND NOT APPLE)
         # Тести не відкривають вікон, тому працюють і на сервері без графічного середовища.
         set_tests_properties(tst_smartschedule PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

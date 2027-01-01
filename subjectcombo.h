@@ -2,6 +2,7 @@
 #define SUBJECTCOMBO_H
 
 #include <QComboBox>
+#include "language.h"
 #include <QStandardItemModel>
 #include "curriculum.h"
 
@@ -41,7 +42,7 @@ private:
         }
         const int top = count();
         if (top > 0 && top < m_subjects.size()) {
-            addItem("Інші предмети");
+            addItem(Lang::tr("Інші предмети"));
             qobject_cast<QStandardItemModel *>(model())->item(top)->setFlags(Qt::NoItemFlags);
         }
         for (const auto &s : m_subjects) {

@@ -1,4 +1,5 @@
 #include "weekdialog.h"
+#include "language.h"
 #include "filedialogs.h"
 #include "lessonchangesdialog.h"
 #include "lineicon.h"
@@ -15,13 +16,13 @@
 #include <QVBoxLayout>
 
 WeekDialog::WeekDialog(ViewMode mode, int entityId, QWidget *parent) : QDialog(parent), m_preferredId(entityId) {
-    setWindowTitle("Розклад на тиждень за датами");
+    setWindowTitle(Lang::tr("Розклад на тиждень за датами"));
     resize(1100, 680);
 
     m_modeCombo = new QComboBox(this);
-    m_modeCombo->addItem(LineIcon::get("group"), "Група", 0);
-    m_modeCombo->addItem(LineIcon::get("teacher"), "Викладач", 1);
-    m_modeCombo->addItem(LineIcon::get("room"), "Аудиторія", 2);
+    m_modeCombo->addItem(LineIcon::get("group"), Lang::tr("Група"), 0);
+    m_modeCombo->addItem(LineIcon::get("teacher"), Lang::tr("Викладач"), 1);
+    m_modeCombo->addItem(LineIcon::get("room"), Lang::tr("Аудиторія"), 2);
     m_modeCombo->setCurrentIndex(static_cast<int>(mode));
     m_previousMode = m_modeCombo->currentIndex();
     m_entityCombo = new NameCombo(this);
@@ -33,18 +34,18 @@ WeekDialog::WeekDialog(ViewMode mode, int entityId, QWidget *parent) : QDialog(p
         connect(button, &QPushButton::clicked, this, [this, target] { m_dateEdit->setDate(target()); });
         return button;
     };
-    auto *previousBtn = makeButton(QString(QChar(0x2190)), "Попередній тиждень", [this] { return m_dateEdit->date().addDays(-7); });
-    auto *nextBtn = makeButton(QString(QChar(0x2192)), "Наступний тиждень", [this] { return m_dateEdit->date().addDays(7); });
-    auto *todayBtn = makeButton("Цей тиждень", "Перейти до сьогоднішнього дня", [] { return QDate::currentDate(); });
-    previousBtn->setAccessibleName("Попередній тиждень");
-    nextBtn->setAccessibleName("Наступний тиждень");
+    auto *previousBtn = makeButton(QString(QChar(0x2190)), Lang::tr("Попередній тиждень"), [this] { return m_dateEdit->date().addDays(-7); });
+    auto *nextBtn = makeButton(QString(QChar(0x2192)), Lang::tr("Наступний тиждень"), [this] { return m_dateEdit->date().addDays(7); });
+    auto *todayBtn = makeButton(Lang::tr("Цей тиждень"), Lang::tr("Перейти до сьогоднішнього дня"), [] { return QDate::currentDate(); });
+    previousBtn->setAccessibleName(Lang::tr("Попередній тиждень"));
+    nextBtn->setAccessibleName(Lang::tr("Наступний тиждень"));
     m_dateEdit = new QDateEdit(QDate::currentDate(), this);
     m_dateEdit->setCalendarPopup(true);
     m_dateEdit->calendarWidget()->setMinimumSize(300, 240);
     m_dateEdit->setDisplayFormat("dd.MM.yyyy");
 
     auto *topLayout = new QHBoxLayout();
-    topLayout->addWidget(new QLabel("Перегляд:", this));
+    topLayout->addWidget(new QLabel(Lang::tr("Перегляд:"), this));
     topLayout->addWidget(m_modeCombo);
     topLayout->addWidget(m_entityCombo, 1);
     topLayout->addSpacing(12);
@@ -61,9 +62,9 @@ WeekDialog::WeekDialog(ViewMode mode, int entityId, QWidget *parent) : QDialog(p
     m_infoLabel->setTextFormat(Qt::PlainText);
     m_infoLabel->setWordWrap(true);
 
-    m_printBtn = new QPushButton(LineIcon::get("printer"), "Друк...", this);
-    m_pdfBtn = new QPushButton(LineIcon::get("export"), "Зберегти PDF...", this);
-    auto *closeBtn = new QPushButton("Закрити", this);
+    m_printBtn = new QPushButton(LineIcon::get("printer"), Lang::tr("Друк..."), this);
+    m_pdfBtn = new QPushButton(LineIcon::get("export"), Lang::tr("Зберегти PDF..."), this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
     for (auto *button : {m_printBtn, m_pdfBtn, closeBtn}) button->setAutoDefault(false);
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(m_infoLabel, 1);
@@ -115,7 +116,7 @@ void WeekDialog::fillEntities() {
             for (const auto &t : db.getTeachers()) m_entityCombo->addItem(t.name, t.id);
             break;
         case ViewMode::Classroom:
-            for (const auto &r : db.getClassrooms()) m_entityCombo->addItem("Ауд. " + r.roomNumber, r.id);
+            for (const auto &r : db.getClassrooms()) m_entityCombo->addItem(Lang::tr("Ауд. ") + r.roomNumber, r.id);
             break;
         }
         if (m_entityCombo->count() > 0) m_entityCombo->setCurrentIndex(qMax(0, m_entityCombo->findData(m_preferredId)));
@@ -130,7 +131,7 @@ void WeekDialog::reload() {
     const auto bells = db.getBellSchedule();
     if (!db.readError().isEmpty()) {
         // Поки вікно ще не показано, про збій повідомляє той, хто його відкриває.
-        if (isVisible()) Messages::critical(this, "Помилка", Messages::readFailure(db.readError()));
+        if (isVisible()) Messages::critical(this, Lang::tr("Помилка"), Messages::readFailure(db.readError()));
         return;
     }
     m_calendar = calendar;
@@ -174,11 +175,11 @@ void WeekDialog::showWeek() {
         const QString reason = m_calendar.closedReason(first.addDays(day));
         if (!reason.isEmpty() && !closed.contains(reason)) closed << reason;
     }
-    info << (lessons > 0 ? QString("Пар: %1.").arg(lessons) : QString("Цього тижня пар немає."));
-    if (changed > 0) info << QString("Відрізняються від розкладу: %1.").arg(changed);
+    info << (lessons > 0 ? Lang::tr("Пар: %1.").arg(lessons) : Lang::tr("Цього тижня пар немає."));
+    if (changed > 0) info << Lang::tr("Відрізняються від розкладу: %1.").arg(changed);
     info << closed;
-    if (withoutBell > 0) info << QString("Не показано пар, для яких немає дзвінка: %1.").arg(withoutBell);
-    if (lessons > 0) info << "Заміну чи зміну на один день можна внести правою кнопкою на парі.";
+    if (withoutBell > 0) info << Lang::tr("Не показано пар, для яких немає дзвінка: %1.").arg(withoutBell);
+    if (lessons > 0) info << Lang::tr("Заміну чи зміну на один день можна внести правою кнопкою на парі.");
     ThemeManager::setRole(m_infoLabel, "secondary");
     m_infoLabel->setText(info.join(" "));
 }
@@ -197,8 +198,8 @@ void WeekDialog::showMenu(const QPoint &pos) {
     const DatedLesson lesson = shown->lesson;
     QMenu menu(this);
     if (!lesson.change.isCancelled())
-        menu.addAction(LineIcon::get("swap"), "Заміна викладача...", this, [this, lesson] { substitute(lesson); });
-    menu.addAction(LineIcon::get("calendar-once"), "Зміна на один день...", this, [this, lesson] { change(lesson); });
+        menu.addAction(LineIcon::get("swap"), Lang::tr("Заміна викладача..."), this, [this, lesson] { substitute(lesson); });
+    menu.addAction(LineIcon::get("calendar-once"), Lang::tr("Зміна на один день..."), this, [this, lesson] { change(lesson); });
     menu.exec(m_grid->viewport()->mapToGlobal(pos));
 }
 
@@ -226,9 +227,9 @@ void WeekDialog::onPrint() {
 }
 
 void WeekDialog::onSavePdf() {
-    const QString name = m_entityCombo->currentText() + ", тиждень з " + monday().toString("dd.MM.yyyy");
-    const QString path = FileDialogs::saveFile(this, "Розклад на тиждень", TableFile::safeFileName(name) + ".pdf", "PDF (*.pdf)");
+    const QString name = m_entityCombo->currentText() + Lang::tr(", тиждень з ") + monday().toString("dd.MM.yyyy");
+    const QString path = FileDialogs::saveFile(this, Lang::tr("Розклад на тиждень"), TableFile::safeFileName(name) + ".pdf", "PDF (*.pdf)");
     if (path.isEmpty()) return;
-    if (ScheduleHtml::savePdf({html()}, path)) Messages::information(this, "Експорт", "Розклад тижня збережено у PDF.");
-    else Messages::critical(this, "Помилка", "Не вдалося створити PDF-файл.");
+    if (ScheduleHtml::savePdf({html()}, path)) Messages::information(this, Lang::tr("Експорт"), Lang::tr("Розклад тижня збережено у PDF."));
+    else Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося створити PDF-файл."));
 }

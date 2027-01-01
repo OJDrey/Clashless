@@ -1,6 +1,6 @@
 // Помічник оновлення. Інсталятор не може замінити файли програми, доки вона працює, тому помічник
 // чекає на її закриття, запускає інсталятор без запитань і за потреби знову відкриває програму.
-// Аргументи: номер процесу програми, інсталятор, його SHA-256, тека програми, позначка спроби, версія, restart або quiet.
+// Аргументи: номер процесу програми, інсталятор, його SHA-256, тека програми, позначка спроби, версія, restart або quiet, мова (uk або en; без неї uk).
 #include "updateshared.h"
 #include <bcrypt.h>
 #include <commctrl.h>
@@ -9,7 +9,16 @@
 
 namespace {
 
-constexpr wchar_t kTitle[] = L"Оновлення Clashless";
+bool english = false;
+
+// Переклади програми лежать у ній самій, тому короткі тексти помічника тут обома мовами.
+const wchar_t *text(const wchar_t *ukrainian, const wchar_t *translated) {
+    return english ? translated : ukrainian;
+}
+
+const wchar_t *title() {
+    return text(L"Оновлення Clashless", L"Clashless update");
+}
 
 // Чекає на завершення процесу, не заморожуючи вікна.
 bool waitFor(HANDLE process, DWORD timeout) {
@@ -55,7 +64,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
     return message == WM_CLOSE ? 0 : DefWindowProcW(window, message, wParam, lParam);
 }
 
-HWND showProgress(HINSTANCE instance, const std::wstring &text) {
+HWND showProgress(HINSTANCE instance, const std::wstring &message) {
     const INITCOMMONCONTROLSEX controls = {sizeof controls, ICC_PROGRESS_CLASS};
     InitCommonControlsEx(&controls);
 
@@ -75,11 +84,11 @@ HWND showProgress(HINSTANCE instance, const std::wstring &text) {
     AdjustWindowRect(&frame, WS_CAPTION, FALSE);
     const int width = frame.right - frame.left;
     const int height = frame.bottom - frame.top;
-    const HWND window = CreateWindowExW(0, type.lpszClassName, kTitle, WS_CAPTION,
+    const HWND window = CreateWindowExW(0, type.lpszClassName, title(), WS_CAPTION,
                                         (GetSystemMetrics(SM_CXSCREEN) - width) / 2, (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
                                         width, height, nullptr, nullptr, instance, nullptr);
 
-    const HWND label = CreateWindowExW(0, L"STATIC", text.c_str(), WS_CHILD | WS_VISIBLE,
+    const HWND label = CreateWindowExW(0, L"STATIC", message.c_str(), WS_CHILD | WS_VISIBLE,
                                        scaled(20), scaled(18), scaled(380), scaled(56), window, nullptr, instance, nullptr);
     NONCLIENTMETRICSW metrics = {};
     metrics.cbSize = sizeof metrics;
@@ -118,8 +127,8 @@ Result install(HWND window, const std::wstring &installer, const std::wstring &d
     return code == 0 ? Result::Installed : Result::Failed;
 }
 
-void warn(const std::wstring &text) {
-    MessageBoxW(nullptr, text.c_str(), kTitle, MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+void warn(const std::wstring &message) {
+    MessageBoxW(nullptr, message.c_str(), title(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
 }
 
 }
@@ -127,7 +136,7 @@ void warn(const std::wstring &text) {
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     int count = 0;
     wchar_t **arguments = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (!arguments || count != 8) return 1;
+    if (!arguments || (count != 8 && count != 9)) return 1;
 
     const DWORD processId = wcstoul(arguments[1], nullptr, 10);
     const std::wstring installer = arguments[2];
@@ -136,6 +145,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const std::wstring attempt = arguments[5];
     const std::wstring version = arguments[6];
     const bool restart = std::wstring(arguments[7]) == L"restart";
+    english = count == 9 && std::wstring(arguments[8]) == L"en";
     const std::wstring program = directory + L"\\bin\\Clashless.exe";
 
     const HANDLE updating = CreateMutexW(nullptr, FALSE, kUpdatingMutex);
@@ -145,14 +155,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const bool closed = !process || waitFor(process, 60000);
     if (process) CloseHandle(process);
     if (!closed || isMutexHeld(kRunningMutex)) {
-        if (restart) warn(L"Clashless ще відкрито в іншому вікні, тому оновлення не встановлено. Закрийте всі вікна програми й спробуйте ще раз.");
+        if (restart) warn(text(L"Clashless ще відкрито в іншому вікні, тому оновлення не встановлено. Закрийте всі вікна програми й спробуйте ще раз.",
+                                L"Clashless is still open in another window, so the update was not installed. Close all its windows and try again."));
         return 1;
     }
 
     // Файл лишається відкритим до кінця встановлення, щоб після перевірки його ніхто не підмінив.
     const HANDLE file = CreateFileW(installer.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE || sha256(file) != hash) {
-        warn(L"Файл оновлення пошкоджено, тому його не встановлено. Відкрийте Clashless: програма завантажить його знову.");
+        warn(text(L"Файл оновлення пошкоджено, тому його не встановлено. Відкрийте Clashless: програма завантажить його знову.",
+                  L"The update file is damaged, so it was not installed. Open Clashless and it will download the file again."));
         return 1;
     }
 
@@ -160,15 +172,18 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     if (mark != INVALID_HANDLE_VALUE) CloseHandle(mark);
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const HWND window = showProgress(instance, L"Встановлюється Clashless " + version + L".\n\nДозвольте зміни у вікні Windows, яке зараз з'явиться.");
+    const HWND window = showProgress(instance, text(L"Встановлюється Clashless ", L"Installing Clashless ") + version
+                                                   + text(L".\n\nДозвольте зміни у вікні Windows, яке зараз з'явиться.",
+                                                          L".\n\nAllow the changes in the Windows prompt that is about to appear."));
     const Result result = install(window, installer, directory);
     DestroyWindow(window);
     CloseHandle(file);
 
     if (result == Result::Failed) {
-        const std::wstring text = L"Не вдалося встановити Clashless " + version
-            + L". Ваш розклад не змінився.\n\nВідкрити сторінку, з якої можна завантажити інсталятор?";
-        if (MessageBoxW(nullptr, text.c_str(), kTitle, MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES)
+        const std::wstring message = text(L"Не вдалося встановити Clashless ", L"Could not install Clashless ") + version
+            + text(L". Ваш розклад не змінився.\n\nВідкрити сторінку, з якої можна завантажити інсталятор?",
+                   L". Your timetable has not changed.\n\nOpen the page where you can download the installer?");
+        if (MessageBoxW(nullptr, message.c_str(), title(), MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES)
             ShellExecuteW(nullptr, L"open", TEXT(RELEASE_PAGE), nullptr, nullptr, SW_SHOWNORMAL);
     }
 

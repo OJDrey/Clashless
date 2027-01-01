@@ -1,4 +1,5 @@
 #include "schedulexlsx.h"
+#include "language.h"
 #include "exportstyle.h"
 #include "scheduleanalysis.h"
 #include "tablefile.h"
@@ -9,7 +10,8 @@
 using QXlsx::Format;
 
 namespace {
-const QString kDataSheet = "Дані";
+// Аркуш, з якого розклад імпортують назад.
+const char kDataSheet[] = QT_TRANSLATE_NOOP("Lang", "Дані");
 constexpr int kFirstPairRow = 4;
 constexpr int kLettersInLine = 25;  // стільки літер уміщається в стовпець дня завширшки kDayWidth
 constexpr double kTimeWidth = 14;
@@ -108,7 +110,7 @@ bool writeSchedule(QXlsx::Document &doc, const ScheduleXlsx::Sheet &sheet, const
     Format header = cellFormat(Format::AlignHCenter, QColor(ExportStyle::HeaderFill));
     header.setFontBold(true);
     header.setFontColor(QColor(ExportStyle::Ink));
-    TableFile::writeText(doc, 3, 1, "Пара", header);
+    TableFile::writeText(doc, 3, 1, Lang::tr("Пара"), header);
     for (int day = 1; day <= book.days; ++day) TableFile::writeText(doc, 3, day + 1, scheduleDayTitle(day, book.saturdays), header);
     doc.setRowHeight(3, 24);
 
@@ -132,7 +134,7 @@ bool writeSchedule(QXlsx::Document &doc, const ScheduleXlsx::Sheet &sheet, const
         const int lastRow = row + static_cast<int>(most) - 1;
 
         QXlsx::RichString time;
-        time.addFragment(QString("%1 пара").arg(bell.pairNumber) + kNewLine, textFormat(ExportStyle::Ink, 12, true));
+        time.addFragment(Lang::tr("%1 пара").arg(bell.pairNumber) + kNewLine, textFormat(ExportStyle::Ink, 12, true));
         time.addFragment(bell.startTime + " - " + bell.endTime, textFormat(ExportStyle::Muted, 9));
         page->writeString(row, 1, time, timeFormat);
         merge(doc, row, lastRow, 1, timeFormat);
@@ -178,7 +180,7 @@ QString sheetName(QString name, QStringList &used) {
         if (ch < QChar(' ') || QString("\\/:*?[]'").contains(ch)) ch = QChar('_');
     }
     name = name.trimmed();
-    if (name.isEmpty()) name = "Розклад";
+    if (name.isEmpty()) name = Lang::tr("Розклад");
     QString result = name.left(31);
     for (int copy = 2; used.contains(result.toLower()); ++copy) {
         const QString suffix = QString(" (%1)").arg(copy);
@@ -192,7 +194,10 @@ QString sheetName(QString name, QStringList &used) {
 bool ScheduleXlsx::save(const Book &book, const QString &path, QString &error) {
     QXlsx::Document doc;
     const QString defaultSheet = doc.sheetNames().value(0);
-    QStringList used = {kDataSheet.toLower(), defaultSheet.toLower()};
+    const QString dataSheet = Lang::tr(kDataSheet);
+    // Імпорт шукає аркуш обома мовами, тому група з такою назвою не має зайняти жодної.
+    QStringList used = {defaultSheet.toLower()};
+    for (const QString &name : Lang::everywhere(kDataSheet)) used << name.toLower();
     QList<TableFile::SheetLayout> layouts;
     QString first;
     for (const auto &sheet : book.sheets) {
@@ -207,10 +212,10 @@ bool ScheduleXlsx::save(const Book &book, const QString &path, QString &error) {
         layouts << layout;
     }
 
-    doc.addSheet(kDataSheet);
+    doc.addSheet(dataSheet);
     TableFile::writeRows(doc, book.data);
     layouts << TableFile::listLayout(book.data);
     doc.deleteSheet(defaultSheet);
-    doc.selectSheet(first.isEmpty() ? kDataSheet : first);
+    doc.selectSheet(first.isEmpty() ? dataSheet : first);
     return TableFile::saveDocument(doc, path, error, layouts);
 }

@@ -1,4 +1,5 @@
 #include "studycalendar.h"
+#include "language.h"
 #include "scheduleanalysis.h"
 #include "weekcycle.h"
 #include <QHash>
@@ -12,11 +13,11 @@ QString lessonGroupsLabel(const ScheduleRecord &lesson) {
 }
 
 QString changeText(const LessonChange &change, const QString &plannedRoom) {
-    if (change.isCancelled()) return "скасовано";
-    if (!change.isMoved()) return QString("в ауд. %1 замість %2").arg(change.roomNumber, plannedRoom);
-    return "перенесено на " + (change.newDate == change.date ? QString() : change.newDate.toString(kDateFormat) + ", ")
-           + QString("%1 %2").arg(change.newPair).arg(change.newDate == change.date ? "пару" : "пара")
-           + (change.classroomId > 0 ? ", ауд. " + change.roomNumber : QString());
+    if (change.isCancelled()) return Lang::tr("скасовано");
+    if (!change.isMoved()) return Lang::tr("в ауд. %1 замість %2").arg(change.roomNumber, plannedRoom);
+    return Lang::tr("перенесено на ") + (change.newDate == change.date ? QString() : change.newDate.toString(kDateFormat) + ", ")
+           + (change.newDate == change.date ? Lang::tr("%1 пару") : Lang::tr("%1 пара", "у реченні")).arg(change.newPair)
+           + (change.classroomId > 0 ? Lang::tr(", ауд. ") + change.roomNumber : QString());
 }
 
 StudyCalendar::StudyCalendar(const QDate &semesterStart, const SaturdayPeriod &saturdays, const QList<ScheduleRecord> &schedule,
@@ -104,16 +105,16 @@ QList<DatedLesson> StudyCalendar::lessonsOn(const QDate &date) const {
 }
 
 QString StudyCalendar::closedReason(const QDate &date) const {
-    if (date < m_start) return "Семестр починається " + m_start.toString(kDateFormat) + ".";
+    if (date < m_start) return Lang::tr("Семестр починається ") + m_start.toString(kDateFormat) + ".";
     if (m_breaks.includes(date)) return m_breaks.reason(date);
-    return date.dayOfWeek() == Qt::Sunday ? QString("Це неділя.") : QString();
+    return date.dayOfWeek() == Qt::Sunday ? Lang::tr("Це неділя.") : QString();
 }
 
 QString StudyCalendar::emptyReason(const QDate &date) const {
     const QString closed = closedReason(date);
     if (!closed.isEmpty()) return closed;
-    if (date.dayOfWeek() == Qt::Saturday && !m_saturdays.includes(date)) return "Ця субота не навчальна: період субот " + m_saturdays.text() + ".";
-    return "Цього дня пар немає.";
+    if (date.dayOfWeek() == Qt::Saturday && !m_saturdays.includes(date)) return Lang::tr("Ця субота не навчальна: період субот ") + m_saturdays.text() + ".";
+    return Lang::tr("Цього дня пар немає.");
 }
 
 QDate StudyCalendar::nextDate(const ScheduleRecord &lesson, const QDate &from) const {
@@ -167,19 +168,19 @@ QString StudyCalendar::clash(const DatedLesson &lesson, bool withRoom) const {
         const auto &a = lesson.record;
         const auto &b = other.record;
         if (b.pairNumber != a.pairNumber || other.isSameLesson(lesson)) continue;
-        if (other.teacherId() == lesson.teacherId()) return QString("%1 у цей час веде іншу пару: %2").arg(lesson.teacherName(), lessonGroupsLabel(b));
+        if (other.teacherId() == lesson.teacherId()) return Lang::tr("%1 у цей час веде іншу пару: %2").arg(lesson.teacherName(), lessonGroupsLabel(b));
         if (lesson.groupIds.intersects(other.groupIds) && ScheduleAnalyzer::subgroupsOverlap(a, b))
-            return QString("%1 у цей час має іншу пару: «%2»").arg(lesson.groupIds.size() > 1 ? "Група потоку" : lessonGroupsLabel(a), b.subjectName);
-        if (withRoom && b.classroomId == a.classroomId) return QString("Аудиторія %1 у цей час зайнята: %2").arg(b.roomNumber, lessonGroupsLabel(b));
+            return Lang::tr("%1 у цей час має іншу пару: «%2»").arg(lesson.groupIds.size() > 1 ? Lang::tr("Група потоку") : lessonGroupsLabel(a), b.subjectName);
+        if (withRoom && b.classroomId == a.classroomId) return Lang::tr("Аудиторія %1 у цей час зайнята: %2").arg(b.roomNumber, lessonGroupsLabel(b));
     }
     return QString();
 }
 
 QString StudyCalendar::problem(const LessonChange &change) const {
-    if (scheduledLessons(change).isEmpty()) return "Такої пари в розкладі вже немає";
+    if (scheduledLessons(change).isEmpty()) return Lang::tr("Такої пари в розкладі вже немає");
     if (change.isCancelled()) return QString();
     const QString closed = closedReason(change.newDate);
-    if (!closed.isEmpty()) return (change.newDate == change.date ? QString() : "Дата " + change.newDate.toString(kDateFormat) + " не підходить. ") + closed.chopped(1);
+    if (!closed.isEmpty()) return (change.newDate == change.date ? QString() : Lang::tr("Дата ") + change.newDate.toString(kDateFormat) + Lang::tr(" не підходить. ")) + closed.chopped(1);
     for (const auto &lesson : heldLessons(change)) {
         const QString reason = clash(lesson);
         if (!reason.isEmpty()) return reason;
@@ -200,16 +201,16 @@ QString StudyCalendar::problem(const Substitution &substitution) const {
     if (held.isEmpty()) {
         for (const auto &c : m_changes) {
             if (c.date != substitution.date || c.pairNumber != substitution.pairNumber || c.teacherId != substitution.teacherId) continue;
-            if (c.isCancelled() && !scheduledLessons(c).isEmpty()) return "Цю пару скасовано";
+            if (c.isCancelled() && !scheduledLessons(c).isEmpty()) return Lang::tr("Цю пару скасовано");
             const QString reason = problem(c);
             if (!reason.isEmpty()) return reason;
         }
-        return m_breaks.includes(substitution.date) ? m_breaks.reason(substitution.date).chopped(1) : QString("Такої пари в розкладі вже немає");
+        return m_breaks.includes(substitution.date) ? m_breaks.reason(substitution.date).chopped(1) : Lang::tr("Такої пари в розкладі вже немає");
     }
     for (const auto &lesson : held) {
         for (const auto &other : lessonsOn(lesson.date)) {
             if (other.record.pairNumber != lesson.record.pairNumber || other.isSameLesson(lesson) || other.teacherId() != substitution.substituteId) continue;
-            return substitution.substituteName + (other.substituteId > 0 ? " у цей час замінює ще й на парі: " : " у цей час веде свою пару: ")
+            return substitution.substituteName + (other.substituteId > 0 ? Lang::tr(" у цей час замінює ще й на парі: ") : Lang::tr(" у цей час веде свою пару: "))
                    + lessonGroups(other.record);
         }
     }
@@ -219,14 +220,14 @@ QString StudyCalendar::problem(const Substitution &substitution) const {
 QString StudyCalendar::busyReason(int teacherId, const QDate &date, int pair) const {
     for (const auto &lesson : lessonsOn(date)) {
         if (lesson.record.pairNumber != pair) continue;
-        if (lesson.substituteId > 0 && lesson.substituteId == teacherId) return "уже замінює: " + lesson.record.teacherName;
+        if (lesson.substituteId > 0 && lesson.substituteId == teacherId) return Lang::tr("уже замінює: ") + lesson.record.teacherName;
         if (lesson.record.teacherId != teacherId) continue;
         // Якщо пару викладача проведе інший, його самого цього дня, найпевніше, немає.
-        return lesson.substituteId > 0 ? QString("на цей час має заміну") : "веде пару: " + lessonGroups(lesson.record);
+        return lesson.substituteId > 0 ? Lang::tr("на цей час має заміну") : Lang::tr("веде пару: ") + lessonGroups(lesson.record);
     }
     // База не дозволяє двох замін водночас, навіть якщо перша вже розійшлася з розкладом.
     for (const auto &s : m_substitutions) {
-        if (s.date == date && s.pairNumber == pair && s.substituteId == teacherId) return "уже замінює: " + s.teacherName;
+        if (s.date == date && s.pairNumber == pair && s.substituteId == teacherId) return Lang::tr("уже замінює: ") + s.teacherName;
     }
     return QString();
 }
@@ -236,7 +237,7 @@ QString StudyCalendar::busyReason(int teacherId, const DatedLesson &lesson) cons
     if (!reason.isEmpty() || !lesson.isMoved()) return reason;
     // Заміну перенесеної пари записано за її місцем у розкладі.
     for (const auto &s : m_substitutions) {
-        if (s.date == lesson.plannedDate() && s.pairNumber == lesson.plannedPair() && s.substituteId == teacherId) return "уже замінює: " + s.teacherName;
+        if (s.date == lesson.plannedDate() && s.pairNumber == lesson.plannedPair() && s.substituteId == teacherId) return Lang::tr("уже замінює: ") + s.teacherName;
     }
     return QString();
 }
@@ -266,17 +267,17 @@ QList<ShownLesson> StudyCalendar::shownOn(const QDate &date, Entity entity, int 
         if (!concerns(lesson)) continue;
         QStringList notes, details;
         if (lesson.substituteId > 0) {
-            notes << "заміна";
-            details << "заміна, за розкладом " + lesson.record.teacherName;
+            notes << Lang::tr("заміна");
+            details << Lang::tr("заміна, за розкладом ") + lesson.record.teacherName;
         }
         if (lesson.isMoved()) {
-            notes << "перенесено";
-            details << "перенесено з " + (lesson.plannedDate() == date ? QString() : lesson.plannedDate().toString("dd.MM") + ", ")
-                           + QString("%1 %2").arg(lesson.plannedPair()).arg(lesson.plannedDate() == date ? "пари" : "пара");
+            notes << Lang::tr("перенесено");
+            details << Lang::tr("перенесено з ") + (lesson.plannedDate() == date ? QString() : lesson.plannedDate().toString("dd.MM") + ", ")
+                           + (lesson.plannedDate() == date ? Lang::tr("%1 пари") : Lang::tr("%1 пара", "у реченні")).arg(lesson.plannedPair());
         }
         if (lesson.hasOtherRoom()) {
-            notes << "інша ауд.";
-            details << "за розкладом ауд. " + lesson.plannedRoom;
+            notes << Lang::tr("інша ауд.");
+            details << Lang::tr("за розкладом ауд. ") + lesson.plannedRoom;
         }
         auto item = shown(lesson, notes, details, false);
         item.record.teacherId = lesson.teacherId();
@@ -295,15 +296,15 @@ QList<ShownLesson> StudyCalendar::shownOn(const QDate &date, Entity entity, int 
         if (here && concerns(actual)) continue;
         QString note, details;
         if (!isHeld || actual.isMoved()) {
-            note = isHeld ? "перенесено" : "скасовано";
+            note = isHeld ? Lang::tr("перенесено") : Lang::tr("скасовано");
             details = changeText(actual.change, planned.plannedRoom);
-            if (isHeld && entity == Entity::Teacher && !concerns(actual)) details += "; веде " + actual.teacherName();
+            if (isHeld && entity == Entity::Teacher && !concerns(actual)) details += Lang::tr("; веде ") + actual.teacherName();
         } else if (entity == Entity::Teacher) {
-            note = "заміна";
-            details = "цього дня веде " + actual.teacherName();
+            note = Lang::tr("заміна");
+            details = Lang::tr("цього дня веде ") + actual.teacherName();
         } else {
-            note = "інша ауд.";
-            details = "цього дня в ауд. " + actual.record.roomNumber;
+            note = Lang::tr("інша ауд.");
+            details = Lang::tr("цього дня в ауд. ") + actual.record.roomNumber;
         }
         auto item = shown(actual, {note}, {details}, true);
         item.record.dayOfWeek = planned.record.dayOfWeek;

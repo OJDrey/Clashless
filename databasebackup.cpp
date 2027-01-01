@@ -1,4 +1,5 @@
 #include "databasemanager.h"
+#include "language.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QPair>
@@ -17,11 +18,11 @@ QString freePath(const QString &base)
 
 bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {
     if (QFileInfo(path).canonicalFilePath() == QFileInfo(m_dbPath).canonicalFilePath() && QFileInfo::exists(path)) {
-        outErrorMessage = "Не можна зберегти копію поверх робочої бази.";
+        outErrorMessage = Lang::tr("Не можна зберегти копію поверх робочої бази.");
         return false;
     }
     if (QFileInfo::exists(path) && !QFileInfo(path).isWritable()) {
-        outErrorMessage = "Файл захищено від запису: " + path;
+        outErrorMessage = Lang::tr("Файл захищено від запису: ") + path;
         return false;
     }
 
@@ -38,7 +39,7 @@ bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {
 
     if (!created) {
         QFile::remove(tempPath);
-        outErrorMessage = "Не вдалося створити копію: " + vacuumError;
+        outErrorMessage = Lang::tr("Не вдалося створити копію: ") + vacuumError;
         return false;
     }
 
@@ -51,7 +52,7 @@ bool DatabaseManager::backupTo(const QString &path, QString &outErrorMessage) {
     } else {
         if (QFile::exists(previousPath)) QFile::rename(previousPath, path);
         QFile::remove(tempPath);
-        outErrorMessage = "Не вдалося записати файл копії: " + path;
+        outErrorMessage = Lang::tr("Не вдалося записати файл копії: ") + path;
         return false;
     }
     return true;
@@ -98,11 +99,11 @@ bool DatabaseManager::isValidBackup(const QString &path) {
 bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage, QString *outPreviousPath) {
     if (outPreviousPath) outPreviousPath->clear();
     if (!QFileInfo::exists(path)) {
-        outErrorMessage = "Файл копії не знайдено.";
+        outErrorMessage = Lang::tr("Файл копії не знайдено.");
         return false;
     }
     if (QFileInfo(path).canonicalFilePath() == QFileInfo(m_dbPath).canonicalFilePath()) {
-        outErrorMessage = "Оберіть файл, відмінний від поточної бази.";
+        outErrorMessage = Lang::tr("Оберіть файл, відмінний від поточної бази.");
         return false;
     }
 
@@ -114,7 +115,7 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage,
     // Копію готуємо поруч, доки робоча база ще ціла й відкрита.
     if (!QFile::copy(path, incomingPath)) {
         QFile::remove(incomingPath);
-        outErrorMessage = "Не вдалося скопіювати файл копії. Поточну базу не змінено.";
+        outErrorMessage = Lang::tr("Не вдалося скопіювати файл копії. Поточну базу не змінено.");
         return false;
     }
     QFile::setPermissions(incomingPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
@@ -126,7 +127,7 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage,
     if (QFileInfo::exists(journalPath)) {
         if (!QFile::copy(journalPath, incomingJournal)) {
             QFile::remove(incomingPath);
-            outErrorMessage = "Не вдалося скопіювати журнал копії. Поточну базу не змінено.";
+            outErrorMessage = Lang::tr("Не вдалося скопіювати журнал копії. Поточну базу не змінено.");
             return false;
         }
         QFile::setPermissions(incomingJournal, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
@@ -137,7 +138,7 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage,
     QFile::remove(incomingJournal);
     if (!valid) {
         QFile::remove(incomingPath);
-        outErrorMessage = "Файл не є коректною копією бази Clashless.";
+        outErrorMessage = Lang::tr("Файл не є коректною копією бази Clashless.");
         return false;
     }
 
@@ -148,8 +149,8 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage,
     if (hadCurrent && !QFile::rename(currentPath, previousPath)) {
         QFile::remove(incomingPath);
         outErrorMessage = connectToDatabase(currentPath)
-                              ? "Не вдалося замінити файл бази даних. Поточну базу не змінено."
-                              : "Не вдалося замінити файл бази даних і знову відкрити поточну базу.";
+                              ? Lang::tr("Не вдалося замінити файл бази даних. Поточну базу не змінено.")
+                              : Lang::tr("Не вдалося замінити файл бази даних і знову відкрити поточну базу.");
         return false;
     }
 
@@ -167,11 +168,11 @@ bool DatabaseManager::restoreFrom(const QString &path, QString &outErrorMessage,
     QFile::remove(incomingPath);
     QFile::remove(currentPath);
     if (!hadCurrent) {
-        outErrorMessage = "Не вдалося відкрити базу з копії, а файла поточної бази немає: " + currentPath;
+        outErrorMessage = Lang::tr("Не вдалося відкрити базу з копії, а файла поточної бази немає: ") + currentPath;
     } else if (QFile::rename(previousPath, currentPath) && connectToDatabase(currentPath)) {
-        outErrorMessage = "Не вдалося відкрити базу з копії. Повернуто попередню базу.";
+        outErrorMessage = Lang::tr("Не вдалося відкрити базу з копії. Повернуто попередню базу.");
     } else {
-        outErrorMessage = "Не вдалося відновити базу. Попередні дані збережено у файлі: "
+        outErrorMessage = Lang::tr("Не вдалося відновити базу. Попередні дані збережено у файлі: ")
                           + (QFileInfo::exists(previousPath) ? previousPath : currentPath);
     }
     return false;

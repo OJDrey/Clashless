@@ -47,7 +47,10 @@ checkRunning:
   StrCmp $1 5 programRunning programClosed
 programRunning:
   System::Call 'kernel32::CloseHandle(p r0)'
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \"Закрийте всі вікна Clashless і натисніть «Повторити».\" /SD IDCANCEL IDRETRY checkRunning
+  StrCpy $2 \"Close all Clashless windows and click Retry.\"
+  StrCmp $LANGUAGE 1058 0 +2
+  StrCpy $2 \"Закрийте всі вікна Clashless і натисніть «Повторити».\"
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION $2 /SD IDCANCEL IDRETRY checkRunning
   Abort
 programClosed:
 " NSIS_TEXT "${NSIS_TEXT}")

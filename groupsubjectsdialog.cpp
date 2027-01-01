@@ -1,4 +1,5 @@
 #include "groupsubjectsdialog.h"
+#include "language.h"
 #include "curriculum.h"
 #include "messages.h"
 #include "theme.h"
@@ -9,7 +10,7 @@
 #include <algorithm>
 
 GroupSubjectsDialog::GroupSubjectsDialog(int groupId, QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Предмети груп");
+    setWindowTitle(Lang::tr("Предмети груп"));
     resize(600, 560);
 
     auto &db = DatabaseManager::instance();
@@ -25,8 +26,8 @@ GroupSubjectsDialog::GroupSubjectsDialog(int groupId, QWidget *parent) : QDialog
     const int cycle = Curriculum::weekCycle(records);
     for (const auto &r : records) m_placed[r.groupId][r.subjectId] += Curriculum::lessonsPerFourWeeks(r.weekType, cycle);
 
-    auto *hint = new QLabel("Позначте предмети, які має вивчати група. Коли ви додаєте їй пару, вони стоять у списку першими, "
-                            "а навчальний план показує, яких із них у ньому ще немає.", this);
+    auto *hint = new QLabel(Lang::tr("Позначте предмети, які має вивчати група. Коли ви додаєте їй пару, вони стоять у списку першими, "
+                            "а навчальний план показує, яких із них у ньому ще немає."), this);
     hint->setWordWrap(true);
     ThemeManager::setRole(hint, "secondary");
 
@@ -34,12 +35,12 @@ GroupSubjectsDialog::GroupSubjectsDialog(int groupId, QWidget *parent) : QDialog
     for (const auto &g : groups) m_groupCombo->addItem(g.name, g.id);
     m_groupCombo->setCurrentIndex(qMax(0, m_groupCombo->findData(groupId)));
     auto *groupLayout = new QHBoxLayout();
-    groupLayout->addWidget(new QLabel("Група:", this));
+    groupLayout->addWidget(new QLabel(Lang::tr("Група:"), this));
     groupLayout->addWidget(m_groupCombo);
     groupLayout->addStretch(1);
 
     m_table = new QTableWidget(0, 3, this);
-    m_table->setHorizontalHeaderLabels({"Предмет", "Пар на тиждень у плані", "У розкладі"});
+    m_table->setHorizontalHeaderLabels({Lang::tr("Предмет"), Lang::tr("Пар на тиждень у плані"), Lang::tr("У розкладі")});
     m_table->verticalHeader()->hide();
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -49,11 +50,11 @@ GroupSubjectsDialog::GroupSubjectsDialog(int groupId, QWidget *parent) : QDialog
 
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setWordWrap(true);
-    m_saveBtn = new QPushButton("Зберегти", this);
+    m_saveBtn = new QPushButton(Lang::tr("Зберегти"), this);
     m_saveBtn->setDefault(true);
     m_saveBtn->setEnabled(!groups.isEmpty() && !m_subjects.isEmpty());
     ThemeManager::setRole(m_saveBtn, "primary");
-    auto *cancelBtn = new QPushButton("Скасувати", this);
+    auto *cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
     auto *bottomLayout = new QHBoxLayout();
     bottomLayout->addWidget(m_summaryLabel, 1);
     bottomLayout->addWidget(m_saveBtn);
@@ -89,7 +90,7 @@ bool GroupSubjectsDialog::showFor(int groupId, QWidget *parent) {
     GroupSubjectsDialog dlg(groupId, parent);
     const QString error = DatabaseManager::instance().readError();
     if (error.isEmpty()) return dlg.exec() == QDialog::Accepted;
-    Messages::critical(parent, "Помилка", Messages::readFailure(error));
+    Messages::critical(parent, Lang::tr("Помилка"), Messages::readFailure(error));
     return false;
 }
 
@@ -112,7 +113,7 @@ void GroupSubjectsDialog::showGroup() {
         for (int c = 0; c < cells.size(); ++c) {
             auto *item = new QTableWidgetItem(cells[c]);
             if (c > 0) item->setTextAlignment(Qt::AlignCenter);
-            if (inPlan) item->setToolTip("Предмет є в навчальному плані групи. Щоб прибрати його, видаліть рядок плану.");
+            if (inPlan) item->setToolTip(Lang::tr("Предмет є в навчальному плані групи. Щоб прибрати його, видаліть рядок плану."));
             m_table->setItem(row, c, item);
         }
         auto *item = m_table->item(row, 0);
@@ -126,15 +127,15 @@ void GroupSubjectsDialog::showGroup() {
 
 void GroupSubjectsDialog::updateSummary() {
     if (!m_saveBtn->isEnabled()) {
-        m_summaryLabel->setText("Спершу додайте групи та предмети в меню «Керування даними».");
+        m_summaryLabel->setText(Lang::tr("Спершу додайте групи та предмети в меню «Керування даними»."));
         return;
     }
     const auto planned = m_planned.value(currentGroup());
     const auto marked = m_marked.value(currentGroup());
     const int missing = static_cast<int>(std::count_if(marked.cbegin(), marked.cend(), [&planned](int id) { return !planned.contains(id); }));
     const int total = static_cast<int>(planned.size()) + missing;
-    m_summaryLabel->setText(total == 0 ? QString("Предмети групи не вказано")
-                                       : QString("Предметів групи: %1. Ще немає в плані: %2").arg(total).arg(missing));
+    m_summaryLabel->setText(total == 0 ? Lang::tr("Предмети групи не вказано")
+                                       : Lang::tr("Предметів групи: %1. Ще немає в плані: %2").arg(total).arg(missing));
 }
 
 void GroupSubjectsDialog::onSaveClicked() {
@@ -147,7 +148,7 @@ void GroupSubjectsDialog::onSaveClicked() {
         return;
     }
     QString error;
-    const UndoStep step("зміна предметів груп");
+    const UndoStep step(Lang::tr("зміна предметів груп"));
     if (DatabaseManager::instance().saveGroupSubjects(changed, error)) accept();
-    else Messages::critical(this, "Помилка", error);
+    else Messages::critical(this, Lang::tr("Помилка"), error);
 }

@@ -2,6 +2,7 @@
 #define SCHEDULEFILTER_H
 
 #include <QString>
+#include "language.h"
 #include <QStringList>
 #include "databasemanager.h"
 
@@ -17,19 +18,18 @@ inline Entity entityOf(ViewMode mode) {
 
 inline QString viewModeTitle(ViewMode mode) {
     switch (mode) {
-    case ViewMode::Teacher: return "Розклад викладача";
-    case ViewMode::Classroom: return "Розклад аудиторії";
-    default: return "Розклад групи";
+    case ViewMode::Teacher: return Lang::tr("Розклад викладача");
+    case ViewMode::Classroom: return Lang::tr("Розклад аудиторії");
+    default: return Lang::tr("Розклад групи");
     }
 }
 
-inline const QStringList &scheduleDayNames() {
-    static const QStringList names = {"Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота"};
-    return names;
+inline QStringList scheduleDayNames() {
+    return {Lang::tr("Понеділок"), Lang::tr("Вівторок"), Lang::tr("Середа"), Lang::tr("Четвер"), Lang::tr("П'ятниця"), Lang::tr("Субота")};
 }
 
 inline QString dateDayName(const QDate &date) {
-    return date.dayOfWeek() == Qt::Sunday ? QString("Неділя") : scheduleDayNames().value(date.dayOfWeek() - 1);
+    return date.dayOfWeek() == Qt::Sunday ? Lang::tr("Неділя") : scheduleDayNames().value(date.dayOfWeek() - 1);
 }
 
 // Заголовок дня для друку й Excel; біля суботи стоять дати, коли вона навчальна.
@@ -72,24 +72,24 @@ struct ScheduleFilter {
 
 inline QString recordTitle(const ScheduleRecord &r) {
     QStringList tags;
-    if (r.weekType > 0) tags << QString("%1 тижд").arg(r.weekType);
-    if (r.subgroup > 0) tags << QString("%1 підгр").arg(r.subgroup);
+    if (r.weekType > 0) tags << Lang::tr("%1 тижд").arg(r.weekType);
+    if (r.subgroup > 0) tags << Lang::tr("%1 підгр").arg(r.subgroup);
     return (tags.isEmpty() ? QString() : "[" + tags.join(", ") + "] ") + r.subjectName;
 }
 
 // Пара одним рядком для назви дії: «Бази даних, КІ-106, вівторок, 2 пара».
 inline QString lessonSummary(const ScheduleRecord &r) {
-    return QString("%1, %2, %3, %4 пара").arg(r.subjectName, groupLabel(lessonGroups(r), r.subgroup),
-                                              scheduleDayNames().value(r.dayOfWeek - 1).toLower(), QString::number(r.pairNumber));
+    return Lang::tr("%1, %2, %3, %4 пара").arg(r.subjectName, groupLabel(lessonGroups(r), r.subgroup),
+                                              Lang::dayInSentence(scheduleDayNames().value(r.dayOfWeek - 1)), QString::number(r.pairNumber));
 }
 
 inline QString recordDetails(const ScheduleRecord &r, ViewMode mode) {
-    const QString groups = (isStream(r) ? "Потік: " : "Група: ") + lessonGroups(r);
+    const QString groups = (isStream(r) ? Lang::tr("Потік: ") : Lang::tr("Група: ")) + lessonGroups(r);
     const QString note = r.noteDetails.isEmpty() ? QString() : " | " + r.noteDetails;
     switch (mode) {
-    case ViewMode::Teacher: return groups + " | Ауд: " + r.roomNumber + note;
-    case ViewMode::Classroom: return groups + " | Викл: " + r.teacherName + note;
-    default: return QString("Викл: %1 | Ауд: %2").arg(r.teacherName, r.roomNumber) + (isStream(r) ? " | " + groups : QString()) + note;
+    case ViewMode::Teacher: return groups + Lang::tr(" | Ауд: ") + r.roomNumber + note;
+    case ViewMode::Classroom: return groups + Lang::tr(" | Викл: ") + r.teacherName + note;
+    default: return Lang::tr("Викл: %1 | Ауд: %2").arg(r.teacherName, r.roomNumber) + (isStream(r) ? " | " + groups : QString()) + note;
     }
 }
 
@@ -97,9 +97,9 @@ inline QString recordDetails(const ScheduleRecord &r, ViewMode mode) {
 inline QString weekTag(int weekType) {
     switch (weekType) {
     case 0: return QString();
-    case 1: return "чис.";
-    case 2: return "знам.";
-    default: return QString("%1 тиж.").arg(weekType);
+    case 1: return Lang::tr("чис.");
+    case 2: return Lang::tr("знам.");
+    default: return Lang::tr("%1 тиж.").arg(weekType);
     }
 }
 
@@ -108,17 +108,17 @@ inline QString cardTag(const ScheduleRecord &r) {
     QStringList tags;
     if (!r.note.isEmpty()) tags << r.note;
     if (r.weekType > 0) tags << weekTag(r.weekType);
-    if (r.subgroup > 0) tags << QString("%1 підгр.").arg(r.subgroup);
+    if (r.subgroup > 0) tags << Lang::tr("%1 підгр.").arg(r.subgroup);
     return tags.join(QString(" ") + QChar(0x00B7) + " ");
 }
 
 // Хто й де: два рядки картки заняття під назвою предмета.
 inline QStringList recordPlace(const ScheduleRecord &r, ViewMode mode) {
-    const QString room = "ауд. " + r.roomNumber;
+    const QString room = Lang::tr("ауд. ") + r.roomNumber;
     switch (mode) {
     case ViewMode::Teacher: return {lessonGroups(r), room};
     case ViewMode::Classroom: return {lessonGroups(r), r.teacherName};
-    default: return {r.teacherName, isStream(r) ? room + " " + QChar(0x00B7) + " потік" : room};
+    default: return {r.teacherName, isStream(r) ? room + " " + QChar(0x00B7) + Lang::tr(" потік") : room};
     }
 }
 

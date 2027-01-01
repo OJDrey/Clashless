@@ -2,6 +2,7 @@
 #define THEMEPALETTE_H
 
 #include <QColor>
+#include "language.h"
 #include <QList>
 #include <QPalette>
 #include <QString>
@@ -29,39 +30,38 @@ struct ThemeInfo {
 
 namespace ThemePalette {
 
-inline const QList<ThemeInfo> &all() {
+inline QList<ThemeInfo> all() {
     using C = ThemeCategory;
-    static const QList<ThemeInfo> themes = {
+    return {
         //                                              вікно     таблиці   кнопки    текст     підказки  акцент    на акценті
-        {Theme::Light,        C::Light, "Світла",      {0xF0F0F0, 0xFFFFFF, 0xF0F0F0, 0x000000, 0x808080, 0x1976D2, 0xFFFFFF}},
-        {Theme::Paper,        C::Light, "Папір",       {0xF3EEE4, 0xFDFBF7, 0xEAE3D6, 0x1F1B16, 0x6F665A, 0xA8431F, 0xFFFFFF}},
-        {Theme::Notebook,     C::Light, "Зошит",       {0xEEF2F8, 0xFFFFFF, 0xE1E8F2, 0x14213D, 0x5B6880, 0x1F3F8F, 0xFFFFFF}},
-        {Theme::Sage,         C::Light, "Шавлія",      {0xEDF1EA, 0xFBFCF9, 0xDFE6DA, 0x1B231A, 0x5E6B5B, 0x3F6B3A, 0xFFFFFF}},
+        {Theme::Light,        C::Light, Lang::tr("Світла"),      {0xF0F0F0, 0xFFFFFF, 0xF0F0F0, 0x000000, 0x808080, 0x1976D2, 0xFFFFFF}},
+        {Theme::Paper,        C::Light, Lang::tr("Папір"),       {0xF3EEE4, 0xFDFBF7, 0xEAE3D6, 0x1F1B16, 0x6F665A, 0xA8431F, 0xFFFFFF}},
+        {Theme::Notebook,     C::Light, Lang::tr("Зошит"),       {0xEEF2F8, 0xFFFFFF, 0xE1E8F2, 0x14213D, 0x5B6880, 0x1F3F8F, 0xFFFFFF}},
+        {Theme::Sage,         C::Light, Lang::tr("Шавлія"),      {0xEDF1EA, 0xFBFCF9, 0xDFE6DA, 0x1B231A, 0x5E6B5B, 0x3F6B3A, 0xFFFFFF}},
 
-        {Theme::Dark,         C::Dark,  "Темна",       {0x2D2D30, 0x1E1E1E, 0x37373A, 0xEBEBEB, 0x808080, 0x1976D2, 0xFFFFFF}},
-        {Theme::Graphite,     C::Dark,  "Графіт",      {0x19191B, 0x141415, 0x2A2A2D, 0xEDEDED, 0x8E8E94, 0xD6D6DA, 0x171717}},
-        {Theme::Night,        C::Dark,  "Ніч",         {0x11141C, 0x0B0D14, 0x1E2331, 0xEEF0F5, 0x8A92A6, 0x4FB3C8, 0x07141A}},
-        {Theme::Coffee,       C::Dark,  "Кава",        {0x211C18, 0x181411, 0x332B25, 0xEFE9DE, 0x9C9285, 0xE0A458, 0x1F1509}},
+        {Theme::Dark,         C::Dark,  Lang::tr("Темна"),       {0x2D2D30, 0x1E1E1E, 0x37373A, 0xEBEBEB, 0x808080, 0x1976D2, 0xFFFFFF}},
+        {Theme::Graphite,     C::Dark,  Lang::tr("Графіт"),      {0x19191B, 0x141415, 0x2A2A2D, 0xEDEDED, 0x8E8E94, 0xD6D6DA, 0x171717}},
+        {Theme::Night,        C::Dark,  Lang::tr("Ніч"),         {0x11141C, 0x0B0D14, 0x1E2331, 0xEEF0F5, 0x8A92A6, 0x4FB3C8, 0x07141A}},
+        {Theme::Coffee,       C::Dark,  Lang::tr("Кава"),        {0x211C18, 0x181411, 0x332B25, 0xEFE9DE, 0x9C9285, 0xE0A458, 0x1F1509}},
 
-        {Theme::Chalkboard,   C::Other, "Шкільна дошка", {0x23463A, 0x1B382E, 0x2F5A4B, 0xF1F4EC, 0xA9BDB0, 0xF2D479, 0x1D2A1F}},
-        {Theme::Blueprint,    C::Other, "Креслення",   {0x1B3F73, 0x153462, 0x27508C, 0xEAF2FF, 0xA3BAD9, 0xBFE0FF, 0x0E2747}},
-        {Theme::Sepia,        C::Other, "Сепія",       {0xE3D2B0, 0xF0E3C8, 0xD6C29B, 0x3A2A17, 0x6F5A3C, 0x7A3E12, 0xFFF6E3}},
-        {Theme::HighContrast, C::Other, "Контрастна",  {0x000000, 0x000000, 0x1A1A1A, 0xFFFFFF, 0xC8C8C8, 0xFFE500, 0x000000}},
-        {Theme::System,       C::Other, "Системна",    {}},
+        {Theme::Chalkboard,   C::Other, Lang::tr("Шкільна дошка"), {0x23463A, 0x1B382E, 0x2F5A4B, 0xF1F4EC, 0xA9BDB0, 0xF2D479, 0x1D2A1F}},
+        {Theme::Blueprint,    C::Other, Lang::tr("Креслення"),   {0x1B3F73, 0x153462, 0x27508C, 0xEAF2FF, 0xA3BAD9, 0xBFE0FF, 0x0E2747}},
+        {Theme::Sepia,        C::Other, Lang::tr("Сепія"),       {0xE3D2B0, 0xF0E3C8, 0xD6C29B, 0x3A2A17, 0x6F5A3C, 0x7A3E12, 0xFFF6E3}},
+        {Theme::HighContrast, C::Other, Lang::tr("Контрастна"),  {0x000000, 0x000000, 0x1A1A1A, 0xFFFFFF, 0xC8C8C8, 0xFFE500, 0x000000}},
+        {Theme::System,       C::Other, Lang::tr("Системна"),    {}},
     };
-    return themes;
 }
 
 inline QString categoryName(ThemeCategory category) {
     switch (category) {
-    case ThemeCategory::Light: return "Світлі";
-    case ThemeCategory::Dark: return "Темні";
-    default: return "Інші";
+    case ThemeCategory::Light: return Lang::tr("Світлі");
+    case ThemeCategory::Dark: return Lang::tr("Темні");
+    default: return Lang::tr("Інші");
     }
 }
 
 // Невідомий номер (наприклад, з новішої версії) означає системну тему.
-inline const ThemeInfo &info(int id) {
+inline ThemeInfo info(int id) {
     for (const auto &theme : all())
         if (static_cast<int>(theme.id) == id) return theme;
     return info(static_cast<int>(Theme::System));

@@ -2,6 +2,7 @@
 #define FILEDIALOGS_H
 
 #include <QDir>
+#include "language.h"
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -58,7 +59,7 @@ inline QString saveFileAs(QWidget *parent, const QString &title, const QString &
     const QString path = withChosenSuffix(picked, name, filters, chosen);
     // Про заміну файлу з цією назвою вікно не питало: назву щойно змінила програма.
     if (path != picked && QFileInfo::exists(path)
-        && Messages::question(parent, title, QString("Файл «%1» уже існує. Замінити його?").arg(QFileInfo(path).fileName())) != QMessageBox::Yes) return QString();
+        && Messages::question(parent, title, Lang::tr("Файл «%1» уже існує. Замінити його?").arg(QFileInfo(path).fileName())) != QMessageBox::Yes) return QString();
     return path;
 }
 

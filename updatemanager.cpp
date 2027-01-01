@@ -1,4 +1,5 @@
 #include "updatemanager.h"
+#include "language.h"
 #include "databasemanager.h"
 #include "messages.h"
 #include "theme.h"
@@ -17,8 +18,8 @@ UpdateManager::UpdateManager(const Updater::Source &source, QWidget *window)
     m_bar = new QFrame(window);
     ThemeManager::setRole(m_bar, "notice");
     m_barLabel = new QLabel(m_bar);
-    auto *installBtn = new QPushButton("Оновити зараз", m_bar);
-    auto *hideBtn = new QPushButton("Сховати", m_bar);
+    auto *installBtn = new QPushButton(Lang::tr("Оновити зараз"), m_bar);
+    auto *hideBtn = new QPushButton(Lang::tr("Сховати"), m_bar);
     auto *layout = new QHBoxLayout(m_bar);
     layout->setContentsMargins(12, 8, 8, 8);
     layout->addWidget(m_barLabel, 1);
@@ -99,8 +100,8 @@ void UpdateManager::refreshBar() {
     if (ready) {
         const QString version = m_updater.release().version.toString();
         m_barLabel->setText(m_updater.wasAttempted()
-            ? QString("Clashless %1 завантажено, але ще не встановлено.").arg(version)
-            : QString("Clashless %1 завантажено й встановиться, коли ви закриєте програму. Windows попросить дозвіл.").arg(version));
+            ? Lang::tr("Clashless %1 завантажено, але ще не встановлено.").arg(version)
+            : Lang::tr("Clashless %1 завантажено й встановиться, коли ви закриєте програму. Windows попросить дозвіл.").arg(version));
     }
     m_bar->setVisible(ready);
 }
@@ -108,7 +109,7 @@ void UpdateManager::refreshBar() {
 bool UpdateManager::install(bool restart, QString &error) {
     const QString copy = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/schedule-before-update.db";
     if (!DatabaseManager::instance().backupTo(copy, error)) {
-        error = "Оновлення не встановлено, бо не вдалося зберегти копію бази. " + error;
+        error = Lang::tr("Оновлення не встановлено, бо не вдалося зберегти копію бази. ") + error;
         return false;
     }
     return m_updater.startInstaller(m_installDir, restart, error);
@@ -117,7 +118,7 @@ bool UpdateManager::install(bool restart, QString &error) {
 void UpdateManager::installNow() {
     QString error;
     if (!install(true, error)) {
-        Messages::critical(m_window, "Помилка", error);
+        Messages::critical(m_window, Lang::tr("Помилка"), error);
         return;
     }
     m_installing = true;
@@ -128,5 +129,5 @@ void UpdateManager::installOnExit() {
     if (m_installing || m_sessionEnding || !isAutomatic()) return;
     if (m_updater.state() != Updater::State::Ready || m_updater.wasAttempted()) return;
     QString error;
-    if (!install(false, error)) Messages::warning(nullptr, "Оновлення", error);
+    if (!install(false, error)) Messages::warning(nullptr, Lang::tr("Оновлення"), error);
 }

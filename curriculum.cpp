@@ -1,4 +1,5 @@
 #include "curriculum.h"
+#include "language.h"
 #include "namelookup.h"
 #include "scheduleanalysis.h"
 #include <QMap>
@@ -157,11 +158,11 @@ QList<PlanItem> Curriculum::fromSchedule(const QList<PlanItem> &plan, const QLis
 }
 
 QString Curriculum::pairsText(double pairsPerWeek) {
-    return QString::number(pairsPerWeek, 'g', 4).replace('.', ',');
+    return QString::number(pairsPerWeek, 'g', 4).replace('.', Lang::isEnglish() ? '.' : ',');
 }
 
 QStringList Curriculum::header() {
-    return {"Групи", "Підгрупа", "Предмет", "Викладач", "Пар на тиждень", "Аудиторія"};
+    return {Lang::tr("Групи"), Lang::tr("Підгрупа"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Пар на тиждень"), Lang::tr("Аудиторія")};
 }
 
 QList<QStringList> Curriculum::toRows(const QList<PlanItem> &plan) {
@@ -169,7 +170,7 @@ QList<QStringList> Curriculum::toRows(const QList<PlanItem> &plan) {
     for (const auto &item : plan) {
         const bool commas = std::any_of(item.groupNames.cbegin(), item.groupNames.cend(), [](const QString &name) { return name.contains(','); });
         rows.append(QStringList{item.groupNames.join(commas ? "; " : ", "), item.subgroup > 0 ? QString::number(item.subgroup) : QString(),
-                                item.subjectName, item.teacherName, pairsText(item.pairsPerTwoWeeks / 2.0), item.roomNumber});
+                                item.subjectName, item.teacherName, QString::number(item.pairsPerTwoWeeks / 2.0).replace('.', ','), item.roomNumber});
     }
     return rows;
 }
@@ -180,7 +181,7 @@ QList<Curriculum::FileRow> Curriculum::parse(const QList<QStringList> &rows) {
     for (int i = 0; i < rows.size(); ++i) {
         const QStringList &cells = rows[i];
         if (cells.isEmpty()) continue;
-        const bool isHeader = first && NameLookup::normalize(cells.value(0)) == NameLookup::normalize(header().first());
+        const bool isHeader = first && NameLookup::isLabel(cells.value(0), "Групи");
         first = false;
         if (isHeader) continue;
 
@@ -198,11 +199,11 @@ QList<Curriculum::FileRow> Curriculum::parse(const QList<QStringList> &rows) {
         row.pairsPerTwoWeeks = validPairs ? qRound(pairs) : 0;
 
         if (row.groups.isEmpty() || row.subject.isEmpty() || row.teacher.isEmpty()) {
-            row.error = "порожнє поле (групи, предмет або викладач)";
+            row.error = Lang::tr("порожнє поле (групи, предмет або викладач)");
         } else if (row.subgroup < 0) {
-            row.error = QString("невірна підгрупа «%1»").arg(cells.value(1));
+            row.error = Lang::tr("невірна підгрупа «%1»").arg(cells.value(1));
         } else if (!validPairs) {
-            row.error = QString("невірна кількість пар на тиждень «%1»: потрібне число від 0,5 до %2 з кроком 0,5").arg(cells.value(4)).arg(MaxPlanPairs / 2);
+            row.error = Lang::tr("невірна кількість пар на тиждень «%1»: потрібне число від 0,5 до %2 з кроком 0,5").arg(cells.value(4)).arg(MaxPlanPairs / 2);
         }
         result.append(row);
     }
@@ -214,15 +215,15 @@ QStringList Curriculum::missingNames(const QList<FileRow> &rows) {
     known.load();
     QStringList missing;
     const auto check = [&missing](const NameLookup::NameIndex &names, const QString &name, const QString &label) {
-        const QString text = QString("%1 «%2»").arg(label, name);
+        const QString text = Lang::tr("%1 «%2»").arg(label, name);
         if (names.find(name) == 0 && !missing.contains(text, Qt::CaseInsensitive)) missing << text;
     };
     for (const auto &row : rows) {
         if (!row.error.isEmpty()) continue;
-        for (const QString &name : splitGroups(row.groups, known.groups)) check(known.groups, name, "група");
-        check(known.subjects, row.subject, "предмет");
-        check(known.teachers, row.teacher, "викладач");
-        if (!row.room.isEmpty()) check(known.rooms, row.room, "аудиторія");
+        for (const QString &name : splitGroups(row.groups, known.groups)) check(known.groups, name, Lang::tr("група"));
+        check(known.subjects, row.subject, Lang::tr("предмет"));
+        check(known.teachers, row.teacher, Lang::tr("викладач"));
+        if (!row.room.isEmpty()) check(known.rooms, row.room, Lang::tr("аудиторія"));
     }
     return missing;
 }
@@ -232,7 +233,7 @@ Curriculum::ImportReport Curriculum::import(const QList<FileRow> &rows) {
     ImportReport report;
     db.clearReadError();
     if (!db.beginTransaction()) {
-        report.failure = "Не вдалося почати запис у базу даних.";
+        report.failure = Lang::tr("Не вдалося почати запис у базу даних.");
         return report;
     }
     const auto fail = [&](const QString &reason) {
@@ -258,7 +259,7 @@ Curriculum::ImportReport Curriculum::import(const QList<FileRow> &rows) {
         ensure(known.subjects, row.subject, [&](const QString &n) { return db.saveSubject(0, n, "#4CAF50", error); });
         ensure(known.teachers, row.teacher, [&](const QString &n) { return db.saveTeacher(0, n, QString(), error); });
         ensure(known.rooms, row.room, [&](const QString &n) { return db.saveClassroom(0, n, 30, error); });
-        if (!ok) return fail(QString("Рядок %1: %2").arg(row.sourceRow).arg(error));
+        if (!ok) return fail(Lang::tr("Рядок %1: %2").arg(row.sourceRow).arg(error));
         if (created) known.load();
     }
 
@@ -267,10 +268,10 @@ Curriculum::ImportReport Curriculum::import(const QList<FileRow> &rows) {
                && a.subgroup == b.subgroup && groupSet(a) == groupSet(b);
     };
     const auto existing = db.getPlanItems();
-    if (!db.readError().isEmpty()) return fail("Не вдалося прочитати базу даних: " + db.readError());
+    if (!db.readError().isEmpty()) return fail(Lang::tr("Не вдалося прочитати базу даних: ") + db.readError());
 
     for (const auto &row : rows) {
-        const QString place = QString("Рядок %1: ").arg(row.sourceRow);
+        const QString place = Lang::tr("Рядок %1: ").arg(row.sourceRow);
         if (!row.error.isEmpty()) {
             report.errors << place + row.error;
             continue;
@@ -296,6 +297,6 @@ Curriculum::ImportReport Curriculum::import(const QList<FileRow> &rows) {
             return fail(error);
         }
     }
-    if (!db.commitTransaction()) return fail("Не вдалося зберегти зміни в базі даних.");
+    if (!db.commitTransaction()) return fail(Lang::tr("Не вдалося зберегти зміни в базі даних."));
     return report;
 }

@@ -1,4 +1,5 @@
 #include "importscheduledialog.h"
+#include "language.h"
 #include "theme.h"
 #include "lineicon.h"
 #include "filedialogs.h"
@@ -12,27 +13,27 @@
 #include "messages.h"
 
 ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Імпорт розкладу з Excel / CSV");
+    setWindowTitle(Lang::tr("Імпорт розкладу з Excel / CSV"));
     resize(1160, 600);
 
-    m_fileLabel = new QLabel("Файл не вибрано. Використовуйте файл, експортований цією програмою (аркуш «Дані»).", this);
+    m_fileLabel = new QLabel(Lang::tr("Файл не вибрано. Використовуйте файл, експортований цією програмою (аркуш «Дані»)."), this);
     m_fileLabel->setTextFormat(Qt::PlainText);
     m_fileLabel->setWordWrap(true);
     m_summaryLabel = new QLabel(this);
     ThemeManager::setRole(m_summaryLabel, "strong");
     m_summaryLabel->setWordWrap(true);
 
-    m_chooseBtn = new QPushButton(LineIcon::get("folder"), "Вибрати файл...", this);
-    m_importBtn = new QPushButton(LineIcon::get("import", QPalette::HighlightedText), "Імпортувати", this);
+    m_chooseBtn = new QPushButton(LineIcon::get("folder"), Lang::tr("Вибрати файл..."), this);
+    m_importBtn = new QPushButton(LineIcon::get("import", QPalette::HighlightedText), Lang::tr("Імпортувати"), this);
     ThemeManager::setRole(m_importBtn, "primary");
     m_importBtn->setEnabled(false);
-    m_cancelBtn = new QPushButton("Скасувати", this);
+    m_cancelBtn = new QPushButton(Lang::tr("Скасувати"), this);
 
-    m_replaceCheck = new QCheckBox("Замінити розклад груп, що є у файлі (старі пари цих груп буде видалено)", this);
-    m_createCheck = new QCheckBox("Створювати відсутні групи, предмети, викладачів та аудиторії", this);
+    m_replaceCheck = new QCheckBox(Lang::tr("Замінити розклад груп, що є у файлі (старі пари цих груп буде видалено)"), this);
+    m_createCheck = new QCheckBox(Lang::tr("Створювати відсутні групи, предмети, викладачів та аудиторії"), this);
     m_createCheck->setChecked(true);
 
-    const QStringList headers = {"Рядок", "Група", "День", "Пара", "Тиждень", "Предмет", "Викладач", "Аудиторія", "Підгрупа", "Статус"};
+    const QStringList headers = {Lang::tr("Рядок"), Lang::tr("Група"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Тиждень"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Аудиторія"), Lang::tr("Підгрупа"), Lang::tr("Статус")};
     m_tableWidget = new QTableWidget(0, headers.size(), this);
     m_tableWidget->setHorizontalHeaderLabels(headers);
     m_tableWidget->verticalHeader()->hide();
@@ -65,13 +66,13 @@ ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
 }
 
 void ImportScheduleDialog::onChooseFile() {
-    const QString path = FileDialogs::openFile(this, "Імпорт розкладу", "Таблиці (*.xlsx *.csv);;Excel (*.xlsx);;CSV (*.csv)");
+    const QString path = FileDialogs::openFile(this, Lang::tr("Імпорт розкладу"), Lang::tr("Таблиці (*.xlsx *.csv);;Excel (*.xlsx);;CSV (*.csv)"));
     if (path.isEmpty()) return;
 
     QString error;
     const auto rows = TableFile::readSheet(path, "Дані", error);
     if (rows.isEmpty()) {
-        Messages::warning(this, "Імпорт", error.isEmpty() ? QString("Файл порожній.") : error);
+        Messages::warning(this, Lang::tr("Імпорт"), error.isEmpty() ? Lang::tr("Файл порожній.") : error);
         return;
     }
 
@@ -108,15 +109,15 @@ void ImportScheduleDialog::refreshPreview() {
             ok = false;
         } else if (!row.missing.isEmpty()) {
             if (create) {
-                status = "Буде створено: " + row.missing.join(", ");
+                status = Lang::tr("Буде створено: ") + row.missing.join(", ");
                 icon = "plus";
             } else {
-                status = "Немає в довідниках: " + row.missing.join(", ");
+                status = Lang::tr("Немає в довідниках: ") + row.missing.join(", ");
                 icon = "cross";
                 ok = false;
             }
         } else {
-            status = "Готово";
+            status = Lang::tr("Готово");
         }
 
         ok ? ++ready : ++broken;
@@ -143,8 +144,8 @@ void ImportScheduleDialog::refreshPreview() {
 
     // Заміна виконується повністю або не виконується, тож із хибними рядками її точно буде скасовано.
     const bool blocked = m_replaceCheck->isChecked() && broken > 0;
-    QString summary = QString("Рядків: %1 | готово до імпорту: %2 | з помилками: %3").arg(m_rows.size()).arg(ready).arg(broken);
-    if (blocked) summary += QString(kNewLine) + "Щоб замінити розклад, спочатку виправте рядки з помилками.";
+    QString summary = Lang::tr("Рядків: %1 | готово до імпорту: %2 | з помилками: %3").arg(m_rows.size()).arg(ready).arg(broken);
+    if (blocked) summary += QString(kNewLine) + Lang::tr("Щоб замінити розклад, спочатку виправте рядки з помилками.");
     const QString cycle = cycleChange();
     if (!cycle.isEmpty()) summary += kNewLine + cycle;
     m_summaryLabel->setText(summary);
@@ -164,8 +165,8 @@ QString ImportScheduleDialog::cycleChange() const {
 
 void ImportScheduleDialog::onImportClicked() {
     if (m_replaceCheck->isChecked()) {
-        const auto answer = Messages::warning(this, "Підтвердження",
-                                                 "Поточний розклад груп, що є у файлі, буде видалено і замінено даними з файлу. Продовжити?",
+        const auto answer = Messages::warning(this, Lang::tr("Підтвердження"),
+                                                 Lang::tr("Поточний розклад груп, що є у файлі, буде видалено і замінено даними з файлу. Продовжити?"),
                                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (answer != QMessageBox::Yes) return;
     }
@@ -173,20 +174,20 @@ void ImportScheduleDialog::onImportClicked() {
     ImportOptions options;
     options.replaceGroups = m_replaceCheck->isChecked();
     options.createMissing = m_createCheck->isChecked();
-    const UndoStep step("імпорт розкладу");
+    const UndoStep step(Lang::tr("імпорт розкладу"));
     const ImportReport report = ScheduleImporter::run(m_rows, options);
 
-    QString text = QString("Імпортовано пар: %1 з %2.").arg(report.imported).arg(report.total);
+    QString text = Lang::tr("Імпортовано пар: %1 з %2.").arg(report.imported).arg(report.total);
     if (!report.failure.isEmpty()) {
-        text = "Імпорт скасовано через збій бази даних. Поточний розклад не змінено.";
+        text = Lang::tr("Імпорт скасовано через збій бази даних. Поточний розклад не змінено.");
     } else if (report.cancelled) {
-        text = "Імпорт скасовано, бо не всі рядки вдалося додати. Поточний розклад не змінено.";
+        text = Lang::tr("Імпорт скасовано, бо не всі рядки вдалося додати. Поточний розклад не змінено.");
     }
     if (!report.errors.isEmpty()) {
-        text += QString(kNewLine) + kNewLine + (report.cancelled ? "Проблеми:" : "Пропущено:") + kNewLine + report.errors.mid(0, 10).join(kNewLine);
-        if (report.errors.size() > 10) text += QString(kNewLine) + QString("... та ще %1").arg(report.errors.size() - 10);
+        text += QString(kNewLine) + kNewLine + (report.cancelled ? Lang::tr("Проблеми:") : Lang::tr("Пропущено:")) + kNewLine + report.errors.mid(0, 10).join(kNewLine);
+        if (report.errors.size() > 10) text += QString(kNewLine) + Lang::tr("... та ще %1").arg(report.errors.size() - 10);
     }
 
-    Messages::information(this, "Результат імпорту", text);
+    Messages::information(this, Lang::tr("Результат імпорту"), text);
     if (report.imported > 0) accept();
 }

@@ -1,4 +1,5 @@
 #include "filterbar.h"
+#include "language.h"
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -6,14 +7,14 @@
 
 FilterBar::FilterBar(QWidget *parent) : QWidget(parent) {
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText("Предмет, викладач, група чи аудиторія");
+    m_searchEdit->setPlaceholderText(Lang::tr("Предмет, викладач, група чи аудиторія"));
     m_searchEdit->addAction(LineIcon::get("search", QPalette::PlaceholderText), QLineEdit::LeadingPosition);
     m_searchEdit->setClearButtonEnabled(true);
 
     m_teacherCombo = new QComboBox(this);
     m_subjectCombo = new QComboBox(this);
     m_roomCombo = new QComboBox(this);
-    m_clearBtn = new QPushButton("Скинути фільтр", this);
+    m_clearBtn = new QPushButton(Lang::tr("Скинути фільтр"), this);
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -73,9 +74,9 @@ void FilterBar::reloadLists() {
     QList<QPair<int, QString>> teachers, subjects, rooms;
     for (const auto &t : db.getTeachers()) teachers.append(qMakePair(t.id, t.name));
     for (const auto &s : db.getSubjects()) subjects.append(qMakePair(s.id, s.name));
-    for (const auto &r : db.getClassrooms()) rooms.append(qMakePair(r.id, QString("Ауд. %1").arg(r.roomNumber)));
+    for (const auto &r : db.getClassrooms()) rooms.append(qMakePair(r.id, Lang::tr("Ауд. %1").arg(r.roomNumber)));
 
-    fillCombo(m_teacherCombo, "Усі викладачі", teachers);
-    fillCombo(m_subjectCombo, "Усі предмети", subjects);
-    fillCombo(m_roomCombo, "Усі аудиторії", rooms);
+    fillCombo(m_teacherCombo, Lang::tr("Усі викладачі"), teachers);
+    fillCombo(m_subjectCombo, Lang::tr("Усі предмети"), subjects);
+    fillCombo(m_roomCombo, Lang::tr("Усі аудиторії"), rooms);
 }

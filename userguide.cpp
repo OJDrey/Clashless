@@ -1,4 +1,5 @@
 #include "userguide.h"
+#include "language.h"
 #include <QAbstractTextDocumentLayout>
 #include <QDesktopServices>
 #include <QEvent>
@@ -23,7 +24,7 @@ GuideBrowser::GuideBrowser(QWidget *parent) : QTextBrowser(parent) {
 }
 
 void GuideBrowser::load() {
-    QFile file(":/guide/user-guide.md");
+    QFile file(Lang::isEnglish() ? ":/guide/user-guide.en.md" : ":/guide/user-guide.md");
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
     // Хто читає інструкцію тут, програму вже має, тому розділ про встановлення лишається тільки на GitHub.
     static const QRegularExpression onlyOnGitHub("<!-- лише на GitHub -->.*?<!-- кінець -->\\n",
@@ -71,14 +72,14 @@ void GuideBrowser::changeEvent(QEvent *event) {
 }
 
 UserGuideWindow::UserGuideWindow(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("Інструкція");
+    setWindowTitle(Lang::tr("Інструкція"));
     setAttribute(Qt::WA_DeleteOnClose);
     resize(820, 720);
 
     auto *browser = new GuideBrowser(this);
-    auto *topBtn = new QPushButton("До змісту", this);
+    auto *topBtn = new QPushButton(Lang::tr("До змісту"), this);
     topBtn->setAutoDefault(false);
-    auto *closeBtn = new QPushButton("Закрити", this);
+    auto *closeBtn = new QPushButton(Lang::tr("Закрити"), this);
     closeBtn->setAutoDefault(false);
 
     auto *buttonLayout = new QHBoxLayout();

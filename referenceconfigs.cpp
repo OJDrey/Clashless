@@ -1,4 +1,5 @@
 #include "referenceconfigs.h"
+#include "language.h"
 #include "databasemanager.h"
 #include "groupsubjectsdialog.h"
 #include "teacherwishesdialog.h"
@@ -33,8 +34,8 @@ ReferenceConfig makeConfig(const QString &title,
 
 ReferenceConfig ReferenceConfigs::groups()
 {
-    ReferenceConfig config = makeConfig("Керування групами",
-        {{"Назва групи", ReferenceField::Text}, {"Кількість студентів", ReferenceField::Number, 0}},
+    ReferenceConfig config = makeConfig(Lang::tr("Керування групами"),
+        {{Lang::tr("Назва групи"), ReferenceField::Text}, {Lang::tr("Кількість студентів"), ReferenceField::Number, 0}},
         Entity::Group,
         [] {
             QList<ReferenceRow> rows;
@@ -47,12 +48,12 @@ ReferenceConfig ReferenceConfigs::groups()
             bool ok = true;
             const int students = count.isEmpty() ? 0 : count.toInt(&ok);
             if (!ok || students < 0 || students > 500) {
-                error = QString("Невірна кількість студентів «%1». Вкажіть число до 500 або нічого.").arg(count);
+                error = Lang::tr("Невірна кількість студентів «%1». Вкажіть число до 500 або нічого.").arg(count);
                 return false;
             }
             return DatabaseManager::instance().saveGroup(id, v[0], students, error);
         });
-    config.extraText = "Предмети...";
+    config.extraText = Lang::tr("Предмети...");
     config.extraIcon = "subjects";
     config.extra = [](int id, const QString &, QWidget *parent) { GroupSubjectsDialog::showFor(id, parent); };
     return config;
@@ -60,8 +61,8 @@ ReferenceConfig ReferenceConfigs::groups()
 
 ReferenceConfig ReferenceConfigs::subjects()
 {
-    return makeConfig("Керування предметами",
-        {{"Назва предмета", ReferenceField::Text}, {"Колір", ReferenceField::Color}},
+    return makeConfig(Lang::tr("Керування предметами"),
+        {{Lang::tr("Назва предмета"), ReferenceField::Text}, {Lang::tr("Колір"), ReferenceField::Color}},
         Entity::Subject,
         [] {
             QList<ReferenceRow> rows;
@@ -76,8 +77,8 @@ ReferenceConfig ReferenceConfigs::subjects()
 
 ReferenceConfig ReferenceConfigs::teachers()
 {
-    ReferenceConfig config = makeConfig("Керування викладачами",
-        {{"ПІБ викладача", ReferenceField::Text}, {"Кафедра", ReferenceField::Text}},
+    ReferenceConfig config = makeConfig(Lang::tr("Керування викладачами"),
+        {{Lang::tr("ПІБ викладача"), ReferenceField::Text}, {Lang::tr("Кафедра"), ReferenceField::Text}},
         Entity::Teacher,
         [] {
             QList<ReferenceRow> rows;
@@ -89,7 +90,7 @@ ReferenceConfig ReferenceConfigs::teachers()
             return DatabaseManager::instance().saveTeacher(id, v[0], v[1], error);
         });
     config.substitutionUsage = [](int id) { return DatabaseManager::instance().countSubstitutions(id); };
-    config.extraText = "Побажання...";
+    config.extraText = Lang::tr("Побажання...");
     config.extraIcon = "calendar";
     config.extra = [](int id, const QString &name, QWidget *parent) {
         TeacherWishesDialog::showFor(id, name, parent);
@@ -99,8 +100,8 @@ ReferenceConfig ReferenceConfigs::teachers()
 
 ReferenceConfig ReferenceConfigs::classrooms()
 {
-    return makeConfig("Керування аудиторіями",
-        {{"Номер аудиторії", ReferenceField::Text}, {"Місткість", ReferenceField::Number}},
+    return makeConfig(Lang::tr("Керування аудиторіями"),
+        {{Lang::tr("Номер аудиторії"), ReferenceField::Text}, {Lang::tr("Місткість"), ReferenceField::Number}},
         Entity::Classroom,
         [] {
             QList<ReferenceRow> rows;

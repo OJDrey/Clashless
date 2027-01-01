@@ -1,4 +1,5 @@
 #include "updatedialog.h"
+#include "language.h"
 #include "theme.h"
 #include "updateshared.h"
 #include <QCoreApplication>
@@ -8,7 +9,7 @@
 
 UpdateDialog::UpdateDialog(Updater &updater, UpdateSettings &settings, bool canInstall, QWidget *parent)
     : QDialog(parent), m_updater(updater), m_settings(settings), m_canInstall(canInstall) {
-    setWindowTitle("Оновлення");
+    setWindowTitle(Lang::tr("Оновлення"));
     setMinimumWidth(460);
 
     m_titleLabel = new QLabel(this);
@@ -23,12 +24,12 @@ UpdateDialog::UpdateDialog(Updater &updater, UpdateSettings &settings, bool canI
     m_progressBar = new QProgressBar(this);
     m_progressBar->setTextVisible(false);
 
-    m_automaticCheck = new QCheckBox("Оновлювати програму автоматично", this);
+    m_automaticCheck = new QCheckBox(Lang::tr("Оновлювати програму автоматично"), this);
     m_automaticCheck->setChecked(m_canInstall && m_settings.automatic);
     m_automaticCheck->setEnabled(m_canInstall);
-    if (!m_canInstall) m_automaticCheck->setToolTip("Працює лише для програми, встановленої інсталятором.");
+    if (!m_canInstall) m_automaticCheck->setToolTip(Lang::tr("Працює лише для програми, встановленої інсталятором."));
 
-    m_remindLabel = new QLabel("Нагадати про нову версію:", this);
+    m_remindLabel = new QLabel(Lang::tr("Нагадати про нову версію:"), this);
     m_remindCombo = new QComboBox(this);
     for (const auto &choice : UpdatePolicy::reminderChoices()) m_remindCombo->addItem(choice.second, choice.first);
     m_remindCombo->setCurrentIndex(m_remindCombo->findData(m_settings.remindDays));
@@ -81,19 +82,19 @@ void UpdateDialog::refresh() {
     const bool found = m_updater.release().isValid();
     const QString current = QCoreApplication::applicationVersion();
 
-    m_titleLabel->setText(found ? "Вийшла нова версія " + m_updater.release().version.toString() : "Clashless " + current);
+    m_titleLabel->setText(found ? Lang::tr("Вийшла нова версія ") + m_updater.release().version.toString() : "Clashless " + current);
 
     QString status;
     if (found) {
-        status = QString("У вас версія %1. <a href=\"%2\">Що нового</a>").arg(current, RELEASE_PAGE);
-        if (m_canInstall) status += "<br>Програма закриється, встановить оновлення й відкриється знову. Windows попросить дозвіл.";
-        else status += "<br>Цю копію встановлено без інсталятора, тому нову версію потрібно завантажити з GitHub.";
+        status = Lang::tr("У вас версія %1. <a href=\"%2\">Що нового</a>").arg(current, RELEASE_PAGE);
+        if (m_canInstall) status += Lang::tr("<br>Програма закриється, встановить оновлення й відкриється знову. Windows попросить дозвіл.");
+        else status += Lang::tr("<br>Цю копію встановлено без інсталятора, тому нову версію потрібно завантажити з GitHub.");
     } else if (state == Updater::State::Checking) {
-        status = "Шукаю нову версію...";
+        status = Lang::tr("Шукаю нову версію...");
     } else if (state == Updater::State::Latest) {
-        status = "У вас найновіша версія.";
+        status = Lang::tr("У вас найновіша версія.");
     } else {
-        status = "Нові версії публікуються на GitHub.";
+        status = Lang::tr("Нові версії публікуються на GitHub.");
     }
     m_statusLabel->setText(status);
     m_errorLabel->setText(m_updater.error());
@@ -107,11 +108,11 @@ void UpdateDialog::refresh() {
     m_remindCombo->setEnabled(!m_automaticCheck->isChecked());
 
     const bool waiting = downloading && m_installWhenReady;
-    if (waiting) m_actionBtn->setText("Завантажую...");
-    else if (!found) m_actionBtn->setText("Перевірити зараз");
-    else m_actionBtn->setText(m_canInstall ? "Оновити зараз" : "Завантажити з GitHub");
+    if (waiting) m_actionBtn->setText(Lang::tr("Завантажую..."));
+    else if (!found) m_actionBtn->setText(Lang::tr("Перевірити зараз"));
+    else m_actionBtn->setText(m_canInstall ? Lang::tr("Оновити зараз") : Lang::tr("Завантажити з GitHub"));
     m_actionBtn->setEnabled(state != Updater::State::Checking && !waiting);
-    m_closeBtn->setText(found ? "Не зараз" : "Закрити");
+    m_closeBtn->setText(found ? Lang::tr("Не зараз") : Lang::tr("Закрити"));
 }
 
 void UpdateDialog::showProgress(qint64 received, qint64 total) {
