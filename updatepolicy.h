@@ -66,8 +66,8 @@ inline bool reminderDue(int days, const QDate &postponedOn, const QDate &today) 
     return !postponedOn.isValid() || postponedOn > today || postponedOn.addDays(days) <= today;
 }
 
-// GitHub дозволяє 60 запитів на годину з однієї адреси, а вона може бути спільною для всього закладу,
-// тому після відповіді «версія остання» наступна перевірка буде не раніше ніж за 12 годин.
+// Нові версії виходять нечасто, а адреса в інтернеті може бути спільною для всього закладу, тому після
+// відповіді «версія остання» наступна перевірка буде не раніше ніж за 12 годин.
 inline bool checkDue(const QDateTime &latestAt, const QDateTime &now) {
     return !latestAt.isValid() || latestAt > now || latestAt.addSecs(12 * 60 * 60) <= now;
 }

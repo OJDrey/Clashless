@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(Clashless VERSION 1.19.0 LANGUAGES CXX)
+project(Clashless VERSION 1.19.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -227,7 +227,7 @@ if(SMARTSCHEDULE_BUILD_TESTS)
     add_translations(tst_smartschedule)
     target_include_directories(tst_smartschedule PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${QXLSX_DIR}/header)
     target_link_libraries(tst_smartschedule PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg Qt6::GuiPrivate Qt6::Test)
-    target_compile_definitions(tst_smartschedule PRIVATE SCHEMA_SQL="${CMAKE_CURRENT_SOURCE_DIR}/db/schema.sql" SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_definitions(tst_smartschedule PRIVATE SCHEMA_SQL="${CMAKE_CURRENT_SOURCE_DIR}/db/schema.sql" SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}" CMAKE_PROGRAM="${CMAKE_COMMAND}")
     set_target_properties(tst_smartschedule PROPERTIES FOLDER qtc_runnable)
     # У Windows вивід тестів до ctest не доходить, тому пишемо його й у файл.
     add_test(NAME tst_smartschedule COMMAND tst_smartschedule -o ${CMAKE_CURRENT_BINARY_DIR}/test-results.txt,txt -o -,txt)

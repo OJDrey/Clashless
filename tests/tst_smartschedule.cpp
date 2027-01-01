@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QBuffer>
 #include <QScrollBar>
+#include <QProcess>
 #include <QTextBlock>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -4286,6 +4287,93 @@ private slots:
         QVERIFY(!guide.showSection("installation"));
         const QString text = guide.toPlainText().remove("Language (Мова)");
         QVERIFY(!hasUkrainian(text) && !text.contains("Windows.exe") && !text.contains("<!--"));
+    }
+
+    void T145_updateCheckHasFallback() {
+        struct Reply { int status; QByteArray body; };
+        Reply file, api;
+        QStringList requests;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString root = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QString path = QString::fromLatin1(socket->readAll()).section(' ', 1, 1);
+                requests << path;
+                const Reply &reply = path == "/update.json" ? file : api;
+                socket->write("HTTP/1.1 " + QByteArray::number(reply.status) + " Status\r\nConnection: close\r\nContent-Length: "
+                              + QByteArray::number(reply.body.size()) + "\r\n\r\n" + reply.body);
+                socket->disconnectFromHost();
+            });
+        });
+
+        const QString previousVersion = QCoreApplication::applicationVersion();
+        QCoreApplication::setApplicationVersion("1.9.1");
+        const QStringList fileOnly = {"/update.json"}, both = {"/update.json", "/api"};
+        const Reply older{200, releaseJson("1.9.1", root, "installer")}, newer{200, releaseJson("1.10.0", root, "installer")};
+        const Reply missing{404, "Not Found"}, damaged{200, "<html>"}, limited{403, "{}"};
+        using State = Updater::State;
+        struct Case { Reply file, api; State state; QStringList requests; QString error; };
+        const QString limitError = Lang::tr("GitHub тимчасово обмежив кількість перевірок. Спробуйте за годину.");
+        for (const Case &c : {Case{newer, limited, State::Available, fileOnly, QString()},
+                              Case{older, limited, State::Latest, fileOnly, QString()},
+                              Case{missing, newer, State::Available, both, QString()},
+                              Case{damaged, newer, State::Available, both, QString()},
+                              Case{missing, older, State::Latest, both, QString()},
+                              Case{missing, limited, State::Idle, both, limitError}}) {
+            file = c.file;
+            api = c.api;
+            requests.clear();
+            Updater updater({QUrl(root + "update.json"), root, QUrl(root + "api")}, m_dir.filePath("fallback"));
+            QList<State> states;
+            connect(&updater, &Updater::changed, this, [&] { states << updater.state(); });
+            updater.check();
+            QTRY_VERIFY(updater.state() != State::Checking);
+            // Про другий запит вікно не дізнається: перевірка для нього одна.
+            QCOMPARE(states, (QList<State>{State::Checking, c.state}));
+            QCOMPARE(requests, c.requests);
+            QCOMPARE(updater.error(), c.error);
+        }
+
+        // Без інтернету другого запиту немає.
+        QTcpServer closed;
+        QVERIFY(closed.listen(QHostAddress::LocalHost));
+        const QUrl nowhere(QString("http://127.0.0.1:%1/update.json").arg(closed.serverPort()));
+        closed.close();
+        requests.clear();
+        Updater updater({nowhere, root, QUrl(root + "api")}, m_dir.filePath("fallback"));
+        updater.check();
+        QTRY_COMPARE_WITH_TIMEOUT(updater.state(), State::Idle, 15000);
+        QVERIFY(!updater.error().isEmpty());
+        QVERIFY(requests.isEmpty());
+        QCoreApplication::setApplicationVersion(previousVersion);
+    }
+
+    void T146_updateFileMatchesInstaller() {
+        // Той самий сценарій, який CPack запускає після збирання інсталятора.
+        const QString dir = m_dir.filePath("package");
+        QVERIFY(QDir().mkpath(dir));
+        const auto write = [&](const QString &name, const QByteArray &data) {
+            QFile f(dir + "/" + name);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        QVERIFY(write("Clashless-1.10.0-Windows.exe", "installer") && write("Clashless-1.10.0-Windows.zip", "archive"));
+        const auto run = [&](const QString &package) {
+            QFile::remove(dir + "/update.json");
+            return QProcess::execute(CMAKE_PROGRAM, {"-DCPACK_PACKAGE_VERSION=1.10.0", "-DCPACK_PACKAGE_DIRECTORY=" + dir,
+                                                     "-DCPACK_PACKAGE_FILES=" + dir + "/" + package, "-P", SOURCE_DIR "/cmake/UpdateInfo.cmake"});
+        };
+        QCOMPARE(run("Clashless-1.10.0-Windows.zip"), 0);
+        QVERIFY(!QFile::exists(dir + "/update.json"));
+        QCOMPARE(run("Clashless-1.10.0-Windows.exe"), 0);
+
+        ReleaseInfo release;
+        QCOMPARE(UpdatePolicy::parseRelease(readAll(dir + "/update.json"), QVersionNumber(1, 9, 1), "https://github.com/", release),
+                 UpdatePolicy::Answer::Newer);
+        QCOMPARE(release.installer, QUrl("https://github.com/OJDrey/Clashless/releases/download/v1.10.0/Clashless-1.10.0-Windows.exe"));
+        QCOMPARE(release.size, 9);
+        QCOMPARE(release.sha256, QCryptographicHash::hash("installer", QCryptographicHash::Sha256).toHex());
     }
 };
 
