@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QDir>
 #include <QBuffer>
+#include <QHeaderView>
 #include <QScrollBar>
 #include <QProcess>
 #include <QTextBlock>
@@ -4857,6 +4858,44 @@ private slots:
         }
         // Тип, доданий новішою версією програми, не показуємо.
         QVERIFY(typeName(LessonType(77)).isEmpty() && typeTag(LessonType(77)).isEmpty() && typeName(RoomType(77)).isEmpty());
+    }
+
+    void T156_typeGivesWayOnNarrowCards() {
+        ScheduleRecord r = rec(1, 1, 1, 1, 1, 2);
+        r.id = 1;
+        r.subjectName = "Англійська мова"; r.teacherName = "Ткачук Л. І."; r.roomNumber = "201"; r.groupName = "КІ-106"; r.colorHex = "#8BC34A";
+        r.lessonType = LessonType::Practice;
+        ScheduleGrid grid;
+        grid.setAttribute(Qt::WA_DontShowOnScreen);
+        grid.setBells({BellItem{1, "08:30", "09:50"}}, 5);
+        grid.show();
+        // Чи має картка той самий вигляд, що й без типу. lines - скільки рядків у ній вміщається: один буває, лише коли пар у клітинці дві.
+        const auto sameWithoutType = [&](int lines, int width, bool pinned) {
+            QFont semibold = grid.font();
+            semibold.setWeight(QFont::DemiBold);
+            grid.resize(width, grid.horizontalHeader()->height() + 2 * grid.frameWidth() + lines * QFontMetrics(semibold).height() + 20);
+            QList<QImage> images;
+            for (const bool hidden : {false, true}) {
+                r.typeHidden = hidden;
+                r.pinned = pinned;
+                QList<ScheduleRecord> records{r};
+                if (lines == 1) {
+                    records << r;
+                    records.last().id = 2;
+                    records.last().weekType = 1;
+                }
+                grid.showRecords(records, ViewMode::Group, ScheduleFilter(), false, 0);
+                images << grid.grab().toImage();
+            }
+            return images[0] == images[1];
+        };
+        for (const bool pinned : {false, true}) {
+            QVERIFY(sameWithoutType(1, 1600, pinned));
+            for (const int lines : {2, 3}) {
+                QVERIFY(!sameWithoutType(lines, 1600, pinned));
+                QVERIFY(sameWithoutType(lines, 600, pinned));
+            }
+        }
     }
 };
 

@@ -28,12 +28,11 @@ constexpr int CardGap = 3;
 constexpr int CardPadding = 3;
 
 // data: колір предмета, позначка, назва, два рядки «хто й де», найкоротше місце, чи закріплено пару, чи не буде її цього дня,
-// позначка без типу заняття: у картці з одного рядка він витіснив би назву предмета.
+// позначка без типу заняття для картки, де він забрав би місце в назви предмета чи аудиторії.
 // Скільки рядків показати, залежить від висоти картки: назва, далі хто веде й де. Повний текст є в підказці.
 void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bool muted) {
     const QPalette palette = QApplication::palette();
     const QColor subject = ThemePalette::subjectColor(data.value(0));
-    const QString tag = data.value(1);
     const QString dot = QString(" ") + QChar(0x00B7) + " ";
 
     QPainterPath shape;
@@ -55,20 +54,26 @@ void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bo
     const int lineHeight = QFontMetrics(semibold).height();
     const QRect text = card.adjusted(12, CardPadding, -8, -CardPadding);
     const int lines = qBound(1, text.height() / lineHeight, 3);
+    const int pinWidth = data.value(6).isEmpty() ? 0 : lineHeight + 2;
+
+    const auto width = [](const QFont &font, const QString &value) { return QFontMetrics(font).horizontalAdvance(value); };
+    const bool typeFits = lines == 2   ? width(titleFont, data.value(2)) + 8 + width(plain, data.value(1)) <= text.width() - pinWidth
+                          : lines == 3 ? width(plain, data.value(1) + dot + data.value(4)) <= text.width()
+                                       : false;
+    const QString tag = data.value(typeFits ? 1 : 8);
 
     QStringList details;
     if (lines == 2) details << data.value(3) + dot + data.value(4);
     else if (lines == 3) details << data.value(3) << (tag.isEmpty() ? QString() : tag + dot) + data.value(4);
-    const QString shortTag = data.value(8);
-    const QString title = (lines == 1 && !shortTag.isEmpty() ? shortTag + dot : QString()) + data.value(2);
+    const QString title = (lines == 1 && !tag.isEmpty() ? tag + dot : QString()) + data.value(2);
     // Праворуч від назви: у картці з одного рядка місце, а з двох - позначка.
     const QString corner = lines == 1 ? data.value(5) : lines == 2 ? tag : QString();
 
     QRect line(text.left(), text.top() + (text.height() - lines * lineHeight) / 2, text.width(), lineHeight);
-    if (!data.value(6).isEmpty()) {
+    if (pinWidth > 0) {
         const int side = lineHeight - 3;
         LineIcon::colored("pin", detailColor).paint(painter, QRect(line.right() - side + 1, line.top() + 2, side, side));
-        line.setWidth(qMax(0, line.width() - side - 5));
+        line.setWidth(qMax(0, line.width() - pinWidth));
     }
     if (!corner.isEmpty()) {
         painter->setPen(detailColor);
