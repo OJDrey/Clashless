@@ -20,6 +20,10 @@
         <translation>Period %1 (%2 - %3)</translation>
     </message>
     <message>
+        <source>Не вказано</source>
+        <translation>Not set</translation>
+    </message>
+    <message>
         <source>Вільні</source>
         <translation>Free</translation>
     </message>
@@ -46,6 +50,10 @@
     <message>
         <source>Предмет:</source>
         <translation>Subject:</translation>
+    </message>
+    <message>
+        <source>Тип заняття:</source>
+        <translation>Lesson type:</translation>
     </message>
     <message>
         <source>Викладач:</source>
@@ -504,6 +512,14 @@
     <message>
         <source>Аудиторія</source>
         <translation>Room</translation>
+    </message>
+    <message>
+        <source>Тип заняття</source>
+        <translation>Lesson type</translation>
+    </message>
+    <message>
+        <source>Тип аудиторії</source>
+        <translation>Room type</translation>
     </message>
     <message>
         <source>порожнє поле (групи, предмет або викладач)</source>
@@ -1653,6 +1669,22 @@
         <translation>Teaching Saturdays...</translation>
     </message>
     <message>
+        <source>Типи занять</source>
+        <translation>Lesson types</translation>
+    </message>
+    <message>
+        <source>Типи занять вимкнено. Записані лишаються в базі й повернуться, коли ви знову їх увімкнете.</source>
+        <translation>Lesson types are off. Those already entered stay in the database and come back when you turn them on again.</translation>
+    </message>
+    <message>
+        <source>Типи аудиторій</source>
+        <translation>Room types</translation>
+    </message>
+    <message>
+        <source>Типи аудиторій вимкнено. Записані лишаються в базі й повернуться, коли ви знову їх увімкнете.</source>
+        <translation>Room types are off. Those already entered stay in the database and come back when you turn them on again.</translation>
+    </message>
+    <message>
         <source>Оновлення...</source>
         <translation>Updates...</translation>
     </message>
@@ -2071,6 +2103,14 @@
     <message>
         <source>будь-яка</source>
         <translation>any</translation>
+    </message>
+    <message>
+        <source>будь-яка (%1)</source>
+        <translation>any (%1)</translation>
+    </message>
+    <message>
+        <source>Будь-яка (%1)</source>
+        <translation>Any (%1)</translation>
     </message>
     <message>
         <source>План порожній. Додайте рядки, імпортуйте файл або візьміть пари, які вже є в розкладі.</source>
@@ -2590,6 +2630,10 @@
         <translation>subgr. %1</translation>
     </message>
     <message>
+        <source>Ауд. %1 (%2, місткість: %3)</source>
+        <translation>Room %1 (%2, capacity: %3)</translation>
+    </message>
+    <message>
         <source>%1, %2, %3, %4 пара</source>
         <translation>%1, %2, %3, period %4</translation>
     </message>
@@ -2638,6 +2682,14 @@
         <translation>there is no room for this many students: %1</translation>
     </message>
     <message>
+        <source>немає аудиторії потрібного типу (%1) на стільки студентів: %2</source>
+        <translation>there is no room of the required type (%1) for this many students: %2</translation>
+    </message>
+    <message>
+        <source>у довіднику немає аудиторії потрібного типу (%1)</source>
+        <translation>the list of rooms has none of the required type (%1)</translation>
+    </message>
+    <message>
         <source>за побажаннями викладач не може вести пари в жоден час</source>
         <translation>the teacher is unavailable at every time according to their preferences</translation>
     </message>
@@ -2672,6 +2724,10 @@
     <message>
         <source>у спільний вільний час немає вільної аудиторії</source>
         <translation>there is no free room when everyone is free</translation>
+    </message>
+    <message>
+        <source>у спільний вільний час немає вільної аудиторії потрібного типу (%1)</source>
+        <translation>no room of the required type (%1) is free when everyone is free</translation>
     </message>
     <message>
         <source> (сьогодні)</source>
@@ -2790,8 +2846,8 @@
         <translation>Now:</translation>
     </message>
     <message>
-        <source>Пари без позначки відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й. Перший тиждень починається </source>
-        <translation>Lessons without a label take place every week. Wk 1 and wk 2 are the 1st and 2nd weeks of the cycle. The first week starts on </translation>
+        <source>Пари без позначки тижня відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й. Перший тиждень починається </source>
+        <translation>Lessons without a week label take place every week. Wk 1 and wk 2 are the 1st and 2nd weeks of the cycle. The first week starts on </translation>
     </message>
     <message>
         <source>Останній день семестру: </source>
@@ -3618,6 +3674,66 @@
     <message>
         <source>Повернути їх можна так: Файл → Відновити базу з копії.</source>
         <translation>To get it back, open File → Restore database from a copy.</translation>
+    </message>
+    <message>
+        <source>Лекція</source>
+        <translation>Lecture</translation>
+    </message>
+    <message>
+        <source>Практична</source>
+        <translation>Practical</translation>
+    </message>
+    <message>
+        <source>Лабораторна</source>
+        <translation>Lab</translation>
+    </message>
+    <message>
+        <source>Семінар</source>
+        <translation>Seminar</translation>
+    </message>
+    <message>
+        <source>Лекційна</source>
+        <translation>Lecture hall</translation>
+    </message>
+    <message>
+        <source>Звичайна</source>
+        <translation>Classroom</translation>
+    </message>
+    <message>
+        <source>Комп&apos;ютерна</source>
+        <translation>Computer room</translation>
+    </message>
+    <message>
+        <source>Лабораторія</source>
+        <translation>Laboratory</translation>
+    </message>
+    <message>
+        <source>Спортзал</source>
+        <translation>Sports hall</translation>
+    </message>
+    <message>
+        <source>лек.</source>
+        <translation>lecture</translation>
+    </message>
+    <message>
+        <source>практ.</source>
+        <translation>practical</translation>
+    </message>
+    <message>
+        <source>лаб.</source>
+        <translation>lab</translation>
+    </message>
+    <message>
+        <source>сем.</source>
+        <translation>seminar</translation>
+    </message>
+    <message>
+        <source>невідомий тип заняття «%1»: потрібно %2 або порожньо</source>
+        <translation>unknown lesson type “%1”: use %2 or leave it empty</translation>
+    </message>
+    <message>
+        <source>невідомий тип аудиторії «%1»: потрібно %2 або порожньо</source>
+        <translation>unknown room type “%1”: use %2 or leave it empty</translation>
     </message>
 </context>
 </TS>

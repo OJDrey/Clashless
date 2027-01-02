@@ -9,10 +9,12 @@
 #include "databasemanager.h"
 
 struct ReferenceField {
-    enum Type { Text, Number, Color };
+    enum Type { Text, Number, Color, Choice };
     QString label;
     Type type = Text;
     int minimum = 1;  // для чисел; 0 означає, що значення можна не вказувати
+    QStringList choices;  // для Choice; значення можна й не вибирати
+    const char *source = nullptr;  // для Choice: назва стовпця українською. У файлах, де її немає, у стовпці можуть бути власні нотатки
 };
 
 struct ReferenceRow {

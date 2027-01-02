@@ -33,9 +33,10 @@ ImportScheduleDialog::ImportScheduleDialog(QWidget *parent) : QDialog(parent) {
     m_createCheck = new QCheckBox(Lang::tr("Створювати відсутні групи, предмети, викладачів та аудиторії"), this);
     m_createCheck->setChecked(true);
 
-    const QStringList headers = {Lang::tr("Рядок"), Lang::tr("Група"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Тиждень"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Аудиторія"), Lang::tr("Підгрупа"), Lang::tr("Статус")};
+    const QStringList headers = {Lang::tr("Рядок"), Lang::tr("Група"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Тиждень"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Аудиторія"), Lang::tr("Підгрупа"), Lang::tr("Тип заняття"), Lang::tr("Статус")};
     m_tableWidget = new QTableWidget(0, headers.size(), this);
     m_tableWidget->setHorizontalHeaderLabels(headers);
+    m_tableWidget->setColumnHidden(9, !DatabaseManager::instance().usesLessonTypes());
     m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_tableWidget->horizontalHeader()->setStretchLastSection(true);
@@ -127,7 +128,7 @@ void ImportScheduleDialog::refreshPreview() {
         const QStringList cells = {
             QString::number(row.sourceRow), row.groupName, scheduleDayNames().value(row.record.dayOfWeek - 1),
             QString::number(row.record.pairNumber), weekTypeName(row.record.weekType).section(" (", 0, 0),
-            row.subjectName, row.teacherName, row.roomName, subgroup, status
+            row.subjectName, row.teacherName, row.roomName, subgroup, typeName(row.record.lessonType), status
         };
         const QColor statusColor = ok ? ThemePalette::successColor(palette()) : ThemePalette::errorColor(palette());
         for (int c = 0; c < cells.size(); ++c) {

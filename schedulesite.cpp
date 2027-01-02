@@ -163,7 +163,7 @@ QString ScheduleSite::html(const Page &page, const StudyCalendar &calendar) {
     html += "<p id=\"now\" data-monday=\"" + WeekCycle::mondayOf(calendar.semesterStart()).toString(Qt::ISODate) + "\" data-end=\"" + end.toString(Qt::ISODate)
             + "\" data-now=\"" + Lang::tr("Зараз") + "\" data-weeks=\"" + escape("[" + weeks.join(",") + "]") + "\"></p>\n";
     html += "<label hidden>" + Lang::tr("Група: ") + "<select id=\"group\">" + options + "</select></label>\n" + sections;
-    html += "<footer><p>" + Lang::tr("Пари без позначки відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й. Перший тиждень починається ")
+    html += "<footer><p>" + Lang::tr("Пари без позначки тижня відбуваються щотижня. Чис. - 1-й тиждень циклу, знам. - 2-й. Перший тиждень починається ")
             + WeekCycle::mondayOf(calendar.semesterStart()).toString(kDateFormat) + ".</p>"
             + (end.isValid() ? "<p>" + Lang::tr("Останній день семестру: ") + end.toString(kDateFormat) + ".</p>" : QString())
             + "<p>" + Lang::tr("Це постійний розклад: замін викладачів, разових змін, свят і канікул на сторінці немає.") + "</p></footer>\n</main>\n";

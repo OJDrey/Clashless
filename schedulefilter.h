@@ -66,15 +66,27 @@ struct ScheduleFilter {
         return r.subjectName.contains(needle, Qt::CaseInsensitive)
                || r.teacherName.contains(needle, Qt::CaseInsensitive)
                || r.roomNumber.contains(needle, Qt::CaseInsensitive)
+               || typeName(r.shownType()).contains(needle, Qt::CaseInsensitive)
                || lessonGroups(r).contains(needle, Qt::CaseInsensitive);
     }
 };
 
 inline QString recordTitle(const ScheduleRecord &r) {
     QStringList tags;
+    if (r.shownType() != LessonType::None) tags << typeTag(r.shownType());
     if (r.weekType > 0) tags << Lang::tr("%1 тижд").arg(r.weekType);
     if (r.subgroup > 0) tags << Lang::tr("%1 підгр").arg(r.subgroup);
     return (tags.isEmpty() ? QString() : "[" + tags.join(", ") + "] ") + r.subjectName;
+}
+
+// Предмет разом із типом заняття для таблиць і календаря: «Бази даних (лекція)».
+inline QString typedSubject(const ScheduleRecord &r) { return subjectWithType(r.subjectName, r.shownType()); }
+
+// Аудиторія у списках, де її вибирають.
+inline QString roomLabel(const ClassroomItem &room) {
+    const QString type = typeName(room.type).toLower();
+    return type.isEmpty() ? Lang::tr("Ауд. %1 (місткість: %2)").arg(room.roomNumber, QString::number(room.capacity))
+                          : Lang::tr("Ауд. %1 (%2, місткість: %3)").arg(room.roomNumber, type, QString::number(room.capacity));
 }
 
 // Пара одним рядком для назви дії: «Бази даних, КІ-106, вівторок, 2 пара».
@@ -103,10 +115,11 @@ inline QString weekTag(int weekType) {
     }
 }
 
-// Позначка картки: тиждень і підгрупа, якщо пара не щотижнева чи не для всієї групи, та разова зміна.
-inline QString cardTag(const ScheduleRecord &r) {
+// Позначка картки: тип заняття, тиждень і підгрупа, якщо пара не щотижнева чи не для всієї групи, та разова зміна.
+inline QString cardTag(const ScheduleRecord &r, bool withType = true) {
     QStringList tags;
     if (!r.note.isEmpty()) tags << r.note;
+    if (withType && r.shownType() != LessonType::None) tags << typeTag(r.shownType());
     if (r.weekType > 0) tags << weekTag(r.weekType);
     if (r.subgroup > 0) tags << Lang::tr("%1 підгр.").arg(r.subgroup);
     return tags.join(QString(" ") + QChar(0x00B7) + " ");

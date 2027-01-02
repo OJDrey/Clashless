@@ -5,6 +5,7 @@
 #include "language.h"
 #include <QString>
 #include <algorithm>
+#include <optional>
 #include "databasemanager.h"
 
 // Розбір назв і номерів у файлах імпорту.
@@ -42,6 +43,40 @@ inline bool isLabel(const QString &cell, const char *source) {
 inline int parseSubgroup(const QString &text) {
     static_assert(MaxSubgroup == 4, "parseNumber приймає номери до 4");
     return isLabel(text, "Уся група") ? 0 : parseNumber(text);
+}
+
+// Номер стовпця за заголовком, починаючи зі стовпця from; -1, якщо у файлі його немає.
+inline int columnOf(const QStringList &header, const char *source, int from) {
+    for (int i = from; i < header.size(); ++i) {
+        if (isLabel(header[i], source)) return i;
+    }
+    return -1;
+}
+
+// Тип заняття чи аудиторії будь-якою з мов. Порожня комірка означає, що його не вказано, а nullopt - що такого типу немає.
+template <typename Type, size_t Count>
+std::optional<Type> parseType(const QString &text, const Type (&types)[Count]) {
+    const QString key = normalize(text);
+    if (key.isEmpty() || isLabel(text, "Не вказано")) return Type::None;
+    for (const Type type : types) {
+        if (key.startsWith(typeStem(type)) || isLabel(text, typeSource(type)) || isLabel(text, typeTagSource(type))) return type;
+    }
+    return std::nullopt;
+}
+
+template <typename Type, size_t Count>
+QString typeNames(const Type (&types)[Count]) {
+    QStringList names;
+    for (const Type type : types) names << typeName(type).toLower();
+    return names.join(", ");
+}
+
+inline QString unknownLessonType(const QString &cell) {
+    return Lang::tr("невідомий тип заняття «%1»: потрібно %2 або порожньо").arg(cell, typeNames(LessonTypes));
+}
+
+inline QString unknownRoomType(const QString &cell) {
+    return Lang::tr("невідомий тип аудиторії «%1»: потрібно %2 або порожньо").arg(cell, typeNames(RoomTypes));
 }
 
 // База розрізняє регістр назв, тому точний збіг має перевагу над нормалізованим.

@@ -22,6 +22,7 @@
 #include "databasemanager.h"
 #include "demodata.h"
 #include "language.h"
+#include "namelookup.h"
 #include "filedialogs.h"
 #include "scheduleimporter.h"
 #include "scheduleanalysis.h"
@@ -84,7 +85,7 @@ class TstSmartSchedule : public QObject {
     }
 
     // Сторінка розкладу, де в кожній клітинці стоять потокові пари на вказані тижні.
-    static QString fullPage(int pairs, const QList<int> &weeks) {
+    static QString fullPage(int pairs, const QList<int> &weeks, LessonType type = LessonType::None) {
         QList<BellItem> bells;
         QList<ScheduleRecord> records;
         for (int pair = 1; pair <= pairs; ++pair) {
@@ -95,7 +96,7 @@ class TstSmartSchedule : public QObject {
                 for (int week : weeks) {
                     ScheduleRecord r;
                     r.dayOfWeek = day; r.pairNumber = pair; r.weekType = week;
-                    r.groupId = 1; r.subjectId = week + 1; r.teacherId = week + 1; r.classroomId = week + 1;
+                    r.groupId = 1; r.subjectId = week + 1; r.teacherId = week + 1; r.classroomId = week + 1; r.lessonType = type;
                     r.subjectName = "Об'єктно-орієнтоване програмування"; r.teacherName = "Бондаренко О. І."; r.roomNumber = "305";
                     r.groupName = "КІ-106"; r.groupNames = QStringList{"ІПЗ-31", "КІ-106", "КН-223"}; r.colorHex = "#2196F3";
                     records << r;
@@ -1312,6 +1313,9 @@ private slots:
         const QString dense = fullPage(6, {1, 2});
         QCOMPARE(pdfPages({usual}), 1);
         QCOMPARE(pdfPages({dense}), 1);
+        // Тип заняття додає картці рядок.
+        QCOMPARE(pdfPages({fullPage(6, {0}, LessonType::Practice)}), 1);
+        QCOMPARE(pdfPages({fullPage(6, {1, 2}, LessonType::Practice)}), 1);
 
         // Кожна група починає нову сторінку, і щільний розклад не зсуває наступні.
         QCOMPARE(pdfPages({usual, dense, usual}), 3);
@@ -1908,8 +1912,9 @@ private slots:
         const QString backup = m_dir.filePath("v1110-backup.db");
         QVERIFY2(db.backupTo(backup, err), qPrintable(err));
 
-        // Оновлені таблиці мають ще стовпці закріплення й рівня побажання, для всіх рядків нульові.
-        const QString after = QString(before).replace(QRegularExpression("^((schedule|teacher_busy_times)\\|.*)$", QRegularExpression::MultilineOption), "\\1|0");
+        // Оновлені таблиці мають ще стовпці закріплення, типу заняття й рівня побажання, для всіх рядків нульові.
+        const QString after = QString(before).replace(QRegularExpression("^((schedule|teacher_busy_times)\\|.*)$", QRegularExpression::MultilineOption), "\\1|0")
+                                  .replace(QRegularExpression("^(schedule\\|.*)$", QRegularExpression::MultilineOption), "\\1|0");
         const auto check = [&] {
             QCOMPARE(dump(), after);
             QCOMPARE(count("PRAGMA foreign_keys"), 1);
@@ -2322,7 +2327,7 @@ private slots:
             QVERIFY2(TableFile::write(path, Curriculum::toRows(plan), err), qPrintable(err));
             QCOMPARE(TableFile::read(path, err), Curriculum::toRows(plan));
         }
-        QCOMPARE(Curriculum::toRows(plan)[1], QStringList({"КІ-106, КН-223", "", "Системне програмування", "Марцюк О. В.", "1,5", "204"}));
+        QCOMPARE(Curriculum::toRows(plan)[1], QStringList({"КІ-106, КН-223", "", "Системне програмування", "Марцюк О. В.", "1,5", "204", "", ""}));
 
         // Наявний рядок змінюється, новий додається разом із тим, чого немає в довідниках; хибні пропускаються.
         const QList<QStringList> rows = {
@@ -2859,8 +2864,8 @@ private slots:
         QVERIFY(db.addScheduleRecord(lesson, err));
         QVERIFY(db.addScheduleRecord(rec(1, 2, 2, 2, 2), err));
         auto file = ScheduleImporter::toRows(db.getAllScheduleRecords());
-        QCOMPARE(file[1].last(), QString("так"));
-        QCOMPARE(file[2].last(), QString());
+        QCOMPARE(file[1][8], QString("так"));
+        QCOMPARE(file[2][8], QString());
 
         // Файл повертає позначку разом із парою.
         auto rows = ScheduleImporter::parse(file);
@@ -2870,13 +2875,13 @@ private slots:
         const auto again = db.getAllScheduleRecords();
         QVERIFY(again[0].pinned && !again[1].pinned);
 
-        file[2].last() = "може";
+        file[2][8] = "може";
         QVERIFY(ScheduleImporter::parse(file)[1].error.contains("може"));
-        file[2].last() = "Ні";
+        file[2][8] = "Ні";
         QVERIFY(ScheduleImporter::parse(file)[1].error.isEmpty() && !ScheduleImporter::parse(file)[1].record.pinned);
         // У файлі без цього стовпця на його місці можуть стояти власні нотатки.
-        file[0].last() = "Примітка";
-        file[2].last() = "перевірити";
+        file[0][8] = "Примітка";
+        file[2][8] = "перевірити";
         for (const auto &row : ScheduleImporter::parse(file)) QVERIFY(row.error.isEmpty() && !row.record.pinned);
         for (const auto &row : ScheduleImporter::parse(file.mid(1))) QVERIFY(row.error.isEmpty() && !row.record.pinned);
 
@@ -4108,7 +4113,7 @@ private slots:
         QCOMPARE(TableFile::readSheet(path, "Дані", err), book.data);
         const QByteArray grid = sheetXml(path, 1), list = sheetXml(path, 6);
         QVERIFY(grid.contains("fitToHeight=\"1\" orientation=\"landscape\"") && grid.contains("topLeftCell=\"B4\"") && grid.contains("state=\"frozen\""));
-        QVERIFY(list.contains("fitToHeight=\"0\"") && list.contains("<autoFilter ref=\"A1:I6\"/>"));
+        QVERIFY(list.contains("fitToHeight=\"0\"") && list.contains("<autoFilter ref=\"A1:J6\"/>"));
         QVERIFY(list.indexOf("<sheetPr>") < list.indexOf("<dimension") && list.indexOf("</sheetData>") < list.indexOf("<autoFilter") && list.indexOf("<autoFilter") < list.indexOf("<pageMargins"));
 
         // Високий розклад краще вміщається на книжкову сторінку.
@@ -4202,12 +4207,13 @@ private slots:
         for (int day = 1; day <= 6; ++day) lessons << rec(1, 1, 1, day, 1, day % 5);
         lessons[1].subgroup = 2;
         lessons[2].pinned = true;
+        for (int i = 0; i < 4; ++i) lessons[i].lessonType = LessonTypes[i];
         for (auto &r : lessons) {
             r.groupName = "G-1"; r.groupNames = QStringList{"G-1"}; r.subjectName = "S"; r.teacherName = "T"; r.roomNumber = "R";
         }
         PlanItem item;
         item.groupIds = {1, 2}; item.groupNames = QStringList{"КІ-106", "КН-223"}; item.subjectName = "Бази даних"; item.teacherName = "Геник М. С.";
-        item.pairsPerTwoWeeks = 3; item.subgroup = 1;
+        item.pairsPerTwoWeeks = 3; item.subgroup = 1; item.lessonType = LessonType::Seminar; item.roomType = RoomType::Computer;
 
         for (const auto &[from, to] : {std::pair("uk", "en"), std::pair("en", "uk"), std::pair("en", "en")}) {
             Lang::use(from);
@@ -4225,12 +4231,13 @@ private slots:
             for (int i = 0; i < rows.size(); ++i) {
                 QVERIFY2(rows[i].error.isEmpty(), qPrintable(rows[i].error));
                 const auto &a = rows[i].record, &b = lessons[i];
-                QVERIFY(a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType && a.subgroup == b.subgroup && a.pinned == b.pinned);
+                QVERIFY(a.dayOfWeek == b.dayOfWeek && a.pairNumber == b.pairNumber && a.weekType == b.weekType && a.subgroup == b.subgroup && a.pinned == b.pinned && a.lessonType == b.lessonType);
             }
             const auto parsed = Curriculum::parse(TableFile::read(plan, err));
             QCOMPARE(parsed.size(), 1);
             QVERIFY2(parsed[0].error.isEmpty(), qPrintable(parsed[0].error));
             QVERIFY(parsed[0].pairsPerTwoWeeks == 3 && parsed[0].subgroup == 1 && parsed[0].subject == "Бази даних");
+            QVERIFY(parsed[0].lessonType == LessonType::Seminar && parsed[0].roomType == RoomType::Computer);
         }
     }
 
@@ -4248,6 +4255,7 @@ private slots:
         QVERIFY2(db.saveLesson(rec(1, 1, 1, 6, 3), {1}, {}, err), qPrintable(err));
         const QDate monday(2026, 9, 7);
         QVERIFY2(db.changeSubstitutions({Substitution{monday, 1, 1, 2, {}, {}}}, {}, err), qPrintable(err));
+        QVERIFY2(db.setLessonType(db.getAllScheduleRecords().first(), LessonType::Lecture, err), qPrintable(err));
         QVERIFY2(db.saveLessonChanges({LessonChange{monday.addDays(1), 2, 2, {}, 0, 0, {}, {}, 0},
                                        LessonChange{monday.addDays(2), 2, 1, monday, 4, 0, {}, {}, 0}}, {}, err), qPrintable(err));
         const auto records = db.getAllScheduleRecords();
@@ -4503,6 +4511,352 @@ private slots:
         // Копія повертає все назад.
         QVERIFY2(db.restoreFrom(copy, err), qPrintable(err));
         unchanged();
+    }
+
+    void T150_lessonTypeIsSharedAndKept() {
+        QString err;
+        const auto types = [this] {
+            QList<int> list;
+            for (const auto &r : db.getAllScheduleRecords()) list << static_cast<int>(r.shownType());
+            return list;
+        };
+        // Тип не обов'язковий, а для груп потоку він спільний.
+        QVERIFY2(db.saveLesson(rec(0, 1, 1, 1, 1), {1, 2}, {}, err), qPrintable(err));
+        QCOMPARE(types(), QList<int>({0, 0}));
+        ScheduleRecord third = rec(3, 1, 1, 1, 1);
+        third.lessonType = LessonType::Lecture;
+        QVERIFY2(db.addScheduleRecord(third, err), qPrintable(err));
+        QCOMPARE(types(), QList<int>({1, 1, 1}));
+        QVERIFY(db.deleteScheduleRecords({db.getAllScheduleRecords().last().id}));
+        QVERIFY2(db.addScheduleRecord(rec(3, 1, 1, 1, 1), err), qPrintable(err));
+        QCOMPARE(types(), QList<int>({1, 1, 1}));
+
+        // Перенесення копіює записи, видаляє їх і додає знову. Вимкнений тип не видно, але він теж лишається.
+        const auto move = [&](int day) {
+            auto planned = db.getAllScheduleRecords();
+            QList<int> ids;
+            for (auto &r : planned) {
+                ids << r.id;
+                r.dayOfWeek = day;
+            }
+            const UndoStep step("перенесення");
+            return db.saveLesson(planned.first(), {1, 2, 3}, ids, err);
+        };
+        QVERIFY2(move(2), qPrintable(err));
+        QCOMPARE(types(), QList<int>({1, 1, 1}));
+        QVERIFY(db.saveSetting("lessonTypes", "0"));
+        QVERIFY2(move(3), qPrintable(err));
+        QCOMPARE(types(), QList<int>({0, 0, 0}));
+        ScheduleRecord hidden;
+        QVERIFY(db.getScheduleRecord(db.getAllScheduleRecords().first().id, hidden));
+        QVERIFY(hidden.lessonType == LessonType::Lecture && hidden.shownType() == LessonType::None);
+        QCOMPARE(cardTag(db.getAllScheduleRecords().first()), QString());
+        QVERIFY(db.saveSetting("lessonTypes", "1"));
+        QCOMPARE(types(), QList<int>({1, 1, 1}));
+
+        // Тип можна прибрати, а скасування його повертає.
+        ScheduleRecord untyped = db.getAllScheduleRecords().first();
+        untyped.lessonType = LessonType::None;
+        QList<int> ids;
+        for (const auto &r : db.getAllScheduleRecords()) ids << r.id;
+        {
+            const UndoStep step("зміна пари");
+            QVERIFY2(db.saveLesson(untyped, {1, 2, 3}, ids, err), qPrintable(err));
+        }
+        QCOMPARE(types(), QList<int>({0, 0, 0}));
+        QCOMPARE(db.undoLog().undo(err), UndoLog::Result::Done);
+        QCOMPARE(types(), QList<int>({1, 1, 1}));
+    }
+
+    void T151_roomAndPlanTypes() {
+        QString err;
+        const auto typeOf = [this](int id) {
+            for (const auto &room : db.getClassrooms()) {
+                if (room.id == id) return room.type;
+            }
+            return RoomType::None;
+        };
+        QVERIFY(typeOf(1) == RoomType::None);
+        QVERIFY2(db.saveClassroom(1, "201", 30, err, RoomType::Computer), qPrintable(err));
+        QVERIFY2(db.saveClassroom(0, "401", 90, err, RoomType::Lecture), qPrintable(err));
+        QVERIFY(typeOf(1) == RoomType::Computer && typeOf(4) == RoomType::Lecture);
+        QVERIFY(db.getFreeClassrooms(1, 1, 0).last().type == RoomType::Lecture);
+        // Поки типи вимкнено, зміна аудиторії їх не стирає.
+        QVERIFY(db.saveSetting("roomTypes", "0"));
+        QVERIFY(typeOf(1) == RoomType::None && db.getFreeClassrooms(1, 1, 0).last().type == RoomType::None);
+        QVERIFY2(db.saveClassroom(1, "201-А", 32, err), qPrintable(err));
+        QVERIFY(db.saveSetting("roomTypes", "1"));
+        QVERIFY(typeOf(1) == RoomType::Computer);
+        QVERIFY2(db.saveClassroom(1, "201-А", 32, err, RoomType::None), qPrintable(err));
+        QVERIFY(typeOf(1) == RoomType::None);
+
+        // Лекції й лабораторні того самого викладача - різні рядки плану, два однакові рядки - ні.
+        PlanItem lecture = planItem({1}, 1, 1, 2), lab = lecture;
+        lecture.lessonType = LessonType::Lecture;
+        lab.lessonType = LessonType::Lab;
+        lab.roomType = RoomType::Computer;
+        QVERIFY2(db.savePlanItem(lecture, err), qPrintable(err));
+        QVERIFY2(db.savePlanItem(lab, err), qPrintable(err));
+        QVERIFY(!db.savePlanItem(lab, err));
+        // Певна аудиторія робить тип зайвим.
+        PlanItem exact = lab;
+        exact.classroomId = 2;
+        QVERIFY2(db.savePlanItem(exact, err), qPrintable(err));
+        QCOMPARE(count("SELECT room_type FROM plan_items WHERE classroom_id = 2"), 0);
+
+        // З вимкненими типами новий рядок, такий самий на вигляд, зайвий, а зміна наявного лишає його тип.
+        QVERIFY(db.saveSetting("lessonTypes", "0") && db.saveSetting("roomTypes", "0"));
+        QVERIFY(!db.savePlanItem(planItem({1}, 1, 1, 4), err));
+        for (PlanItem item : db.getPlanItems()) {
+            QVERIFY(item.shownType() == LessonType::None && item.neededRoomType() == RoomType::None);
+            item.pairsPerTwoWeeks = 6;
+            QVERIFY2(db.savePlanItem(item, err), qPrintable(err));
+        }
+        QCOMPARE(count("SELECT COUNT(*) FROM plan_items WHERE lesson_type = 3 AND pairs_per_two_weeks = 6"), 2);
+        QCOMPARE(count("SELECT COUNT(*) FROM plan_items WHERE room_type = 3"), 1);
+        QCOMPARE(count("UPDATE plan_items SET room_type = -1"), -1);
+
+        // База версії 1.20.0, де цих стовпців ще немає.
+        QVERIFY2(db.addScheduleRecord(rec(1, 1, 1, 1, 1), err), qPrintable(err));
+        const QString backup = m_dir.filePath("types-backup.db");
+        QVERIFY2(db.backupTo(backup, err), qPrintable(err));
+        {
+            QSqlDatabase old = QSqlDatabase::addDatabase("QSQLITE", "old_types");
+            old.setDatabaseName(backup);
+            QVERIFY(old.open());
+            QSqlQuery query(old);
+            for (const char *sql : {"ALTER TABLE schedule DROP COLUMN lesson_type", "ALTER TABLE plan_items DROP COLUMN lesson_type",
+                                    "ALTER TABLE plan_items DROP COLUMN room_type", "ALTER TABLE classrooms DROP COLUMN room_type",
+                                    "DELETE FROM settings WHERE key IN ('lessonTypes', 'roomTypes')"})
+                QVERIFY2(query.exec(sql), qPrintable(query.lastError().text()));
+        }
+        QSqlDatabase::removeDatabase("old_types");
+        QVERIFY2(db.restoreFrom(backup, err), qPrintable(err));
+        QVERIFY(db.usesLessonTypes() && db.usesRoomTypes());
+        QCOMPARE(db.getPlanItems().size(), 3);
+        QCOMPARE(db.getAllScheduleRecords().size(), 1);
+        QVERIFY2(db.setLessonType(db.getAllScheduleRecords().first(), LessonType::Seminar, err), qPrintable(err));
+        QVERIFY(db.getAllScheduleRecords().first().shownType() == LessonType::Seminar);
+    }
+
+    void T152_planCountsLessonsByType() {
+        QString err;
+        const auto add = [&](int day, int room, LessonType type) {
+            ScheduleRecord r = rec(1, 1, room, day, 1);
+            r.lessonType = type;
+            return db.addScheduleRecord(r, err);
+        };
+        const auto placed = [this] {
+            const auto coverage = Curriculum::cover(db.getPlanItems(), db.getAllScheduleRecords());
+            QMap<int, int> byType;
+            for (const auto &item : db.getPlanItems()) byType[static_cast<int>(item.lessonType)] += coverage.placed.value(item.id) / 4;
+            return byType;
+        };
+        PlanItem lecture = planItem({1}, 1, 1, 4), lab = lecture;
+        lecture.lessonType = LessonType::Lecture;
+        lab.lessonType = LessonType::Lab;
+        QVERIFY(db.savePlanItem(lab, err) && db.savePlanItem(lecture, err));
+
+        // Лекції не закривають лабораторних, а пара без типу йде туди, де бракує.
+        QVERIFY(add(1, 1, LessonType::Lecture) && add(2, 1, LessonType::Lecture) && add(3, 1, LessonType::Lecture));
+        QCOMPARE(placed(), (QMap<int, int>{{1, 2}, {3, 0}}));
+        QVERIFY(add(4, 1, LessonType::None));
+        QCOMPARE(placed(), (QMap<int, int>{{1, 2}, {3, 1}}));
+        // Вимкнені типи розклад не ділять: чотири пари закривають обидва рядки.
+        QVERIFY(db.saveSetting("lessonTypes", "0"));
+        QCOMPARE(placed(), (QMap<int, int>{{1, 2}, {3, 2}}));
+        QVERIFY(Curriculum::fromSchedule({}, db.getAllScheduleRecords()).size() == 1);
+        QVERIFY(db.saveSetting("lessonTypes", "1"));
+
+        // З розкладу в план лекції й лабораторні потрапляють окремо, а рядок без типу підходить для будь-яких.
+        QVERIFY(add(5, 2, LessonType::Seminar));
+        auto taken = Curriculum::fromSchedule(db.getPlanItems(), db.getAllScheduleRecords());
+        QCOMPARE(taken.size(), 1);
+        QVERIFY(taken[0].lessonType == LessonType::Seminar && taken[0].classroomId == 2);
+        QVERIFY(Curriculum::fromSchedule({planItem({1}, 1, 1, 2)}, db.getAllScheduleRecords()).isEmpty());
+
+        // Пари в різних аудиторіях одного типу означають, що потрібна будь-яка такого типу.
+        QVERIFY(db.saveClassroom(1, "201", 30, err, RoomType::Computer) && db.saveClassroom(2, "204", 40, err, RoomType::Computer));
+        QVERIFY(db.deleteScheduleForGroup(1));
+        QVERIFY(add(1, 1, LessonType::Lab) && add(2, 2, LessonType::Lab) && add(3, 3, LessonType::None));
+        taken = Curriculum::fromSchedule({}, db.getAllScheduleRecords());
+        QCOMPARE(taken.size(), 2);
+        QVERIFY(taken[1].lessonType == LessonType::Lab && taken[1].classroomId == 0 && taken[1].neededRoomType() == RoomType::Computer);
+        QVERIFY(taken[0].classroomId == 3);
+
+        // Рядок, якому потрібен комп'ютерний клас, забирає пару в ньому раніше, ніж рядок без вимог.
+        PlanItem any = planItem({2}, 2, 2, 2), computer = any;
+        any.id = 1;
+        computer.id = 2;
+        computer.roomType = RoomType::Computer;
+        ScheduleRecord inComputer = rec(2, 2, 1, 1, 2);
+        inComputer.subjectId = 2;
+        inComputer.roomType = RoomType::Computer;
+        QCOMPARE(Curriculum::cover({any, computer}, {inComputer}).placed.value(2), 4);
+    }
+
+    void T153_generatorUsesRoomTypes() {
+        QString err;
+        QVERIFY(db.saveClassroom(1, "201", 30, err, RoomType::Computer) && db.saveClassroom(2, "204", 40, err, RoomType::Lecture));
+        QVERIFY(db.saveGroup(1, "КІ-106", 20, err));
+        PlanItem lecture = planItem({1}, 1, 1, 4), lab = lecture;
+        lecture.lessonType = LessonType::Lecture;
+        lecture.roomType = RoomType::Lecture;
+        lab.lessonType = LessonType::Lab;
+        lab.roomType = RoomType::Computer;
+        QVERIFY(db.savePlanItem(lecture, err) && db.savePlanItem(lab, err));
+
+        GeneratorInput input = generatorInput();
+        const auto result = ScheduleGenerator(input).run();
+        QCOMPARE(scheduleProblem(input, result), QString());
+        QVERIFY(result.unplaced.isEmpty());
+        QCOMPARE(result.lessons.size(), 4);
+        for (const auto &r : result.lessons) QCOMPARE(r.classroomId, r.lessonType == LessonType::Lecture ? 2 : 1);
+        QVERIFY2(db.replaceRecords({}, result.lessons, err), qPrintable(err));
+        QCOMPARE(count("SELECT COUNT(*) FROM schedule WHERE lesson_type = 3 AND classroom_id = 1"), 2);
+
+        // Причина називає тип, якого бракує.
+        const auto reason = [&](RoomType type, int students) {
+            if (!db.saveGroup(2, "КН-223", students, err)) return err;
+            PlanItem item = planItem({2}, 2, 2, 2);
+            item.id = 99;
+            item.roomType = type;
+            GeneratorInput own = generatorInput();
+            own.plan = {item};
+            const auto unplaced = ScheduleGenerator(own).run().unplaced;
+            return unplaced.isEmpty() ? QString() : unplaced.first().reason;
+        };
+        QCOMPARE(reason(RoomType::Gym, 10), QString("у довіднику немає аудиторії потрібного типу (спортзал)"));
+        QCOMPARE(reason(RoomType::Computer, 35), QString("немає аудиторії потрібного типу (комп'ютерна) на стільки студентів: 35"));
+        QCOMPARE(reason(RoomType::Computer, 10), QString());
+        QCOMPARE(reason(RoomType::None, 90), QString("немає аудиторії на стільки студентів: 90"));
+        // Вимкнені типи складання не обмежують.
+        QVERIFY(db.saveClassroom(1, "201", 30, err, RoomType::Gym) && db.saveSetting("roomTypes", "0"));
+        input = generatorInput();
+        input.schedule.clear();
+        QVERIFY(ScheduleGenerator(input).run().unplaced.isEmpty());
+        QVERIFY(db.saveSetting("roomTypes", "1"));
+        input = generatorInput();
+        input.schedule.clear();
+        QCOMPARE(ScheduleGenerator(input).run().unplaced.size(), 1);
+
+        // Складання заново за планом без типів не стирає типів, указаних у самих парах, навіть вимкнених.
+        for (const QString &on : {QString("1"), QString("0")}) {
+            QVERIFY(db.saveSetting("lessonTypes", on));
+            GeneratorInput again = generatorInput();
+            again.plan = {planItem({1}, 1, 1, 8)};
+            again.plan[0].id = 1;
+            again.plan[0].lessonTypeHidden = on == "0";
+            again.rebuild = true;
+            const auto rebuilt = ScheduleGenerator(again).run();
+            QCOMPARE(rebuilt.removedIds.size(), 4);
+            QMap<LessonType, int> kinds;
+            for (const auto &r : rebuilt.lessons) ++kinds[r.lessonType];
+            QCOMPARE(kinds, (QMap<LessonType, int>{{LessonType::Lecture, 2}, {LessonType::Lab, 2}}));
+        }
+    }
+
+    void T154_typesInFiles() {
+        QString err;
+        ScheduleRecord typed = rec(1, 1, 1, 1, 1);
+        typed.lessonType = LessonType::Lab;
+        QVERIFY(db.addScheduleRecord(typed, err) && db.addScheduleRecord(rec(1, 2, 2, 2, 2), err));
+        auto file = ScheduleImporter::toRows(db.getAllScheduleRecords());
+        QCOMPARE(file[0].last(), QString("Тип заняття"));
+        QCOMPARE(file[1].last(), QString("Лабораторна"));
+        QCOMPARE(file[2].last(), QString());
+        auto rows = ScheduleImporter::parse(file);
+        ImportOptions options;
+        options.replaceGroups = true;
+        QCOMPARE(ScheduleImporter::run(rows, options).imported, 2);
+        QVERIFY(db.getAllScheduleRecords().first().shownType() == LessonType::Lab);
+
+        // Тип можна дописати й від руки; невідомий - помилка, у якій названо відомі.
+        const QList<QPair<QString, LessonType>> written = {{"лаб. робота", LessonType::Lab}, {"ПРАКТИЧНЕ заняття", LessonType::Practice}, {"Lecture", LessonType::Lecture},
+                                                           {"сем.", LessonType::Seminar}, {"не вказано", LessonType::None}, {" ", LessonType::None}};
+        for (const auto &[text, type] : written) {
+            file[1].last() = text;
+            const auto row = ScheduleImporter::parse(file).first();
+            QVERIFY2(row.error.isEmpty() && row.record.lessonType == type, qPrintable(text));
+        }
+        file[1].last() = "семестрова";
+        QCOMPARE(ScheduleImporter::parse(file).first().error, QString("невідомий тип заняття «семестрова»: потрібно лекція, практична, лабораторна, семінар або порожньо"));
+        // У файлі без цього стовпця там можуть бути власні нотатки, а вимкнених типів програма не читає й не пише.
+        auto notes = file;
+        notes[0].last() = "Примітка";
+        QVERIFY(ScheduleImporter::parse(notes).first().error.isEmpty());
+        QVERIFY(ScheduleImporter::parse(file.mid(1)).first().error.isEmpty());
+        QVERIFY(db.saveSetting("lessonTypes", "0"));
+        QVERIFY(ScheduleImporter::parse(file).first().error.isEmpty());
+        QCOMPARE(ScheduleImporter::toRows(db.getAllScheduleRecords())[1].size(), 9);
+        QCOMPARE(Curriculum::header().size(), 7);
+        QVERIFY(db.saveSetting("lessonTypes", "1"));
+
+        // План: рядки, що відрізняються лише типом, змінюються окремо.
+        PlanItem lecture = planItem({1}, 1, 1, 2), lab = lecture;
+        lecture.lessonType = LessonType::Lecture;
+        lab.lessonType = LessonType::Lab;
+        lab.roomType = RoomType::Computer;
+        QVERIFY(db.savePlanItem(lecture, err) && db.savePlanItem(lab, err));
+        auto plan = Curriculum::toRows(db.getPlanItems());
+        QCOMPARE(plan[2].mid(5), QStringList({"", "Лабораторна", "Комп'ютерна"}));
+        const auto pairs = [this] { return QPair<int, int>(count("SELECT pairs_per_two_weeks FROM plan_items WHERE lesson_type = 1"), count("SELECT pairs_per_two_weeks FROM plan_items WHERE lesson_type = 3")); };
+        plan[1][4] = "2";
+        plan[2][4] = "3";
+        QCOMPARE(Curriculum::import(Curriculum::parse(plan)).saved, 2);
+        QCOMPARE(pairs(), qMakePair(4, 6));
+        QCOMPARE(db.getPlanItems().size(), 2);
+        // Файл без стовпців типу змінює ті самі рядки й типів не стирає.
+        for (auto &row : plan) row = row.mid(0, 6);
+        plan[1][4] = "5";
+        plan[2][4] = "6";
+        QCOMPARE(Curriculum::import(Curriculum::parse(plan)).saved, 2);
+        QCOMPARE(pairs(), qMakePair(10, 12));
+        QCOMPARE(count("SELECT COUNT(*) FROM plan_items WHERE room_type = 3"), 1);
+        plan = Curriculum::toRows(db.getPlanItems());
+        plan[1].last() = "космодром";
+        QVERIFY(Curriculum::parse(plan).first().error.contains("космодром"));
+    }
+
+    void T155_typesOnCards() {
+        ScheduleRecord r = rec(1, 1, 1, 1, 1, 1);
+        r.subjectName = "Бази даних";
+        r.subgroup = 2;
+        r.lessonType = LessonType::Lab;
+        QCOMPARE(cardTag(r), QString("лаб. · чис. · 2 підгр."));
+        QCOMPARE(cardTag(r, false), QString("чис. · 2 підгр."));
+        QCOMPARE(recordTitle(r), QString("[лаб., 1 тижд, 2 підгр] Бази даних"));
+        QCOMPARE(typedSubject(r), QString("Бази даних (лабораторна)"));
+        ScheduleFilter filter;
+        filter.text = "лаборат";
+        QVERIFY(filter.matches(r));
+        r.typeHidden = true;
+        QCOMPARE(cardTag(r), QString("чис. · 2 підгр."));
+        QCOMPARE(typedSubject(r), QString("Бази даних"));
+        QVERIFY(!filter.matches(r));
+        QCOMPARE(roomLabel({1, "204", 40, RoomType::Computer}), QString("Ауд. 204 (комп'ютерна, місткість: 40)"));
+        QCOMPARE(roomLabel({1, "204", 40}), QString("Ауд. 204 (місткість: 40)"));
+
+        // Назви перекладено, і всі вони різні: за ними тип упізнають у файлах.
+        const UkrainianAgain restore;
+        for (const QString &code : Lang::codes()) {
+            Lang::use(code);
+            QSet<QString> lessons, rooms;
+            for (const LessonType type : LessonTypes) {
+                lessons << typeName(type);
+                QVERIFY(!typeTag(type).isEmpty() && (code == "uk" || !hasUkrainian(typeName(type) + typeTag(type))));
+                QVERIFY(NameLookup::parseType(typeName(type), LessonTypes) == type && NameLookup::parseType(typeTag(type), LessonTypes) == type);
+            }
+            for (const RoomType type : RoomTypes) {
+                rooms << typeName(type);
+                QVERIFY(code == "uk" || !hasUkrainian(typeName(type)));
+                QVERIFY(NameLookup::parseType(typeName(type), RoomTypes) == type);
+            }
+            QCOMPARE(lessons.size(), 4);
+            QCOMPARE(rooms.size(), 5);
+        }
+        // Тип, доданий новішою версією програми, не показуємо.
+        QVERIFY(typeName(LessonType(77)).isEmpty() && typeTag(LessonType(77)).isEmpty() && typeName(RoomType(77)).isEmpty());
     }
 };
 

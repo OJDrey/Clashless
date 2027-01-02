@@ -9,6 +9,7 @@
 #include <vector>
 #include "databasemanager.h"
 
+// Вимкнених типів у цих даних немає: їх прибирає або позначає прихованими DatabaseManager.
 struct GeneratorInput {
     QList<PlanItem> plan;
     QList<ScheduleRecord> schedule;  // увесь наявний розклад
@@ -80,6 +81,7 @@ private:
     void improve();
     GeneratorResult result() const;
     QString reasonFor(const Unit &unit) const;
+    static bool suits(const ClassroomItem &room, const PlanItem &item);  // чи аудиторія того типу, який потрібен рядкові плану
 
     int cell(int resource, int time, int week) const { return (resource * m_times + time) * m_cycle + week; }
     int dayCell(int resource, int day, int week) const { return (resource * m_input.days + day) * m_cycle + week; }
@@ -102,6 +104,7 @@ private:
     GeneratorInput m_input;
     QList<ScheduleRecord> m_kept;
     QList<int> m_removedIds;
+    QHash<int, QList<LessonType>> m_oldTypes;  // за рядком плану: типи прибраних пар
     int m_cycle = 2;  // скільки різних тижнів розглядаємо: 2 або 4
     int m_pairs = 0;
     int m_times = 0;

@@ -2,6 +2,7 @@
 #include "language.h"
 #include "databasemanager.h"
 #include "groupsubjectsdialog.h"
+#include "namelookup.h"
 #include "teacherwishesdialog.h"
 
 namespace {
@@ -100,16 +101,28 @@ ReferenceConfig ReferenceConfigs::teachers()
 
 ReferenceConfig ReferenceConfigs::classrooms()
 {
-    return makeConfig(Lang::tr("Керування аудиторіями"),
-        {{Lang::tr("Номер аудиторії"), ReferenceField::Text}, {Lang::tr("Місткість"), ReferenceField::Number}},
-        Entity::Classroom,
-        [] {
+    const bool typed = DatabaseManager::instance().usesRoomTypes();
+    QList<ReferenceField> fields = {{Lang::tr("Номер аудиторії"), ReferenceField::Text}, {Lang::tr("Місткість"), ReferenceField::Number}};
+    if (typed) {
+        ReferenceField type{Lang::tr("Тип аудиторії"), ReferenceField::Choice};
+        type.source = "Тип аудиторії";
+        for (const RoomType t : RoomTypes) type.choices << typeName(t);
+        fields << type;
+    }
+    return makeConfig(Lang::tr("Керування аудиторіями"), fields, Entity::Classroom,
+        [typed] {
             QList<ReferenceRow> rows;
-            for (const auto &c : DatabaseManager::instance().getClassrooms())
+            for (const auto &c : DatabaseManager::instance().getClassrooms()) {
                 rows.append(ReferenceRow{c.id, {c.roomNumber, QString::number(c.capacity)}});
+                if (typed) rows.last().values << typeName(c.type);
+            }
             return rows;
         },
-        [](int id, const QStringList &v, QString &error) {
-            return DatabaseManager::instance().saveClassroom(id, v[0], v[1].toInt(), error);
+        [typed](int id, const QStringList &v, QString &error) {
+            if (!typed) return DatabaseManager::instance().saveClassroom(id, v[0], v[1].toInt(), error);
+            const auto type = NameLookup::parseType(v[2], RoomTypes);
+            if (type) return DatabaseManager::instance().saveClassroom(id, v[0], v[1].toInt(), error, type);
+            error = NameLookup::unknownRoomType(v[2]);
+            return false;
         });
 }

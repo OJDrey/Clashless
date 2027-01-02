@@ -39,6 +39,11 @@ void ScheduleGenerator::prepare() {
         if (m_input.rebuild && !r.pinned && coverage.recordIds.contains(r.id)) m_removedIds << r.id;
         else m_kept << r;
     }
+    for (auto it = coverage.lessons.cbegin(); m_input.rebuild && it != coverage.lessons.cend(); ++it) {
+        for (const auto &r : it.value()) {
+            if (!r.pinned && r.lessonType != LessonType::None) m_oldTypes[it.key()] << r.lessonType;
+        }
+    }
     m_cycle = Curriculum::weekCycle(m_kept);
     // Під час складання заново в плані вже виконано лише закріплене. Його частку рахуємо за новим циклом: разом
     // із прибраними парами розклад міг перестати бути чотиритижневим.
@@ -119,7 +124,8 @@ void ScheduleGenerator::prepare() {
         }
         QList<ClassroomItem> allowed = m_input.rooms;
         allowed.removeIf([&](const ClassroomItem &room) {
-            return source.classroomId > 0 ? room.id != source.classroomId : room.capacity < item.students;
+            if (source.classroomId > 0) return room.id != source.classroomId;
+            return room.capacity < item.students || !suits(room, source);
         });
         std::stable_sort(allowed.begin(), allowed.end(), [](const auto &a, const auto &b) { return a.capacity < b.capacity; });
         for (const auto &room : allowed) {
@@ -137,6 +143,10 @@ void ScheduleGenerator::prepare() {
     }
     m_places.assign(m_units.size(), Place());
     m_itemDays.assign(m_items.size() * m_input.days * m_cycle, 0);
+}
+
+bool ScheduleGenerator::suits(const ClassroomItem &room, const PlanItem &item) {
+    return item.neededRoomType() == RoomType::None || room.type == item.neededRoomType();
 }
 
 int ScheduleGenerator::dayCost(int resource, int day, quint64 pairs) const {
@@ -452,7 +462,15 @@ void ScheduleGenerator::improve() {
 QString ScheduleGenerator::reasonFor(const Unit &unit) const {
     const Item &item = m_items[unit.item];
     if (m_times == 0) return Lang::tr("розклад дзвінків порожній");
-    if (item.rooms.empty()) return m_input.rooms.isEmpty() ? Lang::tr("у довіднику немає аудиторій") : Lang::tr("немає аудиторії на стільки студентів: %1").arg(item.students);
+    const PlanItem &source = m_input.plan[item.plan];
+    const QString roomType = typeName(source.neededRoomType()).toLower();
+    if (item.rooms.empty()) {
+        if (m_input.rooms.isEmpty()) return Lang::tr("у довіднику немає аудиторій");
+        if (roomType.isEmpty()) return Lang::tr("немає аудиторії на стільки студентів: %1").arg(item.students);
+        const bool exists = std::any_of(m_input.rooms.cbegin(), m_input.rooms.cend(), [&source](const ClassroomItem &room) { return suits(room, source); });
+        return exists ? Lang::tr("немає аудиторії потрібного типу (%1) на стільки студентів: %2").arg(roomType).arg(item.students)
+                      : Lang::tr("у довіднику немає аудиторії потрібного типу (%1)").arg(roomType);
+    }
 
     const int teacherLimit = m_input.maxTeacherPairsPerDay;
     bool wanted = false, teacherFree = false, teacherDayFree = false, groupFree = false, dayFree = false, bothFree = false;
@@ -478,14 +496,15 @@ QString ScheduleGenerator::reasonFor(const Unit &unit) const {
             bothFree = bothFree || (teacher && teacherDay && group && day);
         }
     }
-    const bool stream = m_input.plan[item.plan].groupIds.size() > 1;
+    const bool stream = source.groupIds.size() > 1;
     if (!wanted) return Lang::tr("за побажаннями викладач не може вести пари в жоден час");
     if (!teacherFree) return Lang::tr("у викладача не лишилося вільного часу");
     if (!teacherDayFree) return Lang::tr("у вільні дні викладача вже досягнуто найбільшої кількості пар на день (%1)").arg(teacherLimit);
     if (!groupFree) return stream ? Lang::tr("у груп потоку немає спільного вільного часу") : Lang::tr("у групи не лишилося вільного часу");
     if (!dayFree) return Lang::tr("у вільні дні групи вже досягнуто найбільшої кількості пар на день (%1)").arg(m_input.maxPairsPerDay);
     if (!bothFree) return stream ? Lang::tr("вільний час викладача й груп потоку не збігається") : Lang::tr("вільний час викладача й групи не збігається");
-    return Lang::tr("у спільний вільний час немає вільної аудиторії");
+    return roomType.isEmpty() ? Lang::tr("у спільний вільний час немає вільної аудиторії")
+                              : Lang::tr("у спільний вільний час немає вільної аудиторії потрібного типу (%1)").arg(roomType);
 }
 
 GeneratorResult ScheduleGenerator::result() const {
@@ -496,6 +515,7 @@ GeneratorResult ScheduleGenerator::result() const {
     QHash<int, GroupItem> groups;
     for (const auto &g : m_input.groups) groups.insert(g.id, g);
 
+    auto oldTypes = m_oldTypes;
     QMap<int, GeneratorResult::Unplaced> unplaced;
     for (int unit = 0; unit < static_cast<int>(m_units.size()); ++unit) {
         const Unit &u = m_units[unit];
@@ -526,6 +546,11 @@ GeneratorResult ScheduleGenerator::result() const {
         r.colorHex = source.colorHex;
         r.roomNumber = room.roomNumber;
         r.roomCapacity = room.capacity;
+        r.roomType = room.type;
+        // Рядок плану без типу не стирає того, що був у парах, складених заново.
+        r.lessonType = source.lessonType;
+        r.typeHidden = source.lessonTypeHidden;
+        if (r.lessonType == LessonType::None && !oldTypes.value(source.id).isEmpty()) r.lessonType = oldTypes[source.id].takeFirst();
         r.groupNames = source.groupNames;
         r.wish = wish(item.teacher, place.time);
         for (int id : source.groupIds) {

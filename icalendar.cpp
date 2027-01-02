@@ -87,7 +87,7 @@ ICalendar::Result ICalendar::build(const StudyCalendar &calendar, const Owner &o
 
             const bool replaced = lesson.substituteId > 0;
             const QString groups = groupLabel(lessonGroups(r), r.subgroup);
-            QString title = r.subjectName;
+            QString title = typedSubject(r);
             if (ofTeacher) title += ", " + groups;
             else if (r.subgroup > 0) title += Lang::tr(" (%1 підгрупа)").arg(r.subgroup);
             if (replaced) title += Lang::tr(" (заміна)");

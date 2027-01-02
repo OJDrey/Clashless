@@ -1,5 +1,8 @@
 PRAGMA foreign_keys = ON;
 
+-- Типи занять: 1 - лекція, 2 - практична, 3 - лабораторна, 4 - семінар.
+-- Типи аудиторій: 1 - лекційна, 2 - звичайна, 3 - комп'ютерна, 4 - лабораторія, 5 - спортзал. 0 - тип не вказано.
+
 CREATE TABLE IF NOT EXISTS groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE CHECK(length(trim(name)) BETWEEN 1 AND 50),
@@ -15,7 +18,8 @@ CREATE TABLE IF NOT EXISTS teachers (
 CREATE TABLE IF NOT EXISTS classrooms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     room_number TEXT NOT NULL UNIQUE,
-    capacity INTEGER NOT NULL DEFAULT 30 CHECK(capacity > 0)
+    capacity INTEGER NOT NULL DEFAULT 30 CHECK(capacity > 0),
+    room_type INTEGER NOT NULL DEFAULT 0 CHECK(room_type >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS subjects (
@@ -46,6 +50,7 @@ CREATE TABLE IF NOT EXISTS schedule (
     week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
     subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
     pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+    lesson_type INTEGER NOT NULL DEFAULT 0 CHECK(lesson_type >= 0),
     FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
     FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
@@ -62,7 +67,7 @@ CREATE TABLE IF NOT EXISTS teacher_busy_times (
 );
 
 -- Навчальний план: скільки пар предмета потрібно групам. Кілька груп в одному рядку означають потокову пару,
--- порожня аудиторія - будь-яку, де вистачить місць.
+-- порожня аудиторія - будь-яку, де вистачить місць, а коли вказано room_type, то лише такого типу.
 CREATE TABLE IF NOT EXISTS plan_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     subject_id INTEGER NOT NULL,
@@ -70,6 +75,8 @@ CREATE TABLE IF NOT EXISTS plan_items (
     classroom_id INTEGER,
     subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
     pairs_per_two_weeks INTEGER NOT NULL CHECK(pairs_per_two_weeks BETWEEN 1 AND 60),
+    lesson_type INTEGER NOT NULL DEFAULT 0 CHECK(lesson_type >= 0),
+    room_type INTEGER NOT NULL DEFAULT 0 CHECK(room_type >= 0),
     FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
     FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE SET NULL

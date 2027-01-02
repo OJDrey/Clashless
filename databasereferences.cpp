@@ -39,9 +39,10 @@ QList<TeacherItem> DatabaseManager::getTeachers() {
 
 QList<ClassroomItem> DatabaseManager::getClassrooms() {
     QList<ClassroomItem> list;
-    QSqlQuery query("SELECT id, room_number, capacity FROM classrooms ORDER BY id;", m_db);
+    const bool typed = usesRoomTypes();
+    QSqlQuery query("SELECT id, room_number, capacity, room_type FROM classrooms ORDER BY id;", m_db);
     while (query.next()) {
-        list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toInt()});
+        list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toInt(), typed ? RoomType(query.value(3).toInt()) : RoomType::None});
     }
     checkRead(query);
     sortByName(list, [](const ClassroomItem &c) { return c.roomNumber; });
@@ -113,15 +114,15 @@ bool DatabaseManager::saveTeacher(int id, const QString &fullName, const QString
                    Lang::tr("Такий викладач вже існує."), outErrorMessage);
 }
 
-bool DatabaseManager::saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage) {
+bool DatabaseManager::saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage, std::optional<RoomType> type) {
     if (roomNumber.trimmed().isEmpty()) {
         outErrorMessage = Lang::tr("Номер аудиторії не може бути порожнім.");
         return false;
     }
     return runSave(id,
-                   "INSERT INTO classrooms (room_number, capacity) VALUES (:room, :cap);",
-                   "UPDATE classrooms SET room_number = :room, capacity = :cap WHERE id = :id;",
-                   {{"room", roomNumber.trimmed()}, {"cap", capacity > 0 ? capacity : 30}},
+                   "INSERT INTO classrooms (room_number, capacity, room_type) VALUES (:room, :cap, COALESCE(:type, 0));",
+                   "UPDATE classrooms SET room_number = :room, capacity = :cap, room_type = COALESCE(:type, room_type) WHERE id = :id;",
+                   {{"room", roomNumber.trimmed()}, {"cap", capacity > 0 ? capacity : 30}, {"type", type ? QVariant(static_cast<int>(*type)) : QVariant()}},
                    Lang::tr("Аудиторія з таким номером вже існує."), outErrorMessage);
 }
 

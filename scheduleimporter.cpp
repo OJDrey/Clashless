@@ -34,16 +34,19 @@ int parseWeek(const QString &text) {
 }
 
 QStringList ScheduleImporter::header() {
-    return {Lang::tr("Група"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Тиждень"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Аудиторія"), Lang::tr("Підгрупа"), Lang::tr("Закріплено")};
+    return QStringList{Lang::tr("Група"), Lang::tr("День"), Lang::tr("Пара"), Lang::tr("Тиждень"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Аудиторія"), Lang::tr("Підгрупа"), Lang::tr("Закріплено")}
+           + (DatabaseManager::instance().usesLessonTypes() ? QStringList{Lang::tr("Тип заняття")} : QStringList());
 }
 
 QList<QStringList> ScheduleImporter::toRows(const QList<ScheduleRecord> &records) {
+    const bool typed = DatabaseManager::instance().usesLessonTypes();
     QList<QStringList> rows;
     rows.append(header());
     for (const auto &r : records) {
         rows.append(QStringList{r.groupName, scheduleDayNames().value(r.dayOfWeek - 1), QString::number(r.pairNumber),
                                 weekTypeName(r.weekType), r.subjectName, r.teacherName, r.roomNumber,
                                 r.subgroup > 0 ? QString::number(r.subgroup) : QString(), r.pinned ? Lang::tr("так") : QString()});
+        if (typed) rows.last() << typeName(r.shownType());
     }
     return rows;
 }
@@ -54,6 +57,7 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
     // У файлах попередніх версій підгруп немає, а у восьмому стовпці можуть бути власні нотатки.
     bool hasSubgroups = true;
     bool hasPins = false;  // так само у файлах версії 1.14.0 і старіших немає дев'ятого
+    int typeColumn = -1;   // а у файлах до 1.21.0 - типу заняття; вимкнені типи не читаємо
 
     for (int i = 0; i < rows.size(); ++i) {
         const QStringList &cells = rows[i];
@@ -63,6 +67,7 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
         if (isHeader) {
             hasSubgroups = isLabel(cells.value(7), "Підгрупа");
             hasPins = isLabel(cells.value(8), "Закріплено");
+            if (DatabaseManager::instance().usesLessonTypes()) typeColumn = NameLookup::columnOf(cells, "Тип заняття", 7);
             continue;
         }
 
@@ -78,6 +83,7 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
         const int week = parseWeek(cells.value(3));
         const int subgroup = hasSubgroups ? parseSubgroup(cells.value(7)) : 0;
         const QString pin = hasPins ? cells.value(8).trimmed() : QString();
+        const auto type = NameLookup::parseType(cells.value(typeColumn), LessonTypes);
 
         if (row.groupName.isEmpty() || row.subjectName.isEmpty() || row.teacherName.isEmpty() || row.roomName.isEmpty()) {
             row.error = Lang::tr("порожнє поле (група, предмет, викладач або аудиторія)");
@@ -91,6 +97,8 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
             row.error = Lang::tr("невірна підгрупа «%1»").arg(cells.value(7));
         } else if (!pin.isEmpty() && !isLabel(pin, "так") && !isLabel(pin, QT_TRANSLATE_NOOP("Lang", "ні"))) {
             row.error = Lang::tr("невірна позначка закріплення «%1»: потрібно «так» або порожньо").arg(cells.value(8));
+        } else if (!type) {
+            row.error = NameLookup::unknownLessonType(cells.value(typeColumn));
         }
 
         row.record.dayOfWeek = day;
@@ -98,6 +106,7 @@ QList<ImportRow> ScheduleImporter::parse(const QList<QStringList> &rows) {
         row.record.weekType = week < 0 ? 0 : week;
         row.record.subgroup = subgroup < 0 ? 0 : subgroup;
         row.record.pinned = isLabel(pin, "так");
+        row.record.lessonType = type.value_or(LessonType::None);
         result.append(row);
     }
     return result;

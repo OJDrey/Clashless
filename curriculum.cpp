@@ -50,13 +50,14 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
     QList<Lesson> lessons = lessonsOf(records);
     if (cycle <= 0) cycle = weekCycle(records);
 
-    // Рядок із довільною аудиторією обирає першим: рядкові з певною аудиторією її пари вже зараховано в першому проході.
+    // Рядок із довільною аудиторією обирає першим: рядкові з певною аудиторією чи її типом такі пари вже зараховано в перших проходах.
     QList<const PlanItem *> items;
     for (const auto &item : plan) items << &item;
-    std::stable_partition(items.begin(), items.end(), [](const PlanItem *item) { return item->classroomId == 0; });
+    const auto strictness = [](const PlanItem *item) { return item->classroomId > 0 ? 2 : item->neededRoomType() != RoomType::None ? 1 : 0; };
+    std::stable_sort(items.begin(), items.end(), [&](const PlanItem *a, const PlanItem *b) { return strictness(a) < strictness(b); });
 
-    enum Pass { SameRoom, SameGroups, WiderStream };
-    const auto run = [&](Pass pass, bool onlyPinned) {
+    enum Pass { SameRoom, SameRoomType, SameGroups, WiderStream };
+    const auto run = [&](Pass pass, bool onlyPinned, bool exactType) {
         for (const PlanItem *item : items) {
             const QSet<int> groups = groupSet(*item);
             int &placed = result.placed[item->id];
@@ -68,7 +69,10 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
                     const ScheduleRecord &r = lesson.record;
                     if (onlyPinned && !lesson.pinned) continue;
                     if (r.subjectId != item->subjectId || r.teacherId != item->teacherId || r.subgroup != item->subgroup) continue;
+                    const LessonType type = r.shownType(), needed = item->shownType();
+                    if (type != needed && (exactType || (type != LessonType::None && needed != LessonType::None))) continue;
                     if (pass == SameRoom && r.classroomId != item->classroomId) continue;
+                    if (pass == SameRoomType && (item->neededRoomType() == RoomType::None || r.roomType != item->neededRoomType())) continue;
                     if (pass != WiderStream && lesson.groups != groups) continue;
                     const bool available = std::all_of(groups.cbegin(), groups.cend(), [&lesson](int id) { return lesson.free.contains(id); });
                     if (!available) continue;
@@ -82,6 +86,7 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
                 }
                 if (!best) break;
                 placed += bestSize;
+                result.lessons[item->id] << best->record;
                 for (int id : groups) {
                     for (int recordId : best->free.take(id)) result.recordIds.insert(recordId);
                 }
@@ -90,7 +95,9 @@ Curriculum::Coverage Curriculum::cover(const QList<PlanItem> &plan, const QList<
     };
     for (const bool onlyPinned : {true, false}) {
         if (onlyPinned && !pinnedFirst) continue;
-        for (const Pass pass : {SameRoom, SameGroups, WiderStream}) run(pass, onlyPinned);
+        for (const bool exactType : {true, false}) {
+            for (const Pass pass : {SameRoom, SameRoomType, SameGroups, WiderStream}) run(pass, onlyPinned, exactType);
+        }
     }
     return result;
 }
@@ -132,25 +139,31 @@ QList<PlanItem> Curriculum::fromSchedule(const QList<PlanItem> &plan, const QLis
         std::sort(ids.begin(), ids.end());
         return Key({subject, teacher, subgroup}, ids);
     };
-    QSet<Key> known;
-    for (const auto &item : plan) known.insert(keyOf(item.subjectId, item.teacherId, item.subgroup, groupSet(item)));
+    QHash<Key, QList<LessonType>> known;
+    for (const auto &item : plan) known[keyOf(item.subjectId, item.teacherId, item.subgroup, groupSet(item))] << item.shownType();
 
+    // Лекції й лабораторні того самого предмета стають окремими рядками.
+    using TypedKey = QPair<Key, LessonType>;
     const int cycle = weekCycle(records);
-    QMap<Key, PlanItem> items;
-    QMap<Key, int> sizes;
+    QMap<TypedKey, PlanItem> items;
+    QMap<TypedKey, int> sizes;
     for (const Lesson &lesson : lessonsOf(records)) {
         const ScheduleRecord &r = lesson.record;
-        const Key key = keyOf(r.subjectId, r.teacherId, r.subgroup, lesson.groups);
-        if (known.contains(key)) continue;
+        const LessonType type = r.shownType();
+        const TypedKey key(keyOf(r.subjectId, r.teacherId, r.subgroup, lesson.groups), type);
+        const auto planned = known.value(key.first);
+        if (planned.contains(type) || planned.contains(LessonType::None) || (type == LessonType::None && !planned.isEmpty())) continue;
 
         const bool first = !items.contains(key);
         PlanItem &item = items[key];
         item.subjectId = r.subjectId;
         item.teacherId = r.teacherId;
         item.subgroup = r.subgroup;
-        item.groupIds = key.second;
-        // Пари в різних аудиторіях означають, що певна аудиторія предметові не потрібна.
+        item.groupIds = key.first.second;
+        item.lessonType = type;
+        // Пари в різних аудиторіях означають, що певна аудиторія предметові не потрібна, хіба що певного типу.
         item.classroomId = first || item.classroomId == r.classroomId ? r.classroomId : 0;
+        item.roomType = first || item.roomType == r.roomType ? r.roomType : RoomType::None;
         sizes[key] += lessonsPerFourWeeks(r.weekType, cycle);
         item.pairsPerTwoWeeks = qBound(1, (sizes[key] + 1) / 2, MaxPlanPairs);
     }
@@ -162,28 +175,42 @@ QString Curriculum::pairsText(double pairsPerWeek) {
 }
 
 QStringList Curriculum::header() {
-    return {Lang::tr("Групи"), Lang::tr("Підгрупа"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Пар на тиждень"), Lang::tr("Аудиторія")};
+    auto &db = DatabaseManager::instance();
+    QStringList titles = {Lang::tr("Групи"), Lang::tr("Підгрупа"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Пар на тиждень"), Lang::tr("Аудиторія")};
+    if (db.usesLessonTypes()) titles << Lang::tr("Тип заняття");
+    if (db.usesRoomTypes()) titles << Lang::tr("Тип аудиторії");
+    return titles;
 }
 
 QList<QStringList> Curriculum::toRows(const QList<PlanItem> &plan) {
+    auto &db = DatabaseManager::instance();
+    const bool lessonTypes = db.usesLessonTypes(), roomTypes = db.usesRoomTypes();
     QList<QStringList> rows = {header()};
     for (const auto &item : plan) {
         const bool commas = std::any_of(item.groupNames.cbegin(), item.groupNames.cend(), [](const QString &name) { return name.contains(','); });
         rows.append(QStringList{item.groupNames.join(commas ? "; " : ", "), item.subgroup > 0 ? QString::number(item.subgroup) : QString(),
                                 item.subjectName, item.teacherName, QString::number(item.pairsPerTwoWeeks / 2.0).replace('.', ','), item.roomNumber});
+        if (lessonTypes) rows.last() << typeName(item.shownType());
+        if (roomTypes) rows.last() << typeName(item.neededRoomType());
     }
     return rows;
 }
 
 QList<Curriculum::FileRow> Curriculum::parse(const QList<QStringList> &rows) {
+    auto &db = DatabaseManager::instance();
     QList<FileRow> result;
     bool first = true;
+    int lessonTypeColumn = -1, roomTypeColumn = -1;
     for (int i = 0; i < rows.size(); ++i) {
         const QStringList &cells = rows[i];
         if (cells.isEmpty()) continue;
         const bool isHeader = first && NameLookup::isLabel(cells.value(0), "Групи");
         first = false;
-        if (isHeader) continue;
+        if (isHeader) {
+            if (db.usesLessonTypes()) lessonTypeColumn = NameLookup::columnOf(cells, "Тип заняття", 6);
+            if (db.usesRoomTypes()) roomTypeColumn = NameLookup::columnOf(cells, "Тип аудиторії", 6);
+            continue;
+        }
 
         FileRow row;
         row.sourceRow = i + 1;
@@ -197,6 +224,8 @@ QList<Curriculum::FileRow> Curriculum::parse(const QList<QStringList> &rows) {
         const double pairs = cells.value(4).trimmed().replace(',', '.').toDouble(&isNumber) * 2;
         const bool validPairs = isNumber && pairs >= 1 && pairs <= MaxPlanPairs && pairs == qRound(pairs);
         row.pairsPerTwoWeeks = validPairs ? qRound(pairs) : 0;
+        if (lessonTypeColumn >= 0) row.lessonType = NameLookup::parseType(cells.value(lessonTypeColumn), LessonTypes);
+        if (roomTypeColumn >= 0) row.roomType = NameLookup::parseType(cells.value(roomTypeColumn), RoomTypes);
 
         if (row.groups.isEmpty() || row.subject.isEmpty() || row.teacher.isEmpty()) {
             row.error = Lang::tr("порожнє поле (групи, предмет або викладач)");
@@ -204,6 +233,10 @@ QList<Curriculum::FileRow> Curriculum::parse(const QList<QStringList> &rows) {
             row.error = Lang::tr("невірна підгрупа «%1»").arg(cells.value(1));
         } else if (!validPairs) {
             row.error = Lang::tr("невірна кількість пар на тиждень «%1»: потрібне число від 0,5 до %2 з кроком 0,5").arg(cells.value(4)).arg(MaxPlanPairs / 2);
+        } else if (lessonTypeColumn >= 0 && !row.lessonType) {
+            row.error = NameLookup::unknownLessonType(cells.value(lessonTypeColumn));
+        } else if (roomTypeColumn >= 0 && !row.roomType) {
+            row.error = NameLookup::unknownRoomType(cells.value(roomTypeColumn));
         }
         result.append(row);
     }
@@ -267,9 +300,15 @@ Curriculum::ImportReport Curriculum::import(const QList<FileRow> &rows) {
         return a.subjectId == b.subjectId && a.teacherId == b.teacherId && a.classroomId == b.classroomId
                && a.subgroup == b.subgroup && groupSet(a) == groupSet(b);
     };
+    // Тип порівнюємо, лише коли його вказує файл.
+    const auto sameType = [](const PlanItem &old, const FileRow &row) {
+        return (!row.lessonType || *row.lessonType == old.shownType())
+               && (!row.roomType || old.classroomId > 0 || *row.roomType == old.neededRoomType());
+    };
     const auto existing = db.getPlanItems();
     if (!db.readError().isEmpty()) return fail(Lang::tr("Не вдалося прочитати базу даних: ") + db.readError());
 
+    QSet<int> updated;
     for (const auto &row : rows) {
         const QString place = Lang::tr("Рядок %1: ").arg(row.sourceRow);
         if (!row.error.isEmpty()) {
@@ -286,8 +325,19 @@ Curriculum::ImportReport Curriculum::import(const QList<FileRow> &rows) {
         item.classroomId = row.room.isEmpty() ? 0 : known.rooms.find(row.room);
         item.subgroup = row.subgroup;
         item.pairsPerTwoWeeks = row.pairsPerTwoWeeks;
+        item.lessonType = row.lessonType.value_or(LessonType::None);
+        item.roomType = row.roomType.value_or(RoomType::None);
+        // Без типів рядки лекцій і лабораторних у файлі однакові, тому кожному рядкові плану дістається свій.
+        const PlanItem *match = nullptr;
         for (const auto &old : existing) {
-            if (sameRow(old, item)) item.id = old.id;
+            if (!sameRow(old, item) || !sameType(old, row)) continue;
+            if (!match || (updated.contains(match->id) && !updated.contains(old.id))) match = &old;
+        }
+        if (match) {
+            item.id = match->id;
+            item.lessonType = row.lessonType.value_or(match->lessonType);
+            item.roomType = row.roomType.value_or(match->roomType);
+            updated.insert(match->id);
         }
         if (db.savePlanItem(item, error)) {
             ++report.saved;

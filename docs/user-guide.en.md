@@ -42,9 +42,11 @@ Then fill in your own data:
 
 1. *Settings → Start and end of term*. Check the first day of term: the app uses it to work out whether this is the 1st or the 2nd week.
 2. *Data → Bell schedule*. Check when each period starts and ends.
-3. In the same menu, fill in “Groups”, “Subjects”, “Teachers” and “Rooms”. It is worth entering the number of students in a group, so that the app can warn you when a room is too small.
+3. In the same menu, fill in “Groups”, “Subjects”, “Teachers” and “Rooms”. It is worth entering the number of students in a group, so that the app can warn you when a room is too small. You can also choose a type for a room, such as a lecture hall or a computer room.
 4. If you have lessons on Saturday, turn it on: *Settings → Teaching Saturdays*.
 5. Add holidays and breaks in *Settings → Holidays and breaks*.
+
+Lesson types and room types are optional. If you do not need them at all, clear the *Settings → Lesson types* and *Room types* check marks, and the app will stop showing them. Types you have already entered are kept and come back when you turn the check mark on again.
 
 You do not have to type a long list by hand. In the window with groups, subjects, teachers or rooms, click “Export (Excel/CSV)”, add rows to the saved file and load it back with “Import (Excel/CSV)”. Records the app already has are skipped.
 
@@ -64,6 +66,8 @@ If the teacher, group or room is busy at that time, the app explains the clash a
 
 For a lecture attended by several groups, tick all of them in the “Groups” list. If only half of a group attends the lesson, choose a subgroup.
 
+In the “Lesson type” field you can choose a lecture, a practical, a lab or a seminar. The lesson card then shows a label, such as “lecture”.
+
 Once a lesson is in the timetable, you can:
 
 - edit it with a double click;
@@ -79,7 +83,7 @@ To see the timetable of a teacher or a room, change the “View” field.
 The app can place lessons by itself. For this it needs to know how many lessons per week each group should have.
 
 1. Open *Data → Curriculum* and click “Add”.
-2. Enter a group, a subject, a teacher and the number of lessons per week. The number 0.5 means a lesson every other week. Add all the subjects this way.
+2. Enter a group, a subject, a teacher and the number of lessons per week. The number 0.5 means a lesson every other week. If a subject has both lectures and labs, add them as separate rows with different lesson types. Add all the subjects this way.
 3. Click “Build timetable”, and then “Build” in the new window.
 4. Look at the result. “Another option” builds a different one, and the table shows which has fewer gaps.
 5. Select the better option and click “Save to timetable”. Until then the timetable does not change.
@@ -87,6 +91,8 @@ The app can place lessons by itself. For this it needs to know how many lessons 
 ![A timetable option that has been built](screenshots/guide-generate-en.png)
 
 Lessons that are already in the timetable stay where they are. If a lesson could not be placed, the app tells you why.
+
+If lessons have to take place in a computer room, for example, choose “Any (computer room)” as the room in the curriculum row. For this, each such room needs its type set in “Rooms”.
 
 If a teacher cannot work on certain days or at certain times, open *Data → Teachers*, select the teacher, click “Preferences” and mark that time. The app never uses “Unavailable” time, and uses “Unwanted” time only when the timetable would otherwise be worse.
 
