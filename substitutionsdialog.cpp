@@ -175,7 +175,7 @@ void SubstitutionEditor::showLessons() {
         const auto &r = own[row].record;
         const auto bell = std::find_if(m_bells.cbegin(), m_bells.cend(), [&r](const BellItem &b) { return b.pairNumber == r.pairNumber; });
         setText(m_table, row, 0, QString::number(r.pairNumber) + (bell == m_bells.cend() ? QString() : QString(" (%1 - %2)").arg(bell->startTime, bell->endTime)));
-        setText(m_table, row, 1, r.subjectName + (own[row].isMoved() ? Lang::tr(" (перенесено з %1, %2 пара)").arg(own[row].plannedDate().toString("dd.MM")).arg(own[row].plannedPair()) : QString()));
+        setText(m_table, row, 1, typedSubject(r) + (own[row].isMoved() ? Lang::tr(" (перенесено з %1, %2 пара)").arg(own[row].plannedDate().toString("dd.MM")).arg(own[row].plannedPair()) : QString()));
         setText(m_table, row, 2, lessonGroupsLabel(r));
         setText(m_table, row, 3, r.roomNumber);
         // Поле в клітинці має відступи: без них воно закриває її межі.
@@ -320,7 +320,7 @@ void SubstitutionsDialog::showSubstitutions() {
         setText(m_table, row, 1, QString::number(s.pairNumber));
         setText(m_table, row, 2, s.teacherName);
         setText(m_table, row, 3, s.substituteName);
-        setText(m_table, row, 4, lessons.isEmpty() ? problem : lessons.first().record.subjectName);
+        setText(m_table, row, 4, lessons.isEmpty() ? problem : typedSubject(lessons.first().record));
         setText(m_table, row, 5, lessons.isEmpty() ? QString() : lessonGroupsLabel(lessons.first().record));
         setText(m_table, row, 6, lessons.isEmpty() ? QString() : lessons.first().record.roomNumber);
         if (problem.isEmpty()) continue;

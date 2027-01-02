@@ -9,10 +9,6 @@
 #include <algorithm>
 
 namespace {
-QString roomLabel(const ClassroomItem &room) {
-    return Lang::tr("Ауд. %1 (місткість: %2)").arg(room.roomNumber, QString::number(room.capacity));
-}
-
 void selectData(QComboBox *combo, int value) {
     const int index = combo->findData(value);
     if (index >= 0) combo->setCurrentIndex(index);
@@ -23,7 +19,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     : QDialog(parent)
 {
     setWindowTitle(editRecordId > 0 ? Lang::tr("Редагування пари") : Lang::tr("Додати пару у розклад"));
-    resize(460, 540);
+    resize(460, 570);
 
     auto &db = DatabaseManager::instance();
 
@@ -72,6 +68,10 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     m_subjectCombo->setSubjects(db.getSubjects(), Curriculum::subjectsWithPlan(db.getGroupSubjects(), db.getPlanItems()));
     updateGroups();
 
+    m_typeCombo = new QComboBox(this);
+    m_typeCombo->addItem(Lang::tr("Не вказано"), 0);
+    for (const LessonType type : LessonTypes) m_typeCombo->addItem(typeName(type), static_cast<int>(type));
+
     m_teacherCombo = new QComboBox(this);
     for (const auto &t : db.getTeachers()) {
         m_teacherCombo->addItem(t.name, t.id);
@@ -87,6 +87,7 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
         selectData(m_pairCombo, existing.pairNumber);
         selectData(m_weekTypeCombo, existing.weekType);
         m_subjectCombo->choose(existing.subjectId);
+        selectData(m_typeCombo, static_cast<int>(existing.lessonType));
         selectData(m_teacherCombo, existing.teacherId);
         selectData(m_roomCombo, existing.classroomId);
     } else {
@@ -117,6 +118,8 @@ AddEntryDialog::AddEntryDialog(int groupId, QWidget *parent, int editRecordId, c
     weekColumn->addWidget(m_weekHint);
     formLayout->addRow(Lang::tr("Цикл тижня:"), weekColumn);
     formLayout->addRow(Lang::tr("Предмет:"), m_subjectCombo);
+    formLayout->addRow(Lang::tr("Тип заняття:"), m_typeCombo);
+    formLayout->setRowVisible(m_typeCombo, db.usesLessonTypes());  // і прихований список зберігає тип пари
     formLayout->addRow(Lang::tr("Викладач:"), m_teacherCombo);
     formLayout->addRow(Lang::tr("Аудиторія:"), roomRow);
     m_pinCheck = new QCheckBox(Lang::tr("Закріпити: складання розкладу її не перенесе"), this);
@@ -223,6 +226,7 @@ void AddEntryDialog::onSaveClicked() {
     lesson.weekType = m_weekTypeCombo->currentData().toInt();
     lesson.subgroup = m_subgroupCombo->currentData().toInt();
     lesson.subjectId = m_subjectCombo->currentData().toInt();
+    lesson.lessonType = LessonType(m_typeCombo->currentData().toInt());
     lesson.teacherId = m_teacherCombo->currentData().toInt();
     lesson.classroomId = m_roomCombo->currentData().toInt();
     lesson.pinned = m_pinCheck->isChecked();

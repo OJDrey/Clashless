@@ -7,6 +7,7 @@
 #include "tablefile.h"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <QComboBox>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QDialogButtonBox>
@@ -161,6 +162,13 @@ bool ReferenceDialog::runEditor(int id, const QStringList &initial) {
 
             form->addRow(field.label + ":", button);
             getters.append([button] { return button->property("color").toString(); });
+        } else if (field.type == ReferenceField::Choice) {
+            auto *combo = new QComboBox(&dlg);
+            combo->addItem(Lang::tr("Не вказано"));
+            combo->addItems(field.choices);
+            combo->setCurrentIndex(static_cast<int>(field.choices.indexOf(value)) + 1);
+            form->addRow(field.label + ":", combo);
+            getters.append([combo] { return combo->currentIndex() > 0 ? combo->currentText() : QString(); });
         } else {
             auto *edit = new QLineEdit(value, &dlg);
             form->addRow(field.label + ":", edit);
@@ -273,8 +281,9 @@ void ReferenceDialog::onImportClicked() {
     // Заголовок міг бути збережений іншою мовою інтерфейсу.
     const char *titles[] = {"Назва групи", "Назва предмета", "ПІБ викладача", "Номер аудиторії"};
     const QString title = rows.first().value(0);
+    QStringList header;
     if (std::any_of(std::begin(titles), std::end(titles), [&title](const char *source) { return NameLookup::isLabel(title, source); })) {
-        rows.removeFirst();
+        header = rows.takeFirst();
     }
 
     const int columns = m_config.fields.size();
@@ -293,6 +302,9 @@ void ReferenceDialog::onImportClicked() {
         QStringList values = row.mid(0, columns);
         while (values.size() < columns) {
             values << QString();
+        }
+        for (int c = 0; c < columns; ++c) {
+            if (m_config.fields[c].source) values[c] = row.value(NameLookup::columnOf(header, m_config.fields[c].source, 1));
         }
 
         QString rowError;

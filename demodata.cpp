@@ -12,7 +12,7 @@ struct Name {
 
 struct Group { Name name; int students; };
 struct Teacher { Name name; Name department; };
-struct Room { const char *number; int capacity; };
+struct Room { const char *number; int capacity; RoomType type; };
 struct Subject { Name name; const char *color; };
 
 enum GroupIndex { CE1, SE2, CE4, SE1 };
@@ -30,7 +30,10 @@ const Teacher teachers[] = {
 };
 
 enum RoomIndex { R101, R201, R204, R305, R312, R314 };
-const Room rooms[] = {{"101", 80}, {"201", 30}, {"204", 40}, {"305", 30}, {"312", 16}, {"314", 16}};
+const Room rooms[] = {
+    {"101", 80, RoomType::Lecture}, {"201", 30, RoomType::General}, {"204", 40, RoomType::General},
+    {"305", 30, RoomType::General}, {"312", 16, RoomType::Computer}, {"314", 16, RoomType::Computer},
+};
 
 enum SubjectIndex { Maths, Cpp, Databases, Networks, English, Physics, Systems, SystemProgramming };
 const Subject subjects[] = {
@@ -45,50 +48,50 @@ const Subject subjects[] = {
 };
 
 // Тиждень: 0 - щотижня, 1 - чисельник, 2 - знаменник.
-struct Lesson { QList<int> groups; int day, pair, week, subgroup, subject, teacher, room; };
+struct Lesson { QList<int> groups; int day, pair, week, subgroup, subject, teacher, room; LessonType type; };
 
 QList<Lesson> lessons() {
     return {
-        {{CE1, SE2}, 1, 1, 0, 0, Maths, Kovalenko, R101},  // потокова лекція
-        {{CE1}, 1, 2, 0, 0, Cpp, Shevchuk, R204},
-        {{CE1}, 1, 3, 0, 0, English, Tkachuk, R201},
-        {{CE1}, 2, 1, 0, 0, Physics, Kravets, R101},
-        {{CE1}, 2, 2, 0, 1, Cpp, Shevchuk, R312},
-        {{CE1}, 2, 2, 0, 2, Cpp, Savchuk, R314},
-        {{CE1}, 3, 2, 0, 0, Maths, Kovalenko, R201},
-        {{CE1}, 3, 3, 1, 0, Physics, Kravets, R305},
-        {{CE1}, 3, 3, 2, 0, English, Tkachuk, R201},
-        {{CE1}, 4, 1, 0, 0, Cpp, Shevchuk, R204},
-        {{CE1}, 4, 2, 0, 0, Physics, Kravets, R305},
-        {{CE1}, 5, 1, 0, 0, English, Tkachuk, R201},
-        {{CE1}, 5, 2, 0, 0, Maths, Kovalenko, R204},
+        {{CE1, SE2}, 1, 1, 0, 0, Maths, Kovalenko, R101, LessonType::Lecture},  // потік
+        {{CE1}, 1, 2, 0, 0, Cpp, Shevchuk, R204, LessonType::Lecture},
+        {{CE1}, 1, 3, 0, 0, English, Tkachuk, R201, LessonType::Practice},
+        {{CE1}, 2, 1, 0, 0, Physics, Kravets, R101, LessonType::Lecture},
+        {{CE1}, 2, 2, 0, 1, Cpp, Shevchuk, R312, LessonType::Lab},
+        {{CE1}, 2, 2, 0, 2, Cpp, Savchuk, R314, LessonType::Lab},
+        {{CE1}, 3, 2, 0, 0, Maths, Kovalenko, R201, LessonType::Practice},
+        {{CE1}, 3, 3, 1, 0, Physics, Kravets, R305, LessonType::Practice},
+        {{CE1}, 3, 3, 2, 0, English, Tkachuk, R201, LessonType::Practice},
+        {{CE1}, 4, 1, 0, 0, Cpp, Shevchuk, R204, LessonType::Practice},
+        {{CE1}, 4, 2, 0, 0, Physics, Kravets, R305, LessonType::Practice},
+        {{CE1}, 5, 1, 0, 0, English, Tkachuk, R201, LessonType::Practice},
+        {{CE1}, 5, 2, 0, 0, Maths, Kovalenko, R204, LessonType::Practice},
 
-        {{SE2}, 1, 2, 0, 0, Databases, Bondar, R201},
-        {{SE2}, 1, 3, 0, 1, Databases, Bondar, R312},
-        {{SE2}, 1, 3, 0, 2, Networks, Melnyk, R314},
-        {{SE2}, 2, 1, 0, 0, Networks, Melnyk, R204},
-        {{SE2}, 2, 2, 0, 0, English, Tkachuk, R201},
-        {{SE2}, 2, 3, 0, 0, Maths, Kovalenko, R201},
-        {{SE2}, 3, 1, 0, 0, Systems, Savchuk, R305},
-        {{SE2}, 3, 2, 0, 0, Databases, Bondar, R204},
-        {{SE2}, 4, 2, 0, 1, Networks, Melnyk, R314},
-        {{SE2}, 4, 2, 0, 2, Databases, Bondar, R312},
-        {{SE2}, 4, 3, 0, 0, English, Tkachuk, R201},
-        {{SE2}, 5, 2, 1, 0, Systems, Savchuk, R305},
-        {{SE2}, 5, 2, 2, 0, Networks, Melnyk, R305},
-        {{SE2}, 5, 3, 0, 0, Systems, Savchuk, R305},
+        {{SE2}, 1, 2, 0, 0, Databases, Bondar, R201, LessonType::Lecture},
+        {{SE2}, 1, 3, 0, 1, Databases, Bondar, R312, LessonType::Lab},
+        {{SE2}, 1, 3, 0, 2, Networks, Melnyk, R314, LessonType::Lab},
+        {{SE2}, 2, 1, 0, 0, Networks, Melnyk, R204, LessonType::Lecture},
+        {{SE2}, 2, 2, 0, 0, English, Tkachuk, R201, LessonType::Practice},
+        {{SE2}, 2, 3, 0, 0, Maths, Kovalenko, R201, LessonType::Practice},
+        {{SE2}, 3, 1, 0, 0, Systems, Savchuk, R305, LessonType::Lecture},
+        {{SE2}, 3, 2, 0, 0, Databases, Bondar, R204, LessonType::Practice},
+        {{SE2}, 4, 2, 0, 1, Networks, Melnyk, R314, LessonType::Lab},
+        {{SE2}, 4, 2, 0, 2, Databases, Bondar, R312, LessonType::Lab},
+        {{SE2}, 4, 3, 0, 0, English, Tkachuk, R201, LessonType::Practice},
+        {{SE2}, 5, 2, 1, 0, Systems, Savchuk, R305, LessonType::Practice},
+        {{SE2}, 5, 2, 2, 0, Networks, Melnyk, R305, LessonType::Practice},
+        {{SE2}, 5, 3, 0, 0, Systems, Savchuk, R305, LessonType::Practice},
 
-        {{CE4}, 1, 2, 0, 0, SystemProgramming, Savchuk, R305},
-        {{CE4}, 1, 3, 0, 0, Systems, Savchuk, R305},
-        {{CE4}, 2, 1, 0, 0, SystemProgramming, Savchuk, R305},
-        {{CE4}, 2, 2, 0, 0, Networks, Melnyk, R204},
-        {{CE4}, 3, 2, 0, 0, SystemProgramming, Savchuk, R305},
-        {{CE4}, 3, 3, 0, 0, Databases, Bondar, R204},
-        {{CE4}, 4, 1, 0, 0, Networks, Melnyk, R305},
-        {{CE4}, 4, 2, 0, 0, English, Tkachuk, R201},
-        {{CE4}, 4, 3, 0, 0, Databases, Bondar, R204},
-        {{CE4}, 5, 1, 0, 0, Systems, Savchuk, R305},
-        {{CE4}, 5, 2, 0, 0, Databases, Bondar, R201},
+        {{CE4}, 1, 2, 0, 0, SystemProgramming, Savchuk, R305, LessonType::Lecture},
+        {{CE4}, 1, 3, 0, 0, Systems, Savchuk, R305, LessonType::Lecture},
+        {{CE4}, 2, 1, 0, 0, SystemProgramming, Savchuk, R305, LessonType::Practice},
+        {{CE4}, 2, 2, 0, 0, Networks, Melnyk, R204, LessonType::Lecture},
+        {{CE4}, 3, 2, 0, 0, SystemProgramming, Savchuk, R305, LessonType::Practice},
+        {{CE4}, 3, 3, 0, 0, Databases, Bondar, R204, LessonType::Lecture},
+        {{CE4}, 4, 1, 0, 0, Networks, Melnyk, R305, LessonType::Practice},
+        {{CE4}, 4, 2, 0, 0, English, Tkachuk, R201, LessonType::Practice},
+        {{CE4}, 4, 3, 0, 0, Databases, Bondar, R204, LessonType::Practice},
+        {{CE4}, 5, 1, 0, 0, Systems, Savchuk, R305, LessonType::Practice},
+        {{CE4}, 5, 2, 0, 0, Databases, Bondar, R201, LessonType::Practice},
     };
 }
 
@@ -108,7 +111,7 @@ bool DemoData::fill(QString &outErrorMessage) {
         if (!db.saveTeacher(0, t.name.text(), t.department.text(), outErrorMessage)) return false;
     }
     for (const auto &r : rooms) {
-        if (!db.saveClassroom(0, r.number, r.capacity, outErrorMessage)) return false;
+        if (!db.saveClassroom(0, r.number, r.capacity, outErrorMessage, r.type)) return false;
     }
     for (const auto &s : subjects) {
         if (!db.saveSubject(0, s.name.text(), s.color, outErrorMessage)) return false;
@@ -124,6 +127,7 @@ bool DemoData::fill(QString &outErrorMessage) {
         r.pairNumber = l.pair;
         r.weekType = l.week;
         r.subgroup = l.subgroup;
+        r.lessonType = l.type;
         r.subjectId = subjectIds.value(subjects[l.subject].name.text());
         r.teacherId = teacherIds.value(teachers[l.teacher].name.text());
         r.classroomId = roomIds.value(rooms[l.room].number);

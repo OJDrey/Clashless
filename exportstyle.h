@@ -28,7 +28,7 @@ inline QColor cardFill(const QColor &subject) {
 
 // Текст картки. На папері немає підказки, тому потік названо повністю.
 struct Card {
-    QString tag;     // тиждень, підгрупа, разова зміна
+    QString tag;     // тип заняття, тиждень, підгрупа, разова зміна
     QString title;
     QString person;
     QString place;   // що шукають найперше: аудиторія, а в розкладі аудиторії групи

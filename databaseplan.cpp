@@ -17,9 +17,10 @@ QList<PlanItem> DatabaseManager::getPlanItems() {
 
     QList<PlanItem> list;
     QSqlQuery query(R"(SELECT p.id, p.subject_id, p.teacher_id, p.classroom_id, p.subgroup, p.pairs_per_two_weeks,
-                              s.name, t.full_name, c.room_number, s.color_hex
+                              s.name, t.full_name, c.room_number, s.color_hex, p.lesson_type, p.room_type
                        FROM plan_items p JOIN subjects s ON p.subject_id = s.id JOIN teachers t ON p.teacher_id = t.id
                        LEFT JOIN classrooms c ON p.classroom_id = c.id ORDER BY p.id;)", m_db);
+    const bool lessonTypes = usesLessonTypes(), roomTypes = usesRoomTypes();
     while (query.next()) {
         PlanItem item;
         item.id = query.value(0).toInt();
@@ -32,6 +33,10 @@ QList<PlanItem> DatabaseManager::getPlanItems() {
         item.teacherName = query.value(7).toString();
         item.roomNumber = query.value(8).toString();
         item.colorHex = query.value(9).toString();
+        item.lessonType = LessonType(query.value(10).toInt());
+        item.roomType = RoomType(query.value(11).toInt());
+        item.lessonTypeHidden = !lessonTypes;
+        item.roomTypeHidden = !roomTypes;
         item.groupNames = names.value(item.id);
         sortNames(item.groupNames);
         for (const QString &name : item.groupNames) item.groupIds << ids[item.id].value(name);
@@ -51,15 +56,25 @@ bool DatabaseManager::savePlanItem(const PlanItem &item, QString &outErrorMessag
     QList<int> groupIds = item.groupIds;
     std::sort(groupIds.begin(), groupIds.end());
 
+    const int lessonType = static_cast<int>(item.lessonType);
+    const int roomType = static_cast<int>(item.classroomId > 0 ? RoomType::None : item.roomType);
+
+    // Новий рядок, який від наявного відрізняється лише вимкненим типом, на екрані був би таким самим.
+    const bool anyLessonType = item.id == 0 && !usesLessonTypes(), anyRoomType = item.id == 0 && !usesRoomTypes();
     QSqlQuery query(m_db);
     query.prepare(R"(SELECT 1 FROM plan_items p WHERE p.id != :id AND p.subject_id = :subject AND p.teacher_id = :teacher
                       AND p.subgroup = :subgroup AND COALESCE(p.classroom_id, 0) = :room
+                      AND (:any_lesson_type OR p.lesson_type = :lesson_type) AND (:any_room_type OR p.room_type = :room_type)
                       AND (SELECT group_concat(group_id) FROM (SELECT group_id FROM plan_groups WHERE plan_id = p.id ORDER BY group_id)) = :groups;)");
     query.bindValue(":id", item.id);
     query.bindValue(":subject", item.subjectId);
     query.bindValue(":teacher", item.teacherId);
     query.bindValue(":subgroup", item.subgroup);
     query.bindValue(":room", item.classroomId);
+    query.bindValue(":any_lesson_type", anyLessonType ? 1 : 0);
+    query.bindValue(":lesson_type", lessonType);
+    query.bindValue(":any_room_type", anyRoomType ? 1 : 0);
+    query.bindValue(":room_type", roomType);
     query.bindValue(":groups", idList(groupIds));
     if (!query.exec()) {
         outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
@@ -73,14 +88,16 @@ bool DatabaseManager::savePlanItem(const PlanItem &item, QString &outErrorMessag
 
     return runAtomic([&] {
         query.prepare(item.id > 0 ? "UPDATE plan_items SET subject_id = :subject, teacher_id = :teacher, classroom_id = :room, "
-                                    "subgroup = :subgroup, pairs_per_two_weeks = :pairs WHERE id = :id;"
-                                  : "INSERT INTO plan_items (subject_id, teacher_id, classroom_id, subgroup, pairs_per_two_weeks) "
-                                    "VALUES (:subject, :teacher, :room, :subgroup, :pairs);");
+                                    "subgroup = :subgroup, pairs_per_two_weeks = :pairs, lesson_type = :lesson_type, room_type = :room_type WHERE id = :id;"
+                                  : "INSERT INTO plan_items (subject_id, teacher_id, classroom_id, subgroup, pairs_per_two_weeks, lesson_type, room_type) "
+                                    "VALUES (:subject, :teacher, :room, :subgroup, :pairs, :lesson_type, :room_type);");
         query.bindValue(":subject", item.subjectId);
         query.bindValue(":teacher", item.teacherId);
         query.bindValue(":room", item.classroomId > 0 ? QVariant(item.classroomId) : QVariant());
         query.bindValue(":subgroup", item.subgroup);
         query.bindValue(":pairs", item.pairsPerTwoWeeks);
+        query.bindValue(":lesson_type", lessonType);
+        query.bindValue(":room_type", roomType);
         if (item.id > 0) query.bindValue(":id", item.id);
         bool ok = query.exec();
         const int id = item.id > 0 ? item.id : query.lastInsertId().toInt();

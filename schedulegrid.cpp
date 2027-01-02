@@ -27,7 +27,8 @@ constexpr int CellMargin = 3;
 constexpr int CardGap = 3;
 constexpr int CardPadding = 3;
 
-// data: колір предмета, тиждень і підгрупа, назва, два рядки «хто й де», найкоротше місце, чи закріплено пару, чи не буде її цього дня.
+// data: колір предмета, позначка, назва, два рядки «хто й де», найкоротше місце, чи закріплено пару, чи не буде її цього дня,
+// позначка без типу заняття: у картці з одного рядка він витіснив би назву предмета.
 // Скільки рядків показати, залежить від висоти картки: назва, далі хто веде й де. Повний текст є в підказці.
 void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bool muted) {
     const QPalette palette = QApplication::palette();
@@ -58,8 +59,9 @@ void paintCard(QPainter *painter, const QRect &card, const QStringList &data, bo
     QStringList details;
     if (lines == 2) details << data.value(3) + dot + data.value(4);
     else if (lines == 3) details << data.value(3) << (tag.isEmpty() ? QString() : tag + dot) + data.value(4);
-    const QString title = (lines == 1 && !tag.isEmpty() ? tag + dot : QString()) + data.value(2);
-    // Праворуч від назви: у картці з одного рядка місце, а з двох - тиждень і підгрупа.
+    const QString shortTag = data.value(8);
+    const QString title = (lines == 1 && !shortTag.isEmpty() ? shortTag + dot : QString()) + data.value(2);
+    // Праворуч від назви: у картці з одного рядка місце, а з двох - позначка.
     const QString corner = lines == 1 ? data.value(5) : lines == 2 ? tag : QString();
 
     QRect line(text.left(), text.top() + (text.height() - lines * lineHeight) / 2, text.width(), lineHeight);
@@ -275,7 +277,7 @@ void ScheduleGrid::showRecords(const QList<ScheduleRecord> &records, ViewMode mo
             labels << recordTitle(rec) + " — " + recordDetails(rec, mode) + (rec.pinned ? Lang::tr(" — закріплено") : "");
             ids << rec.id;
             cards << QVariant(QStringList{rec.colorHex, cardTag(rec), rec.subjectName} + recordPlace(rec, mode)
-                              + QStringList{recordShortPlace(rec, mode), rec.pinned ? "pin" : "", rec.dropped ? "dropped" : ""});
+                              + QStringList{recordShortPlace(rec, mode), rec.pinned ? "pin" : "", rec.dropped ? "dropped" : "", cardTag(rec, false)});
             if (filterActive && filter.matches(rec)) anyMatch = true;
         }
 

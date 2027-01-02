@@ -51,6 +51,7 @@ private:
     QLabel *m_weekHint;
     int m_otherWeeks = 0;  // найбільший тип тижня серед решти пар розкладу
     SubjectCombo *m_subjectCombo;
+    QComboBox *m_typeCombo;
     QComboBox *m_teacherCombo;
     QComboBox *m_roomCombo;
     QCheckBox *m_pinCheck;

@@ -67,6 +67,7 @@ set(DATABASE_SOURCES
     databasebackup.cpp
     language.h language.cpp
     undolog.h undolog.cpp
+    lessontypes.h
     autobackup.h autobackup.cpp
     curriculum.h curriculum.cpp
     demodata.h demodata.cpp

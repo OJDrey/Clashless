@@ -64,7 +64,7 @@ Report SubstitutionReport::forDay(const StudyCalendar &calendar, const QList<Bel
     };
     QList<Row> rows;
     const auto add = [&](const ScheduleRecord &r, const QString &room, const QString &substitute, const QString &change) {
-        rows.append({r.pairNumber, {pairText(r.pairNumber, bells), lessonGroupsLabel(r), r.subjectName, room, r.teacherName, substitute}, change});
+        rows.append({r.pairNumber, {pairText(r.pairNumber, bells), lessonGroupsLabel(r), typedSubject(r), room, r.teacherName, substitute}, change});
     };
     for (const auto &lesson : calendar.lessonsOn(date)) {
         if (lesson.substituteId <= 0 && !lesson.isChanged()) continue;
@@ -108,7 +108,7 @@ Report SubstitutionReport::forList(const StudyCalendar &calendar, const QList<Be
         const auto lessons = calendar.lessonsOf(s);
         const ScheduleRecord r = lessons.isEmpty() ? ScheduleRecord() : lessons.first().record;
         QStringList row = {QString("%1, %2").arg(s.date.toString(kDateFormat), Lang::dayInSentence(dateDayName(s.date))), pairText(s.pairNumber, bells),
-                           lessons.isEmpty() ? QString() : lessonGroupsLabel(r), r.subjectName, r.roomNumber, s.teacherName, s.substituteName};
+                           lessons.isEmpty() ? QString() : lessonGroupsLabel(r), typedSubject(r), r.roomNumber, s.teacherName, s.substituteName};
         if (remarks) row << calendar.problem(s);
         report.rows << row;
     }
@@ -131,7 +131,7 @@ Report SubstitutionReport::forChanges(const StudyCalendar &calendar, const QList
         const auto lessons = calendar.scheduledLessons(c);
         const DatedLesson lesson = lessons.isEmpty() ? DatedLesson() : lessons.first();
         QStringList row = {QString("%1, %2").arg(c.date.toString(kDateFormat), Lang::dayInSentence(dateDayName(c.date))), pairText(c.pairNumber, bells),
-                           lessonGroupsLabel(lesson.record), lesson.record.subjectName, c.teacherName, changeText(c, lesson.plannedRoom)};
+                           lessonGroupsLabel(lesson.record), typedSubject(lesson.record), c.teacherName, changeText(c, lesson.plannedRoom)};
         if (remarks) row << calendar.problem(c);
         report.rows << row;
     }

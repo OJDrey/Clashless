@@ -12,7 +12,7 @@ struct DayTable {
 };
 
 const DayTable dayTables[] = {
-    {"schedule", "id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned", R"((
+    {"schedule", "id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned, lesson_type", R"((
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             group_id INTEGER NOT NULL,
             subject_id INTEGER NOT NULL,
@@ -23,6 +23,7 @@ const DayTable dayTables[] = {
             week_type INTEGER NOT NULL DEFAULT 0 CHECK(week_type BETWEEN 0 AND 4),
             subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
             pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+            lesson_type INTEGER NOT NULL DEFAULT 0 CHECK(lesson_type >= 0),
             FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
             FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
@@ -60,7 +61,8 @@ bool DatabaseManager::createTables() {
         R"(CREATE TABLE IF NOT EXISTS classrooms (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             room_number TEXT NOT NULL UNIQUE,
-            capacity INTEGER NOT NULL DEFAULT 30 CHECK(capacity > 0));)",
+            capacity INTEGER NOT NULL DEFAULT 30 CHECK(capacity > 0),
+            room_type INTEGER NOT NULL DEFAULT 0 CHECK(room_type >= 0));)",
         R"(CREATE TABLE IF NOT EXISTS subjects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 100),
@@ -82,6 +84,8 @@ bool DatabaseManager::createTables() {
             classroom_id INTEGER,
             subgroup INTEGER NOT NULL DEFAULT 0 CHECK(subgroup >= 0),
             pairs_per_two_weeks INTEGER NOT NULL CHECK(pairs_per_two_weeks BETWEEN 1 AND 60),
+            lesson_type INTEGER NOT NULL DEFAULT 0 CHECK(lesson_type >= 0),
+            room_type INTEGER NOT NULL DEFAULT 0 CHECK(room_type >= 0),
             FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
             FOREIGN KEY(teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
             FOREIGN KEY(classroom_id) REFERENCES classrooms(id) ON DELETE SET NULL);)",
@@ -164,7 +168,8 @@ bool DatabaseManager::createTables() {
 }
 
 // Бази версії 1.10.0 і старіших не мають підгруп і кількості студентів, а 1.14.0 і старіших - закріплених пар. До 1.17.0
-// побажання викладачів мали один рівень: такий час лишається тим, коли викладач не може.
+// побажання викладачів мали один рівень: такий час лишається тим, коли викладач не може. До 1.21.0 не було типів занять
+// і аудиторій. Найбільшого номера типу CHECK не обмежує навмисно: змінити його в наявній таблиці SQLite не вміє.
 // Нові стовпці мають типові значення, а індекс зберігає назву, тому таку базу відкриє й попередня версія програми.
 bool DatabaseManager::upgradeTables() {
     struct Column {
@@ -176,7 +181,11 @@ bool DatabaseManager::upgradeTables() {
         {"groups", "student_count", "student_count >= 0"},
         {"schedule", "subgroup", "subgroup >= 0"},
         {"schedule", "pinned", "pinned IN (0, 1)"},
-        {"teacher_busy_times", "unwanted", "unwanted IN (0, 1)"}
+        {"teacher_busy_times", "unwanted", "unwanted IN (0, 1)"},
+        {"schedule", "lesson_type", "lesson_type >= 0"},
+        {"plan_items", "lesson_type", "lesson_type >= 0"},
+        {"plan_items", "room_type", "room_type >= 0"},
+        {"classrooms", "room_type", "room_type >= 0"}
     };
     QSqlQuery query(m_db);
     for (const Column &c : columns) {

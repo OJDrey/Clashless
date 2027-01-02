@@ -48,10 +48,11 @@ double unplacedPairs(const GeneratorResult &result) {
 // Варіанти можна порівнювати й записувати, лише поки план і розклад, з яких їх складено, не змінилися.
 bool sameSource(const GeneratorInput &a, const GeneratorInput &b) {
     return std::equal(a.schedule.cbegin(), a.schedule.cend(), b.schedule.cbegin(), b.schedule.cend(),
-                      [](const ScheduleRecord &x, const ScheduleRecord &y) { return x.id == y.id && x.pinned == y.pinned && x.groupId == y.groupId && sameLesson(x, y); })
+                      [](const ScheduleRecord &x, const ScheduleRecord &y) { return x.id == y.id && x.pinned == y.pinned && x.lessonType == y.lessonType && x.typeHidden == y.typeHidden && x.groupId == y.groupId && sameLesson(x, y); })
            && std::equal(a.plan.cbegin(), a.plan.cend(), b.plan.cbegin(), b.plan.cend(), [](const PlanItem &x, const PlanItem &y) {
                   return x.id == y.id && x.groupIds == y.groupIds && x.subjectId == y.subjectId && x.teacherId == y.teacherId
-                         && x.classroomId == y.classroomId && x.subgroup == y.subgroup && x.pairsPerTwoWeeks == y.pairsPerTwoWeeks;
+                         && x.classroomId == y.classroomId && x.subgroup == y.subgroup && x.pairsPerTwoWeeks == y.pairsPerTwoWeeks
+                         && x.lessonType == y.lessonType && x.neededRoomType() == y.neededRoomType();
               });
 }
 }
@@ -275,7 +276,7 @@ void GenerateDialog::showResult() {
         for (const auto &candidate : std::as_const(m_shown.input.plan)) {
             if (candidate.id == entry.planId) item = candidate;
         }
-        const QStringList cells = {groupLabel(item.groupNames.join(", "), item.subgroup), item.subjectName, item.teacherName,
+        const QStringList cells = {groupLabel(item.groupNames.join(", "), item.subgroup), subjectWithType(item.subjectName, item.shownType()), item.teacherName,
                                    Curriculum::pairsText(entry.pairsPerWeek), entry.reason};
         for (int column = 0; column < cells.size(); ++column) setCell(m_unplacedTable, row, column, cells[column], column == 3);
     }

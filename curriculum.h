@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <optional>
 #include "databasemanager.h"
 
 // Навчальний план: порівняння з розкладом і обмін файлами.
@@ -20,8 +21,10 @@ int weekCycle(const QList<ScheduleRecord> &records);
 struct Coverage {
     QHash<int, int> placed;  // за рядком плану: скільки пар на чотири тижні вже є в розкладі
     QSet<int> recordIds;     // записи розкладу, зараховані до плану
+    QHash<int, QList<ScheduleRecord>> lessons;  // ті самі пари за рядком плану, по одному запису на кожну
 };
 // Пару зараховуємо один раз: спершу до рядка з тими самими групами й аудиторією, далі до решти.
+// Лекцію не зараховуємо до рядка лабораторних; якщо в пари чи в рядка типу немає, підходить будь-який.
 // cycle 0 - цикл самих records. pinnedFirst - спершу зарахувати закріплені пари, а решту лише там, де їх бракує.
 Coverage cover(const QList<PlanItem> &plan, const QList<ScheduleRecord> &records, int cycle = 0, bool pinnedFirst = false);
 
@@ -46,6 +49,9 @@ struct FileRow {
     QString room;    // порожньо - будь-яка
     int subgroup = 0;
     int pairsPerTwoWeeks = 0;
+    // Порожні, якщо такого стовпця у файлі немає або ці типи вимкнено: тоді в наявному рядку плану тип не змінюється.
+    std::optional<LessonType> lessonType;
+    std::optional<RoomType> roomType;
     QString error;
 };
 

@@ -244,12 +244,34 @@ void MainWindow::setupMenus() {
     settingsMenu->addAction(LineIcon::get("calendar"), Lang::tr("Початок і кінець семестру..."), this, &MainWindow::onSetSemester);
     settingsMenu->addAction(LineIcon::get("calendar-off"), Lang::tr("Свята й канікули..."), this, &MainWindow::onSetDaysOff);
     settingsMenu->addAction(LineIcon::get("saturday"), Lang::tr("Навчальні суботи..."), this, &MainWindow::onSetSaturdays);
+    settingsMenu->addSeparator();
+    addTypesAction(settingsMenu, "lessonTypes", Lang::tr("Типи занять"),
+                   Lang::tr("Типи занять вимкнено. Записані лишаються в базі й повернуться, коли ви знову їх увімкнете."), &DatabaseManager::usesLessonTypes);
+    addTypesAction(settingsMenu, "roomTypes", Lang::tr("Типи аудиторій"),
+                   Lang::tr("Типи аудиторій вимкнено. Записані лишаються в базі й повернуться, коли ви знову їх увімкнете."), &DatabaseManager::usesRoomTypes);
+    settingsMenu->addSeparator();
     settingsMenu->addAction(LineIcon::get("refresh"), Lang::tr("Оновлення..."), m_updates, &UpdateManager::openDialog);
 
     QMenu *helpMenu = menuBar()->addMenu(Lang::tr("Довідка"));
     QAction *guideAction = helpMenu->addAction(LineIcon::get("question"), Lang::tr("Інструкція"), this, &MainWindow::onOpenUserGuide);
     guideAction->setShortcut(QKeySequence("F1"));
     helpMenu->addAction(LineIcon::get("info"), Lang::tr("Про програму..."), this, &MainWindow::onOpenAboutDialog);
+}
+
+// Вимикач типів. Відновлення бази змінює й налаштування, тому стан читаємо щоразу, коли відкривають меню.
+void MainWindow::addTypesAction(QMenu *menu, const QString &key, const QString &text, const QString &offMessage, bool (DatabaseManager::*enabled)()) {
+    QAction *action = menu->addAction(text);
+    action->setCheckable(true);
+    connect(menu, &QMenu::aboutToShow, action, [action, enabled] { action->setChecked((DatabaseManager::instance().*enabled)()); });
+    connect(action, &QAction::triggered, this, [this, key, offMessage](bool on) {
+        if (!DatabaseManager::instance().saveSetting(key, on ? "1" : "0")) {
+            Messages::critical(this, Lang::tr("Помилка"), Lang::tr("Не вдалося зберегти зміни в базі даних."));
+            return;
+        }
+        refreshScheduleTable();
+        if (on) statusBar()->clearMessage();
+        else statusBar()->showMessage(offMessage, 10000);
+    });
 }
 
 void MainWindow::addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig) {

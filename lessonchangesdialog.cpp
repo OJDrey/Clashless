@@ -214,7 +214,7 @@ void LessonChangeEditor::showLessons() {
             // У зіпсованому розкладі викладач може мати дві пари водночас: зміна тоді спільна.
             if (r.teacherId != teacherId() || (!m_lessons.isEmpty() && m_lessons.last().record.pairNumber == r.pairNumber)) continue;
             m_lessons << item;
-            m_lessonCombo->addItem(Lang::tr("%1 пара: %2, %3, ауд. %4").arg(QString::number(r.pairNumber), r.subjectName, lessonGroupsLabel(r), r.roomNumber), r.pairNumber);
+            m_lessonCombo->addItem(Lang::tr("%1 пара: %2, %3, ауд. %4").arg(QString::number(r.pairNumber), typedSubject(r), lessonGroupsLabel(r), r.roomNumber), r.pairNumber);
         }
         m_lessonCombo->setCurrentIndex(m_lessons.isEmpty() ? -1 : qMax(0, m_lessonCombo->findData(pair)));
         m_lessonCombo->setEnabled(!m_lessons.isEmpty());
@@ -309,6 +309,7 @@ void LessonChangeEditor::fillRooms() {
         });
         for (const auto &option : options) {
             QStringList notes = {Lang::tr("місць: %1").arg(option.room.capacity)};
+            if (option.room.type != RoomType::None) notes.prepend(typeName(option.room.type).toLower());
             if (option.rank == 0) notes << Lang::tr("за розкладом");
             if (busy.contains(option.room.id)) notes << Lang::tr("зайнята: ") + busy.value(option.room.id);
             else if (option.room.capacity < current->students) notes << Lang::tr("замала, студентів %1").arg(current->students);
@@ -464,7 +465,7 @@ void LessonChangesDialog::showChanges() {
         setText(m_table, row, 0, QString("%1, %2").arg(c.date.toString(kDateFormat), Lang::dayInSentence(dateDayName(c.date))));
         setText(m_table, row, 1, QString::number(c.pairNumber));
         setText(m_table, row, 2, c.teacherName);
-        setText(m_table, row, 3, lesson.record.subjectName);
+        setText(m_table, row, 3, typedSubject(lesson.record));
         setText(m_table, row, 4, lessonGroupsLabel(lesson.record));
         setText(m_table, row, 5, lessons.isEmpty() && !c.isCancelled() && !c.isMoved() ? Lang::tr("в ауд. ") + c.roomNumber : changeText(c, lesson.plannedRoom));
         const QString problem = m_calendar.problem(c);

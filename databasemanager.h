@@ -15,6 +15,8 @@
 #include <QSqlError>
 #include <QDebug>
 #include <functional>
+#include <optional>
+#include "lessontypes.h"
 #include "undolog.h"
 
 inline constexpr QChar kNewLine(QChar::LineFeed);
@@ -39,6 +41,7 @@ struct ClassroomItem {
     int id = 0;
     QString roomNumber;
     int capacity = 0;
+    RoomType type = RoomType::None;  // None й тоді, коли типи аудиторій вимкнено
 };
 
 struct SubjectItem {
@@ -67,6 +70,8 @@ struct ScheduleRecord {
     int weekType = 0;
     int subgroup = 0;  // 0 - уся група
     bool pinned = false;  // складання розкладу за планом не переносить цю пару; однаково для всіх груп потоку
+    LessonType lessonType = LessonType::None;  // як записано в базі; так само однаково для всіх груп потоку
+    bool typeHidden = false;                   // типи занять вимкнено: значення зберігаємо, але ніде не показуємо
 
     QString subjectName;
     QString teacherName;
@@ -77,12 +82,15 @@ struct ScheduleRecord {
 
     int students = 0;        // скільки студентів цієї групи на парі; 0, якщо невідомо
     int roomCapacity = 0;
+    RoomType roomType = RoomType::None;
     WishLevel wish = WishLevel::None;  // що викладач просив про цей час
 
     // Лише для перегляду за датами: чим пара цього дня відрізняється від розкладу.
     QString note;          // коротко, для картки: «заміна», «скасовано»
     QString noteDetails;   // докладно, для підказки й друку
     bool dropped = false;  // стоїть у розкладі тут, але цього дня її не буде
+
+    LessonType shownType() const { return typeHidden ? LessonType::None : lessonType; }
 };
 
 inline constexpr int MaxPlanPairs = 60;
@@ -96,12 +104,19 @@ struct PlanItem {
     int classroomId = 0;       // 0 - будь-яка, де вистачить місць
     int subgroup = 0;          // 0 - уся група
     int pairsPerTwoWeeks = 2;  // 2 - пара щотижня, 1 - через тиждень
+    LessonType lessonType = LessonType::None;
+    RoomType roomType = RoomType::None;  // якого типу потрібна аудиторія, коли певної не вибрано
+    bool lessonTypeHidden = false;       // ці типи вимкнено: значення лише зберігаємо
+    bool roomTypeHidden = false;
 
     QStringList groupNames;
     QString subjectName;
     QString teacherName;
     QString roomNumber;
     QString colorHex;
+
+    LessonType shownType() const { return lessonTypeHidden ? LessonType::None : lessonType; }
+    RoomType neededRoomType() const { return roomTypeHidden || classroomId > 0 ? RoomType::None : roomType; }
 };
 
 // Потокова пара має окремий запис для кожної групи, а все інше в цих записах однакове.
@@ -252,7 +267,8 @@ public:
 
     bool saveGroup(int id, const QString &name, int students, QString &outErrorMessage);
     bool saveTeacher(int id, const QString &fullName, const QString &department, QString &outErrorMessage);
-    bool saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage);
+    // Без type тип наявної аудиторії лишається таким, як був.
+    bool saveClassroom(int id, const QString &roomNumber, int capacity, QString &outErrorMessage, std::optional<RoomType> type = std::nullopt);
     bool saveSubject(int id, const QString &name, const QString &colorHex, QString &outErrorMessage);
     bool deleteEntity(Entity entity, int id, QString &outErrorMessage);
     int countLessons(Entity entity, int id);  // потокова пара рахується один раз; -1, якщо запит не вдався
@@ -302,6 +318,7 @@ public:
     QList<ScheduleRecord> getScheduleForEntity(Entity entity, int id, int weekType = 0);
     QList<ScheduleRecord> getAllScheduleRecords();
     bool setLessonPinned(const ScheduleRecord &lesson, bool pinned, QString &outErrorMessage);  // для всіх груп пари
+    bool setLessonType(const ScheduleRecord &lesson, LessonType type, QString &outErrorMessage);  // так само
     bool deleteScheduleRecords(const QList<int> &recordIds);
     bool deleteScheduleForGroup(int groupId);
 
@@ -312,6 +329,10 @@ public:
 
     QString setting(const QString &key);
     bool saveSetting(const QString &key, const QString &value);
+
+    // Вимкнених типів програма не показує й не враховує, але записаних у базі не видаляє.
+    bool usesLessonTypes() { return setting("lessonTypes") != "0"; }
+    bool usesRoomTypes() { return setting("roomTypes") != "0"; }
 
     bool isEmpty();     // жодної групи, викладача, предмета, аудиторії чи свята; false й тоді, коли прочитати не вдалося
     bool needsSetup();  // базу щойно створено, і майстер першого запуску ще не показано
@@ -344,6 +365,7 @@ private:
     bool upgradeTables();
     bool allowSaturday();
     bool seedBells();
+    bool updateLesson(const ScheduleRecord &lesson, const char *column, int value, QString &outErrorMessage);
     bool runSave(int id, const QString &insertSql, const QString &updateSql, const QVariantMap &values,
                  const QString &duplicateMessage, QString &outErrorMessage);
     QString findConflict(const ScheduleRecord &record);

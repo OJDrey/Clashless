@@ -140,7 +140,7 @@ QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairN
     QList<ClassroomItem> list;
     QSqlQuery query(m_db);
     const bool prepared = query.prepare(QString(R"(
-        SELECT c.id, c.room_number, c.capacity FROM classrooms c
+        SELECT c.id, c.room_number, c.capacity, c.room_type FROM classrooms c
         WHERE c.id NOT IN (
             SELECT s.classroom_id FROM schedule s
             WHERE s.id NOT IN (%1) AND s.day_of_week = :day AND s.pair_number = :pair
@@ -152,9 +152,10 @@ QList<ClassroomItem> DatabaseManager::getFreeClassrooms(int dayOfWeek, int pairN
     query.bindValue(":w_all", weekType);
     query.bindValue(":w_type", weekType);
 
+    const bool typed = usesRoomTypes();
     if (prepared) query.exec();
     while (query.next()) {
-        list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toInt()});
+        list.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toInt(), typed ? RoomType(query.value(3).toInt()) : RoomType::None});
     }
     checkRead(query);
     sortByName(list, [](const ClassroomItem &c) { return c.roomNumber; });
@@ -220,15 +221,19 @@ bool DatabaseManager::addScheduleRecord(const ScheduleRecord &record, QString &o
         return false;
 
     // Група, що приєднується до закріпленого потоку, теж закріплена; закріплена пара закріплює потік, до якого потрапила.
+    // Так само з типом заняття: не вказаний беремо з потоку, а вказаний стає типом усього потоку.
     QSqlQuery query(m_db);
-    query.prepare(QString("SELECT EXISTS (SELECT 1 FROM schedule WHERE pinned = 1 AND %1);").arg(SameLesson));
+    query.prepare(QString("SELECT MAX(pinned), MAX(lesson_type) FROM schedule WHERE %1;").arg(SameLesson));
     bindLesson(query, record);
-    const bool pinned = record.pinned || (query.exec() && query.next() && query.value(0).toBool());
+    const bool found = query.exec() && query.next();
+    const bool pinned = record.pinned || (found && query.value(0).toBool());
+    const LessonType type = found && record.lessonType == LessonType::None ? LessonType(query.value(1).toInt()) : record.lessonType;
 
-    query.prepare("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned) "
-                  "VALUES (:g_id, :s_id, :t_id, :c_id, :day, :pair, :w_type, :sub, :pinned);");
+    query.prepare("INSERT INTO schedule (group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned, lesson_type) "
+                  "VALUES (:g_id, :s_id, :t_id, :c_id, :day, :pair, :w_type, :sub, :pinned, :type);");
     query.bindValue(":g_id", record.groupId);
     query.bindValue(":pinned", pinned ? 1 : 0);
+    query.bindValue(":type", static_cast<int>(type));
     bindLesson(query, record);
 
     if (!query.exec()) {
@@ -236,14 +241,24 @@ bool DatabaseManager::addScheduleRecord(const ScheduleRecord &record, QString &o
         abortAfterFailure(query.lastError());
         return false;
     }
-    return !pinned || setLessonPinned(record, true, outErrorMessage);
+    return (!pinned || setLessonPinned(record, true, outErrorMessage))
+           && (type == LessonType::None || setLessonType(record, type, outErrorMessage));
 }
 
 bool DatabaseManager::setLessonPinned(const ScheduleRecord &lesson, bool pinned, QString &outErrorMessage) {
+    return updateLesson(lesson, "pinned", pinned ? 1 : 0, outErrorMessage);
+}
+
+bool DatabaseManager::setLessonType(const ScheduleRecord &lesson, LessonType type, QString &outErrorMessage) {
+    return updateLesson(lesson, "lesson_type", static_cast<int>(type), outErrorMessage);
+}
+
+// Записує в усі групи пари те, що в них спільне.
+bool DatabaseManager::updateLesson(const ScheduleRecord &lesson, const char *column, int value, QString &outErrorMessage) {
     QSqlQuery query(m_db);
-    query.prepare(QString("UPDATE schedule SET pinned = :pinned WHERE pinned != :pinned_now AND %1;").arg(SameLesson));
-    query.bindValue(":pinned", pinned ? 1 : 0);
-    query.bindValue(":pinned_now", pinned ? 1 : 0);
+    query.prepare(QString("UPDATE schedule SET %1 = :value WHERE %1 != :value_now AND %2;").arg(column, SameLesson));
+    query.bindValue(":value", value);
+    query.bindValue(":value_now", value);
     bindLesson(query, lesson);
     if (query.exec()) return true;
     outErrorMessage = Lang::tr("Помилка бази даних: ") + query.lastError().text();
@@ -285,7 +300,7 @@ bool DatabaseManager::replaceRecords(const QList<int> &replacedIds, const QList<
 
 bool DatabaseManager::getScheduleRecord(int recordId, ScheduleRecord &outRecord) {
     QSqlQuery query(m_db);
-    const bool prepared = query.prepare("SELECT id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned "
+    const bool prepared = query.prepare("SELECT id, group_id, subject_id, teacher_id, classroom_id, day_of_week, pair_number, week_type, subgroup, pinned, lesson_type "
                   "FROM schedule WHERE id = :id;");
     query.bindValue(":id", recordId);
     if (!prepared || !query.exec() || !query.next()) {
@@ -303,6 +318,8 @@ bool DatabaseManager::getScheduleRecord(int recordId, ScheduleRecord &outRecord)
     outRecord.weekType = query.value(7).toInt();
     outRecord.subgroup = query.value(8).toInt();
     outRecord.pinned = query.value(9).toBool();
+    outRecord.lessonType = LessonType(query.value(10).toInt());
+    outRecord.typeHidden = !usesLessonTypes();
     return true;
 }
 
@@ -319,7 +336,7 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
                   AND s2.subgroup = s.subgroup),
                s.subgroup, g.student_count, (SELECT MAX(s3.subgroup) FROM schedule s3 WHERE s3.group_id = s.group_id), c.capacity,
                (SELECT MIN(b.unwanted) FROM teacher_busy_times b WHERE b.teacher_id = s.teacher_id AND b.day_of_week = s.day_of_week
-                       AND b.pair_number IN (0, s.pair_number)), s.pinned
+                       AND b.pair_number IN (0, s.pair_number)), s.pinned, s.lesson_type, c.room_type
         FROM schedule s
         JOIN subjects sub ON s.subject_id = sub.id
         JOIN teachers t ON s.teacher_id = t.id
@@ -338,6 +355,7 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
     query.bindValue(":w_type", weekType);
     if (!filterColumn.isEmpty()) query.bindValue(":filter", filterId);
 
+    const bool lessonTypes = usesLessonTypes(), roomTypes = usesRoomTypes();
     if (prepared) query.exec();
     while (query.next()) {
         ScheduleRecord r;
@@ -363,6 +381,9 @@ QList<ScheduleRecord> DatabaseManager::loadSchedule(const QString &filterColumn,
         // Коли час позначено двічі, важить суворіша позначка.
         r.wish = query.value(18).isNull() ? WishLevel::None : query.value(18).toBool() ? WishLevel::Unwanted : WishLevel::Busy;
         r.pinned = query.value(19).toBool();
+        r.lessonType = LessonType(query.value(20).toInt());
+        r.typeHidden = !lessonTypes;
+        if (roomTypes) r.roomType = RoomType(query.value(21).toInt());
         list.append(r);
     }
     checkRead(query);

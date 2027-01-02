@@ -1,6 +1,7 @@
 #include "plandialog.h"
 #include "language.h"
 #include "curriculum.h"
+#include "schedulefilter.h"
 #include "filedialogs.h"
 #include "generatedialog.h"
 #include "groupchecklist.h"
@@ -25,7 +26,14 @@ void selectData(QComboBox *combo, int value) {
 }
 
 QString planLine(const PlanItem &item) {
-    return groupLabel(item.groupNames.join(", "), item.subgroup) + ", " + item.subjectName;
+    return groupLabel(item.groupNames.join(", "), item.subgroup) + ", " + subjectWithType(item.subjectName, item.shownType());
+}
+
+// Аудиторія рядка: певна, будь-яка певного типу або просто будь-яка.
+QString roomText(const PlanItem &item) {
+    if (!item.roomNumber.isEmpty()) return item.roomNumber;
+    const QString type = typeName(item.neededRoomType()).toLower();
+    return type.isEmpty() ? Lang::tr("будь-яка") : Lang::tr("будь-яка (%1)").arg(type);
 }
 
 // Вікно одного рядка плану. Повертає true, якщо рядок збережено.
@@ -35,7 +43,7 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
 
     QDialog dlg(parent);
     dlg.setWindowTitle(initial.id > 0 ? Lang::tr("Редагування рядка плану") : Lang::tr("Новий рядок плану"));
-    dlg.resize(460, 500);
+    dlg.resize(460, 530);
 
     auto *groupList = new GroupChecklist(&dlg);
     groupList->setGroups(db.getGroups(), QSet<int>(initial.groupIds.cbegin(), initial.groupIds.cend()));
@@ -54,11 +62,19 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
     };
     updateSubjects();
     QObject::connect(groupList, &QListWidget::itemChanged, subjectCombo, updateSubjects);
+    auto *typeCombo = new QComboBox(&dlg);
+    typeCombo->addItem(Lang::tr("Не вказано"), 0);
+    for (const LessonType type : LessonTypes) typeCombo->addItem(typeName(type), static_cast<int>(type));
     auto *teacherCombo = new QComboBox(&dlg);
     for (const auto &t : db.getTeachers()) teacherCombo->addItem(t.name, t.id);
+    // Від'ємне число в списку аудиторій означає тип: рядкові потрібна або певна аудиторія, або будь-яка такого типу.
+    const bool roomTypes = db.usesRoomTypes();
     auto *roomCombo = new QComboBox(&dlg);
     roomCombo->addItem(Lang::tr("Будь-яка, де вистачить місць"), 0);
-    for (const auto &r : db.getClassrooms()) roomCombo->addItem(Lang::tr("Ауд. %1 (місткість: %2)").arg(r.roomNumber).arg(r.capacity), r.id);
+    for (const RoomType type : RoomTypes) {
+        if (roomTypes) roomCombo->addItem(Lang::tr("Будь-яка (%1)").arg(typeName(type).toLower()), -static_cast<int>(type));
+    }
+    for (const auto &r : db.getClassrooms()) roomCombo->addItem(roomLabel(r), r.id);
     auto *pairsSpin = new QDoubleSpinBox(&dlg);
     pairsSpin->setDecimals(1);
     pairsSpin->setSingleStep(0.5);
@@ -71,8 +87,9 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
     }
     selectData(subgroupCombo, initial.subgroup);
     subjectCombo->choose(initial.subjectId);
+    selectData(typeCombo, static_cast<int>(initial.lessonType));
     selectData(teacherCombo, initial.teacherId);
-    selectData(roomCombo, initial.classroomId);
+    selectData(roomCombo, initial.classroomId > 0 ? initial.classroomId : -static_cast<int>(initial.neededRoomType()));
     pairsSpin->setValue(initial.pairsPerTwoWeeks / 2.0);
 
     auto *groupsColumn = new QVBoxLayout();
@@ -83,6 +100,8 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
     form->addRow(Lang::tr("Групи:"), groupsColumn);
     form->addRow(Lang::tr("Підгрупа:"), subgroupCombo);
     form->addRow(Lang::tr("Предмет:"), subjectCombo);
+    form->addRow(Lang::tr("Тип заняття:"), typeCombo);
+    form->setRowVisible(typeCombo, db.usesLessonTypes());  // і прихований список зберігає тип рядка
     form->addRow(Lang::tr("Викладач:"), teacherCombo);
     form->addRow(Lang::tr("Пар на тиждень:"), pairsSpin);
     form->addRow(Lang::tr("Аудиторія:"), roomCombo);
@@ -106,8 +125,11 @@ bool editPlanItem(QWidget *parent, const PlanItem &initial) {
         item.subgroup = subgroupCombo->currentData().toInt();
         item.subjectId = subjectCombo->currentData().toInt();
         item.subjectName = subjectCombo->currentText();
+        item.lessonType = LessonType(typeCombo->currentData().toInt());
         item.teacherId = teacherCombo->currentData().toInt();
-        item.classroomId = roomCombo->currentData().toInt();
+        const int room = roomCombo->currentData().toInt();
+        item.classroomId = qMax(0, room);
+        if (roomTypes) item.roomType = RoomType(qMax(0, -room));
         item.pairsPerTwoWeeks = qRound(pairsSpin->value() * 2);
 
         QString error;
@@ -139,12 +161,13 @@ PlanDialog::PlanDialog(QWidget *parent) : QDialog(parent) {
     topLayout->addWidget(new QLabel(Lang::tr("Група:"), this));
     topLayout->addWidget(m_groupCombo);
 
-    const QStringList headers = {Lang::tr("Групи"), Lang::tr("Підгрупа"), Lang::tr("Предмет"), Lang::tr("Викладач"), Lang::tr("Пар на тиждень"), Lang::tr("Аудиторія"), Lang::tr("У розкладі")};
+    const QStringList headers = {Lang::tr("Групи"), Lang::tr("Підгрупа"), Lang::tr("Предмет"), Lang::tr("Тип заняття"), Lang::tr("Викладач"), Lang::tr("Пар на тиждень"), Lang::tr("Аудиторія"), Lang::tr("У розкладі")};
     m_tableWidget = new QTableWidget(0, headers.size(), this);
     m_tableWidget->setHorizontalHeaderLabels(headers);
     m_tableWidget->verticalHeader()->hide();
     m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    for (int column : {0, 2, 3}) m_tableWidget->horizontalHeader()->setSectionResizeMode(column, QHeaderView::Stretch);
+    for (int column : {0, 2, 4}) m_tableWidget->horizontalHeader()->setSectionResizeMode(column, QHeaderView::Stretch);
+    m_tableWidget->setColumnHidden(3, !DatabaseManager::instance().usesLessonTypes());
     m_tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -251,14 +274,14 @@ void PlanDialog::showPlan() {
         ready += qMin(need, placed);
 
         const QStringList cells = {
-            item.groupNames.join(", "), item.subgroup > 0 ? QString::number(item.subgroup) : QString(), item.subjectName, item.teacherName,
-            Curriculum::pairsText(need / 4.0), item.roomNumber.isEmpty() ? Lang::tr("будь-яка") : item.roomNumber,
+            item.groupNames.join(", "), item.subgroup > 0 ? QString::number(item.subgroup) : QString(), item.subjectName, typeName(item.shownType()),
+            item.teacherName, Curriculum::pairsText(need / 4.0), roomText(item),
             Lang::tr("%1 з %2").arg(Curriculum::pairsText(placed / 4.0), Curriculum::pairsText(need / 4.0))};
         const int row = m_tableWidget->rowCount();
         m_tableWidget->insertRow(row);
         for (int c = 0; c < cells.size(); ++c) {
             auto *cell = new QTableWidgetItem(cells[c]);
-            if (c == 1 || c == 4) cell->setTextAlignment(Qt::AlignCenter);
+            if (c == 1 || c == 5) cell->setTextAlignment(Qt::AlignCenter);
             if (c == 0) {
                 cell->setData(Qt::UserRole, item.id);
                 cell->setIcon(ThemeManager::colorDot(QColor(item.colorHex)));

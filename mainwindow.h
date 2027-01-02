@@ -104,6 +104,7 @@ private:
     QList<ScheduleRecord> recordsForImport() const;
     bool saveScheduleXlsx(const QString &path, const QList<QStringList> &dataRows, QString &error) const;
     void addReferenceAction(QMenu *menu, const QString &icon, const QString &text, std::function<ReferenceConfig()> makeConfig);
+    void addTypesAction(QMenu *menu, const QString &key, const QString &text, const QString &offMessage, bool (DatabaseManager::*enabled)());
 
     UpdateManager *m_updates;
     QPointer<UserGuideWindow> m_userGuide;
